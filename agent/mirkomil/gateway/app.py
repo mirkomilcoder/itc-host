@@ -18,6 +18,7 @@ from aiohttp import ClientSession, ClientTimeout, UnixConnector, web
 from . import config as cfgmod
 from .guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
 from .people import MEMBER_ROLES, People
+from .presence import Presence
 from .sessions import Session, SessionStore
 from .terminal import run_terminal
 
@@ -38,6 +39,7 @@ CSP = (
 K_CFG = web.AppKey("cfg", cfgmod.Config)
 K_SESSIONS = web.AppKey("sessions", SessionStore)
 K_PEOPLE = web.AppKey("people", People)
+K_PRESENCE = web.AppKey("presence", Presence)
 K_STATES = web.AppKey("states", OAuthStates)
 K_LIMIT = web.AppKey("limit", RateLimiter)
 K_AGENT = web.AppKey("agent", ClientSession)
@@ -52,9 +54,16 @@ APP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 DEV_APP_ACTIONS = {
     ("GET", ""): "view", ("GET", "logs"): "view", ("GET", "deploys/*"): "view",
     ("POST", "deploy"): "deploy", ("POST", "control"): "deploy", ("POST", "rollback"): "deploy",
+    # their own projects: everything, like a GitHub repo owner
+    ("POST", "settings"): "owner", ("POST", "env"): "owner", ("POST", "env/reveal"): "owner",
+    ("GET", "webhook"): "owner", ("POST", "webhook"): "owner", ("POST", "webhook/reveal"): "owner",
+    ("POST", "deploykey"): "owner", ("POST", "delete"): "owner",
 }
+DEV_MAX_APPS = 10
+DEVENV = "/usr/local/sbin/itc-devenv"
 # the only paths a developer reaches outside /api/v1/apps; everything else is the owner's
-DEV_PATHS = ("/api/session", "/auth/logout")
+DEV_PATHS = ("/api/session", "/auth/logout", "/api/terminal", "/api/presence")
+DEV_PREFIXES = ("/api/v1/apps", "/api/me/")
 
 
 def client_ip(req: web.Request) -> str:
@@ -75,8 +84,9 @@ def current(req: web.Request) -> Session | None:
 
 
 def role_of(app: web.Application, gh_id: int) -> str | None:
-    """admin = the owner (ITC_ALLOWED_GITHUB_IDS), developer = added by the owner, else nobody."""
-    if gh_id in app[K_CFG].allowed_ids:
+    """admin = the owner (ITC_ALLOWED_GITHUB_IDS) or the super admin the owner added,
+    developer = added by an admin, else nobody."""
+    if gh_id in app[K_CFG].allowed_ids or app[K_PEOPLE].is_admin(gh_id):
         return "admin"
     if app[K_PEOPLE].is_developer(gh_id):
         return "developer"
@@ -106,7 +116,7 @@ async def security(req: web.Request, handler):
         if role is None:  # removed or disabled: end it now
             req.app[K_SESSIONS].delete_user(sess.gh_id)
             raise web.HTTPUnauthorized(text='{"error":"login"}', content_type="application/json")
-        if role != "admin" and path not in DEV_PATHS and not path.startswith("/api/v1/apps"):
+        if role != "admin" and path not in DEV_PATHS and not path.startswith(DEV_PREFIXES):
             raise web.HTTPForbidden(text='{"error":"admin"}', content_type="application/json")
         req[K_SESS] = sess
         req[K_ROLE] = role
@@ -191,6 +201,8 @@ async def auth_callback(req: web.Request) -> web.Response:
     name, avatar = str(user.get("name") or login)[:80], str(user.get("avatar_url", ""))[:300]
     if role == "developer":
         people.seen(gh_id, login, name, avatar)
+    elif people.is_admin(gh_id):
+        people.admin_seen(gh_id, login, name, avatar)
     token = req.app[K_SESSIONS].create(gh_id, login, name, avatar, ip, req.headers.get("User-Agent", ""))
     people.log(gh_id, login, "login", role, ip=ip)
     log.info("login OK: %s (id %s, %s) from %s", login, gh_id, role, ip)
@@ -209,7 +221,7 @@ async def auth_logout(req: web.Request) -> web.Response:
 
 async def api_session(req: web.Request) -> web.Response:
     s: Session = req[K_SESS]
-    me: dict = {"role": req[K_ROLE]}
+    me: dict = {"role": req[K_ROLE], "owner": s.gh_id in req.app[K_CFG].allowed_ids}
     if me["role"] == "developer":
         d = next((d for d in req.app[K_PEOPLE].developers() if d["gh_id"] == s.gh_id), {})
         me.update(limits={k: d.get(k) for k in ("cpu_pct", "mem_mb", "disk_gb")}, projects=d.get("projects", {}))
@@ -217,6 +229,47 @@ async def api_session(req: web.Request) -> web.Response:
         "user": {"id": s.gh_id, "login": s.login, "name": s.name, "avatar": s.avatar, **me},
         "csrf": s.csrf, "expires": s.expires, "telegram_url": req.app[K_CFG].telegram_url,
     })
+
+
+# ---------------------------------------------------------------- profile (everyone, about themselves)
+
+async def api_presence(req: web.Request) -> web.WebSocketResponse:
+    """One socket per open panel tab: online while connected. Admins also get the live list."""
+    s: Session = req[K_SESS]
+    pr = req.app[K_PRESENCE]
+    ws = web.WebSocketResponse(heartbeat=15, max_msg_size=1024)
+    await ws.prepare(req)
+    admin = req[K_ROLE] == "admin"
+    if admin:
+        pr.watchers.add(ws)
+    if pr.join(s.gh_id) or admin:
+        await pr.broadcast()
+    try:
+        async for msg in ws:  # the client says nothing; we only wait for the close
+            if msg.type != 1:
+                break
+            if current(req) is None:  # logged out or expired meanwhile
+                break
+    finally:
+        pr.watchers.discard(ws)
+        if pr.leave(s.gh_id):
+            await pr.broadcast()
+    return ws
+
+
+async def api_me_sessions(req: web.Request) -> web.Response:
+    s: Session = req[K_SESS]
+    return web.json_response({"sessions": req.app[K_SESSIONS].of_user(s.gh_id, req.cookies.get(COOKIE, ""))})
+
+
+async def api_me_end_others(req: web.Request) -> web.Response:
+    n = req.app[K_SESSIONS].end_others(req[K_SESS].gh_id, req.cookies.get(COOKIE, ""))
+    audit(req, "profile.logout_others", "", str(n))
+    return web.json_response({"ended": n})
+
+
+async def api_me_activity(req: web.Request) -> web.Response:
+    return web.json_response({"audit": req.app[K_PEOPLE].audit(50, gh_id=req[K_SESS].gh_id)})
 
 
 async def api_sessions(req: web.Request) -> web.Response:
@@ -237,6 +290,8 @@ async def api_agent(req: web.Request) -> web.Response:
         if (req.content_length or 0) > MAX_BODY:
             raise web.HTTPRequestEntityTooLarge(max_size=MAX_BODY, actual_size=req.content_length or 0)
         body = await req.read()
+        if dev and (tail == "apps" or tail.endswith("/settings")):
+            body = dev_capped(req, body, creating=tail == "apps")
     url = "http://agent/v1/" + tail
     async with req.app[K_AGENT].request(
         req.method, url, params=req.query, data=body, headers={"Content-Type": "application/json"} if body else None
@@ -248,14 +303,54 @@ async def api_agent(req: web.Request) -> web.Response:
         if body and len(body) < 300 and b"secret" not in body.lower() and not tail.endswith("/env"):
             detail = body.decode(errors="replace")
         audit(req, "api." + tail.split("/")[-1], tail, detail, ok=status < 400)
+        parts = tail.split("/")
+        if len(parts) == 3 and parts[0] == "apps" and parts[2] == "delete" and status < 400:
+            req.app[K_PEOPLE].forget_app(parts[1])
+    if dev and req.method == "GET" and status == 200 and tail.count("/") == 1:  # one project: say what they may do
+        try:
+            doc = json.loads(data)
+            doc["my_role"] = req.app[K_PEOPLE].role_in(tail.split("/")[1], req[K_SESS].gh_id)
+            data = json.dumps(doc).encode()
+        except (ValueError, TypeError):
+            pass
     if dev and tail == "apps" and status == 200:
-        data = only_shared(req, data)
+        if req.method == "GET":
+            data = only_shared(req, data)
+        else:  # the developer's own new project
+            req.app[K_PEOPLE].share(json.loads(body)["name"], req[K_SESS].gh_id, "owner")
     return web.Response(body=data, status=status, content_type="application/json")
 
 
+def dev_capped(req: web.Request, body: bytes, creating: bool) -> bytes:
+    """A developer's project never gets more CPU/RAM than the developer's own share."""
+    try:
+        doc = json.loads(body or b"{}")
+    except ValueError:
+        raise jerr(web.HTTPBadRequest, "json")
+    if not isinstance(doc, dict):
+        raise jerr(web.HTTPBadRequest, "json")
+    me = req.app[K_PEOPLE].get(req[K_SESS].gh_id) or {}
+    mem_cap, cpu_cap = int(me.get("mem_mb") or 512), (me.get("cpu_pct") or 100) / 100
+    if creating:
+        if not APP_NAME.match(str(doc.get("name", ""))):
+            raise jerr(web.HTTPBadRequest, "name")
+        if sum(1 for r in req.app[K_PEOPLE].projects_of(req[K_SESS].gh_id).values() if r == "owner") >= DEV_MAX_APPS:
+            raise jerr(web.HTTPForbidden, "too_many_projects")
+        doc.setdefault("mem_mb", min(512, mem_cap))
+        doc.setdefault("cpus", min(1.0, cpu_cap))
+    try:
+        if doc.get("mem_mb") is not None and int(doc["mem_mb"]) > mem_cap:
+            raise jerr(web.HTTPForbidden, "over_quota_mem")
+        if doc.get("cpus") is not None and float(doc["cpus"]) > cpu_cap:
+            raise jerr(web.HTTPForbidden, "over_quota_cpu")
+    except (TypeError, ValueError):
+        raise jerr(web.HTTPBadRequest, "json")
+    return json.dumps(doc).encode()
+
+
 def dev_check(req: web.Request, tail: str) -> None:
-    """A developer reaches only the projects the owner shared with them, and only some actions."""
-    if tail == "apps" and req.method == "GET":
+    """A developer reaches only their own projects and the ones the owner shared, and only some actions."""
+    if tail == "apps" and req.method in ("GET", "POST"):
         return
     parts = tail.split("/", 2)
     if parts[0] != "apps" or len(parts) < 2:
@@ -282,10 +377,10 @@ def only_shared(req: web.Request, data: bytes) -> bytes:
 # ---------------------------------------------------------------- super admin: developers, sharing, audit
 
 async def admin_users(req: web.Request) -> web.Response:
-    online = {s["login"] for s in req.app[K_SESSIONS].active()}
+    online = set(req.app[K_PRESENCE].online())
     devs = req.app[K_PEOPLE].developers()
     for d in devs:
-        d["online"] = d["login"] in online
+        d["online"] = d["gh_id"] in online
     return web.json_response({"developers": devs})
 
 
@@ -316,13 +411,62 @@ async def github_user(req: web.Request, login: str) -> dict:
     return gh
 
 
+MAX_ADMINS = 2  # the owner + one more
+
+
+def owner_only(req: web.Request) -> None:
+    if req[K_SESS].gh_id not in req.app[K_CFG].allowed_ids:
+        raise jerr(web.HTTPForbidden, "owner_only")
+
+
+async def admin_admins(req: web.Request) -> web.Response:
+    cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
+    online = set(req.app[K_PRESENCE].online())
+    extra = people.admins()
+    for a in extra:
+        a["online"] = a["gh_id"] in online
+    return web.json_response({"owner_ids": sorted(cfg.allowed_ids), "admins": extra,
+                              "max": MAX_ADMINS, "can_manage": req[K_SESS].gh_id in cfg.allowed_ids})
+
+
+async def admin_add_admin(req: web.Request) -> web.Response:
+    owner_only(req)
+    cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
+    if len(cfg.allowed_ids) + len(people.admins()) >= MAX_ADMINS:
+        raise jerr(web.HTTPConflict, "admins_full")
+    login = str((await _json(req)).get("login", "")).strip().lstrip("@")
+    if not GH_LOGIN.match(login):
+        raise jerr(web.HTTPBadRequest, "login")
+    gh = await github_user(req, login)
+    if gh["id"] in cfg.allowed_ids or people.is_admin(gh["id"]):
+        raise jerr(web.HTTPConflict, "already_admin")
+    was_dev = people.is_developer(gh["id"])
+    people.add_admin(gh["id"], str(gh["login"])[:64], str(gh.get("name") or gh["login"])[:80],
+                     str(gh.get("avatar_url", ""))[:300], req[K_SESS].login)
+    req.app[K_SESSIONS].delete_user(gh["id"])  # re-login picks up the new role
+    if was_dev:
+        await devenv("lock", gh["id"])
+    audit(req, "admin.add", "@" + str(gh["login"]))
+    return web.json_response({"ok": True, "gh_id": gh["id"], "login": gh["login"]})
+
+
+async def admin_remove_admin(req: web.Request) -> web.Response:
+    owner_only(req)
+    gh_id = int(req.match_info["gh_id"])
+    if not req.app[K_PEOPLE].remove_admin(gh_id):
+        raise jerr(web.HTTPNotFound, "user")
+    req.app[K_SESSIONS].delete_user(gh_id)
+    audit(req, "admin.remove", str(gh_id))
+    return web.json_response({"ok": True})
+
+
 async def admin_add_user(req: web.Request) -> web.Response:
     doc = await _json(req)
     login = str(doc.get("login", "")).strip().lstrip("@")
     if not GH_LOGIN.match(login):
         raise jerr(web.HTTPBadRequest, "login")
     gh = await github_user(req, login)
-    if gh["id"] in req.app[K_CFG].allowed_ids:
+    if gh["id"] in req.app[K_CFG].allowed_ids or req.app[K_PEOPLE].is_admin(gh["id"]):
         raise jerr(web.HTTPConflict, "owner")
     try:
         req.app[K_PEOPLE].add(gh["id"], str(gh["login"])[:64], str(gh.get("name") or gh["login"])[:80],
@@ -345,6 +489,7 @@ async def admin_update_user(req: web.Request) -> web.Response:
         raise jerr(web.HTTPNotFound, "user")
     if disabled:
         req.app[K_SESSIONS].delete_user(gh_id)
+        await devenv("lock", gh_id)
     audit(req, "dev.update", str(gh_id), json.dumps(doc)[:300])
     return web.json_response({"ok": True})
 
@@ -354,8 +499,45 @@ async def admin_delete_user(req: web.Request) -> web.Response:
     if not req.app[K_PEOPLE].remove(gh_id):
         raise jerr(web.HTTPNotFound, "user")
     req.app[K_SESSIONS].delete_user(gh_id)
+    await devenv("lock", gh_id)
     audit(req, "dev.remove", str(gh_id))
     return web.json_response({"ok": True})
+
+
+# ---------------------------------------------------------------- developer environment (itc-devenv, root)
+
+async def devenv(cmd: str, gh_id: int) -> str | None:
+    """Run one itc-devenv verb through its sudoers rule; None when it is not installed or failed."""
+    if not Path(DEVENV).exists():
+        return None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "sudo", "-n", DEVENV, cmd, str(int(gh_id)),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(proc.communicate(), 60)
+    except (OSError, asyncio.TimeoutError):
+        return None
+    return out.decode().strip() if proc.returncode == 0 else None
+
+
+_usage_cache: dict[int, tuple[float, int | None]] = {}
+
+
+async def api_me_usage(req: web.Request) -> web.Response:
+    """Developer's disk use vs. limit (cached a minute: du walks the whole home)."""
+    s: Session = req[K_SESS]
+    if req[K_ROLE] != "developer":
+        return web.json_response({"used": None, "limit": None})
+    me = req.app[K_PEOPLE].get(s.gh_id) or {}
+    t, used = _usage_cache.get(s.gh_id, (0.0, None))
+    if time.monotonic() - t > 60:
+        out = await devenv("usage", s.gh_id)
+        used = int(out) if out and out.isdigit() else None
+        _usage_cache[s.gh_id] = (time.monotonic(), used)
+    limit = int(me.get("disk_gb") or 0) * 1024 ** 3
+    owned = sum(1 for r in me.get("projects", {}).values() if r == "owner")
+    return web.json_response({"used": used, "limit": limit, "ready": Path(DEVENV).exists(),
+                              "projects_owned": owned, "projects_max": DEV_MAX_APPS})
 
 
 async def admin_share(req: web.Request) -> web.Response:
@@ -479,9 +661,18 @@ async def api_fs_read(req: web.Request) -> web.Response:
 # ---------------------------------------------------------------- terminal
 
 async def api_terminal(req: web.Request) -> web.WebSocketResponse:
+    s: Session = req[K_SESS]
+    argv = None
+    if req[K_ROLE] != "admin":
+        # a developer's shell is their own Linux user, in their own CPU/RAM slice — never the owner's
+        me = req.app[K_PEOPLE].get(s.gh_id)
+        if not me or not Path(DEVENV).exists():
+            raise jerr(web.HTTPServiceUnavailable, "devenv")
+        argv = ["sudo", "-n", DEVENV, "shell", str(s.gh_id), str(int(me["cpu_pct"])), str(int(me["mem_mb"]))]
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=65536)
     await ws.prepare(req)
-    await run_terminal(ws, req[K_SESS].login)
+    audit(req, "terminal.open", "dev" + str(s.gh_id) if argv else "owner")
+    await run_terminal(ws, s.login, argv)
     return ws
 
 
@@ -514,6 +705,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_CFG] = cfg
     app[K_SESSIONS] = SessionStore(cfg.state_dir / "sessions.db", cfg.idle_timeout, cfg.max_age)
     app[K_PEOPLE] = People(cfg.state_dir / "people.db")
+    app[K_PRESENCE] = Presence()
     app[K_STATES] = OAuthStates()
     app[K_LIMIT] = RateLimiter(limit=20, window=60)
 
@@ -537,6 +729,9 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/sessions", api_sessions)
     r.add_route("GET", "/api/v1/{tail:.+}", api_agent)
     r.add_route("POST", "/api/v1/{tail:.+}", api_agent)
+    r.add_get("/api/admin/admins", admin_admins)
+    r.add_post("/api/admin/admins", admin_add_admin)
+    r.add_post("/api/admin/admins/{gh_id:[0-9]+}/delete", admin_remove_admin)
     r.add_get("/api/admin/users", admin_users)
     r.add_post("/api/admin/users", admin_add_user)
     r.add_post("/api/admin/users/{gh_id:[0-9]+}", admin_update_user)
@@ -544,6 +739,11 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/admin/share", admin_share)
     r.add_get("/api/admin/members", admin_members)
     r.add_get("/api/admin/audit", admin_audit)
+    r.add_get("/api/presence", api_presence)
+    r.add_get("/api/me/usage", api_me_usage)
+    r.add_get("/api/me/sessions", api_me_sessions)
+    r.add_post("/api/me/sessions/end-others", api_me_end_others)
+    r.add_get("/api/me/activity", api_me_activity)
     r.add_get("/api/logs", api_logs)
     r.add_get("/api/fs/list", api_fs_list)
     r.add_get("/api/fs/read", api_fs_read)

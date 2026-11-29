@@ -1,4 +1,5 @@
-"""Web terminal: a login shell of the gateway's own (non-root) user in a pty.
+"""Web terminal: a login shell in a pty — the gateway's own (non-root) user for the owner,
+the developer's own Linux user (through itc-devenv, inside its CPU/RAM slice) for developers.
 
 Protocol over the WebSocket:
   client → server  text JSON {"t":"i","d":"<input>"} | {"t":"r","c":cols,"r":rows}
@@ -32,7 +33,7 @@ def _set_size(fd: int, cols: int, rows: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
-async def run_terminal(ws, who: str) -> None:
+async def run_terminal(ws, who: str, argv: list[str] | None = None) -> None:
     """Bridge one aiohttp WebSocketResponse to a fresh shell. Returns when either side closes."""
     global _active
     if _active >= MAX_SESSIONS:
@@ -48,7 +49,7 @@ async def run_terminal(ws, who: str) -> None:
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     }
     proc = subprocess.Popen(
-        [pw.pw_shell or "/bin/bash", "-l"], stdin=slave, stdout=slave, stderr=slave,
+        argv or [pw.pw_shell or "/bin/bash", "-l"], stdin=slave, stdout=slave, stderr=slave,
         cwd=pw.pw_dir, env=env, start_new_session=True, close_fds=True,
     )
     os.close(slave)

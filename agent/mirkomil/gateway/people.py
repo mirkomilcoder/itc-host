@@ -11,7 +11,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-MEMBER_ROLES = ("view", "deploy")
+MEMBER_ROLES = ("view", "deploy", "owner")  # ordered: each includes the ones before
 LIMITS = {"cpu_pct": (10, 400), "mem_mb": (128, 16384), "disk_gb": (1, 200)}
 DEFAULT_LIMITS = {"cpu_pct": 100, "mem_mb": 1024, "disk_gb": 5}
 
@@ -31,11 +31,35 @@ class People:
             "CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, gh_id INTEGER,"
             " login TEXT, action TEXT, target TEXT, detail TEXT, ip TEXT, ok INTEGER);"
             "CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);"
+            "CREATE TABLE IF NOT EXISTS admins (gh_id INTEGER PRIMARY KEY, login TEXT, name TEXT, avatar TEXT,"
+            " added_by TEXT, added_at INTEGER, last_login INTEGER);"
         )
         try:
             path.chmod(0o600)
         except OSError:
             pass
+
+    # ---- extra super admins (the owner adds them; the owner itself lives in gateway.env)
+
+    def is_admin(self, gh_id: int) -> bool:
+        return self.db.execute("SELECT 1 FROM admins WHERE gh_id=?", (gh_id,)).fetchone() is not None
+
+    def add_admin(self, gh_id: int, login: str, name: str, avatar: str, by: str) -> None:
+        self.db.execute("DELETE FROM developers WHERE gh_id=?", (gh_id,))  # promoted: no longer a developer
+        self.db.execute("INSERT OR REPLACE INTO admins (gh_id, login, name, avatar, added_by, added_at)"
+                        " VALUES (?,?,?,?,?,?)", (gh_id, login, name, avatar, by, int(self.now())))
+
+    def remove_admin(self, gh_id: int) -> bool:
+        return self.db.execute("DELETE FROM admins WHERE gh_id=?", (gh_id,)).rowcount > 0
+
+    def admins(self) -> list[dict]:
+        cols = ("gh_id", "login", "name", "avatar", "added_by", "added_at", "last_login")
+        return [dict(zip(cols, r)) for r in
+                self.db.execute(f"SELECT {', '.join(cols)} FROM admins ORDER BY added_at").fetchall()]
+
+    def admin_seen(self, gh_id: int, login: str, name: str, avatar: str) -> None:
+        self.db.execute("UPDATE admins SET login=?, name=?, avatar=?, last_login=? WHERE gh_id=?",
+                        (login, name, avatar, int(self.now()), gh_id))
 
     # ---- developers
 
@@ -69,6 +93,9 @@ class People:
         self.db.execute("UPDATE developers SET login=?, name=?, avatar=?, last_login=? WHERE gh_id=?",
                         (login, name, avatar, int(self.now()), gh_id))
 
+    def get(self, gh_id: int) -> dict | None:
+        return next((d for d in self.developers() if d["gh_id"] == gh_id), None)
+
     def developers(self) -> list[dict]:
         cols = ("gh_id", "login", "name", "avatar", "added_by", "added_at", "last_login", "cpu_pct", "mem_mb",
                 "disk_gb", "disabled")
@@ -88,6 +115,10 @@ class People:
             raise ValueError("role")
         self.db.execute("INSERT INTO members VALUES (?,?,?,?) ON CONFLICT(app, gh_id) DO UPDATE SET role=excluded.role",
                         (app, gh_id, role, int(self.now())))
+
+    def forget_app(self, app: str) -> None:
+        """The project was deleted: a future project with the same name must not inherit its members."""
+        self.db.execute("DELETE FROM members WHERE app=?", (app,))
 
     def unshare(self, app: str, gh_id: int) -> None:
         self.db.execute("DELETE FROM members WHERE app=? AND gh_id=?", (app, gh_id))
@@ -113,10 +144,13 @@ class People:
                         (int(self.now()), gh_id, login, action[:60], target[:200], detail[:500], ip[:64], int(ok)))
         self.db.execute("DELETE FROM audit WHERE ts < ?", (int(self.now()) - 180 * 86400,))
 
-    def audit(self, n: int = 200, login: str = "") -> list[dict]:
+    def audit(self, n: int = 200, login: str = "", gh_id: int | None = None) -> list[dict]:
         cols = ("id", "ts", "gh_id", "login", "action", "target", "detail", "ip", "ok")
         q, args = f"SELECT {', '.join(cols)} FROM audit", []
-        if login:
+        if gh_id is not None:
+            q += " WHERE gh_id=?"
+            args.append(gh_id)
+        elif login:
             q += " WHERE login=?"
             args.append(login)
         q += " ORDER BY id DESC LIMIT ?"

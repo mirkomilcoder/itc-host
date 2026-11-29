@@ -1,10 +1,12 @@
 /** Talks to the ITC-HOST gateway. Every unsafe request carries the session's CSRF token. */
 
 export type Role = 'admin' | 'developer';
-export type MemberRole = 'view' | 'deploy';
+export type MemberRole = 'view' | 'deploy' | 'owner';
 export interface Limits { cpu_pct: number; mem_mb: number; disk_gb: number }
+export interface AdminRow { gh_id: number; login: string; name: string; avatar: string; added_by: string; added_at: number; last_login: number | null; online: boolean }
+export interface Usage { used: number | null; limit: number; ready: boolean; projects_owned: number; projects_max: number }
 export interface User {
-  id: number; login: string; name: string; avatar: string; role: Role;
+  id: number; login: string; name: string; avatar: string; role: Role; owner: boolean;
   limits?: Limits; projects?: Record<string, MemberRole>; // developer only
 }
 export interface Developer extends Limits {

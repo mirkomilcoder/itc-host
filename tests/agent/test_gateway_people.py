@@ -1,4 +1,5 @@
 """Owner vs developer: what a developer can reach, and the owner's admin API."""
+import asyncio
 
 import pytest
 
@@ -24,7 +25,7 @@ def test_people_store(tmp_path):
     p.share("shop", DEV, "deploy")
     assert p.members_of("shop")[0]["role"] == "deploy"
     with pytest.raises(ValueError):
-        p.share("shop", DEV, "owner")
+        p.share("shop", DEV, "admin")
     p.update(DEV, disabled=True)
     assert not p.is_developer(DEV)
     p.remove(DEV)
@@ -59,17 +60,37 @@ def test_developer_cannot_reach_admin_parts(tmp_path):
                      "/api/v1/status", "/api/v1/users", "/api/v1/databases", "/api/v1/tunnel"):
             r = await c.get(path, cookies=ck)
             assert r.status == 403, path
+        # a developer's terminal needs itc-devenv (their own Linux user); never the owner's shell
         r = await c.get("/api/terminal", cookies=ck, headers={"Origin": ORIGIN})
-        assert r.status == 403
+        assert r.status == 503
         # not shared / not allowed with "view"
         for method, path in (("GET", "/api/v1/apps/other"), ("GET", "/api/v1/apps/shop/env"),
-                             ("POST", "/api/v1/apps/shop/deploy"), ("POST", "/api/v1/apps"),
-                             ("POST", "/api/v1/apps/shop/env")):
+                             ("POST", "/api/v1/apps/shop/deploy"), ("POST", "/api/v1/apps/shop/delete"),
+                             ("POST", "/api/v1/apps/shop/env"), ("POST", "/api/v1/apps/shop/settings")):
             r = await c.request(method, path, cookies=ck, headers=h)
             assert r.status == 403, (method, path)
         r = await c.post("/api/admin/users", cookies=ck, headers=h, json={"login": "x"})
         assert r.status == 403
+        # own new project: bounded by the developer's own share (defaults 100% CPU, 1024 MB)
+        r = await c.post("/api/v1/apps", cookies=ck, headers=h, json={"name": "x", "repo": "r", "mem_mb": 4096})
+        assert r.status == 403 and (await r.json())["error"] == "over_quota_mem"
+        r = await c.post("/api/v1/apps", cookies=ck, headers=h, json={"name": "y", "repo": "r", "cpus": 2})
+        assert r.status == 403 and (await r.json())["error"] == "over_quota_cpu"
+        r = await c.post("/api/v1/apps", cookies=ck, headers=h, json={"name": "../etc", "repo": "r"})
+        assert r.status == 400
+        r = await c.get("/api/me/usage", cookies=ck)
+        assert (await r.json())["ready"] is False
     run(tmp_path, s)
+
+
+def test_owner_role_covers_everything_in_own_project(tmp_path):
+    from mirkomil.gateway.people import MEMBER_ROLES
+    assert MEMBER_ROLES.index("owner") > MEMBER_ROLES.index("deploy") > MEMBER_ROLES.index("view")
+    p = People(tmp_path / "p.db")
+    p.add(DEV, "dev1", "Dev", "", "boss")
+    p.share("site", DEV, "owner")
+    p.forget_app("site")
+    assert p.role_in("site", DEV) is None  # a new project with the same name starts clean
 
 
 def test_disabled_developer_is_logged_out(tmp_path):
@@ -104,4 +125,59 @@ def test_owner_shares_and_audits(tmp_path):
         r = await c.get("/api/admin/audit", cookies=ck)
         actions = [a["action"] for a in (await r.json())["audit"]]
         assert actions[:3] == ["dev.remove", "dev.update", "project.share"]
+    run(tmp_path, s)
+
+
+def test_second_super_admin(tmp_path):
+    """Owner (gateway.env) + at most one admin it adds; only the owner manages admins."""
+    async def s(app, c):
+        people = app[gw.K_PEOPLE]
+        people.add_admin(55, "second", "Second", "", "mirkomilcoder")
+        tok, csrf = login(app, gh_id=55)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        me = (await (await c.get("/api/session", cookies=ck)).json())["user"]
+        assert me["role"] == "admin" and me["owner"] is False
+        r = await c.get("/api/admin/users", cookies=ck)
+        assert r.status == 200  # a full super admin...
+        r = await c.post("/api/admin/admins", cookies=ck, headers=h, json={"login": "third"})
+        assert r.status == 403  # ...but cannot add admins
+        r = await c.post("/api/admin/admins/42/delete", cookies=ck, headers=h)
+        assert r.status == 403  # nor remove anyone
+        otok, ocsrf = login(app)
+        ock, oh = {gw.COOKIE: otok}, {"Origin": ORIGIN, gw.CSRF_HEADER: ocsrf}
+        body = await (await c.get("/api/admin/admins", cookies=ock)).json()
+        assert body["can_manage"] and len(body["admins"]) == 1 and body["max"] == 2
+        r = await c.post("/api/admin/admins", cookies=ock, headers=oh, json={"login": "third"})
+        assert r.status == 409  # owner + 1 = full, before even asking GitHub
+        r = await c.post("/api/admin/admins/55/delete", cookies=ock, headers=oh)
+        assert r.status == 200
+        r = await c.get("/api/session", cookies=ck)
+        assert r.status == 401  # removed admin is logged out at once
+    run(tmp_path, s)
+
+
+def test_presence_online_until_last_tab_closes():
+    from mirkomil.gateway.presence import Presence
+    p = Presence(now=lambda: 100)
+    assert p.join(7) is True and p.join(7) is False  # two tabs
+    assert p.online() == [7]
+    assert p.leave(7) is False and p.online() == [7]  # one tab still open
+    assert p.leave(7) is True and p.online() == []    # offline at once
+    assert '"7": 100' in p.snapshot()                  # last seen kept
+
+
+def test_presence_socket_needs_login_and_own_origin(tmp_path):
+    async def s(app, c):
+        r = await c.get("/api/presence", headers={"Origin": ORIGIN})
+        assert r.status == 401
+        tok, _ = as_dev(app)
+        with pytest.raises(aiohttp.WSServerHandshakeError) as e:
+            await c.ws_connect("/api/presence", headers={"Origin": "https://evil.example", "Cookie": f"{gw.COOKIE}={tok}"})
+        assert e.value.status == 403  # cross-site WebSocket hijacking refused
+        ws = await c.ws_connect("/api/presence", headers={"Origin": ORIGIN, "Cookie": f"{gw.COOKIE}={tok}"})
+        await asyncio.sleep(0.05)
+        assert app[gw.K_PRESENCE].online() == [DEV]
+        await ws.close()
+        await asyncio.sleep(0.05)
+        assert app[gw.K_PRESENCE].online() == []
     run(tmp_path, s)

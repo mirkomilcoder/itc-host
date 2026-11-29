@@ -165,9 +165,9 @@ export function AreaChart({ series, height = 240, max, unit = '%', color = '#8B5
   const hi = hover != null ? pts[hover] : null;
   return (
     <div ref={ref} style={{ position: 'relative', width: '100%' }}>
-      <svg width={W} height={H} role="img" aria-label="Grafik" style={{ display: 'block' }}
-        onMouseLeave={() => setHover(null)}
-        onMouseMove={(e) => {
+      <svg width={W} height={H} role="img" aria-label="Grafik" style={{ display: 'block', touchAction: 'pan-y' }}
+        onPointerLeave={() => setHover(null)}
+        onPointerMove={(e) => {
           if (!pts.length) return;
           const x = e.clientX - (e.currentTarget.getBoundingClientRect().left);
           let best = 0; pts.forEach((p, i) => { if (Math.abs(p[0] - x) < Math.abs(pts[best][0] - x)) best = i; });

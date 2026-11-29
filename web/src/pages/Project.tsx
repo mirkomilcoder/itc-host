@@ -28,10 +28,11 @@ function DeployLog({ app, d }: { app: string; d: Deploy }) {
 export default function Project({ name }: { name: string }) {
   const me = useSession().user;
   const admin = me.role === 'admin';
-  const canDeploy = admin || me.projects?.[name] === 'deploy';
-  const tabs = admin ? TABS : TABS.filter(([k]) => k !== 'env');
-  const back = admin ? '/projects' : '/';
   const app = useData<AppDetail>(`/api/v1/apps/${encodeURIComponent(name)}`, undefined, 10000);
+  const myRole = admin ? 'owner' : app.data?.my_role;
+  const canDeploy = myRole === 'owner' || myRole === 'deploy';
+  const tabs = myRole === 'owner' ? TABS : TABS.filter(([k]) => k !== 'env');
+  const back = '/projects';
   const [tab, setTab] = useState('overview');
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);

@@ -1,11 +1,17 @@
 import { useState } from 'react';
 import { Github } from 'lucide-react';
 import { post } from '../api';
+import { useSession } from '../App';
 import { Modal } from '../ui';
+
+const ERR: Record<string, string> = {
+  over_quota_mem: "RAM ulushingizdan ko'p so'raldi", over_quota_cpu: "CPU ulushingizdan ko'p so'raldi",
+  too_many_projects: "Loyihalar soni chegarasiga yetdingiz", name: "Nom noto'g'ri",
+};
 
 const TYPES: [string, string][] = [
   ['', 'Avtomatik aniqlash'], ['django', 'Django'], ['fastapi', 'FastAPI'], ['flask', 'Flask'], ['node', 'Node.js'],
-  ['static', 'Statik sayt'], ['bot', 'Telegram bot'], ['dockerfile', 'Dockerfile'],
+  ['static', 'Statik sayt (HTML / React / Vue build)'], ['dockerfile', 'Dockerfile'],
 ];
 
 export default function NewProject({ onClose, onCreated }: { onClose: () => void; onCreated: (name: string) => void }) {
@@ -13,6 +19,11 @@ export default function NewProject({ onClose, onCreated }: { onClose: () => void
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('main');
   const [type, setType] = useState('');
+  const lim = useSession().user.limits;
+  const maxMem = lim?.mem_mb ?? 16384;
+  const maxCpu = lim ? lim.cpu_pct / 100 : 16;
+  const [mem, setMem] = useState(Math.min(512, maxMem));
+  const [cpus, setCpus] = useState(Math.min(1, maxCpu));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -22,10 +33,11 @@ export default function NewProject({ onClose, onCreated }: { onClose: () => void
     e.preventDefault();
     setBusy(true); setErr(null);
     try {
-      await post('/api/v1/apps', { name, repo: repo.trim(), branch: branch.trim() || 'main', type: type || null });
+      await post('/api/v1/apps', { name, repo: repo.trim(), branch: branch.trim() || 'main', type: type || null, mem_mb: mem, cpus });
       onCreated(name);
     } catch (x) {
-      setErr(x instanceof Error ? x.message : String(x));
+      const m = x instanceof Error ? x.message : String(x);
+      setErr(ERR[m] || m);
     } finally { setBusy(false); }
   }
 
@@ -57,7 +69,17 @@ export default function NewProject({ onClose, onCreated }: { onClose: () => void
             </select>
           </div>
         </div>
-        <span className="hint">Nom: 3–32 belgi, kichik lotin harflari, raqam va "-". Manzil: &lt;nom&gt;.&lt;domen&gt;</span>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+          <div className="field">
+            <label htmlFor="np-mem">RAM: <b className="num">{mem} MB</b>{lim && <span className="dim"> / {maxMem}</span>}</label>
+            <input id="np-mem" type="range" min={128} max={maxMem} step={64} value={mem} onChange={(e) => setMem(Number(e.target.value))} />
+          </div>
+          <div className="field">
+            <label htmlFor="np-cpu">CPU: <b className="num">{cpus.toFixed(1)} yadro</b>{lim && <span className="dim"> / {maxCpu.toFixed(1)}</span>}</label>
+            <input id="np-cpu" type="range" min={0.1} max={maxCpu} step={0.1} value={cpus} onChange={(e) => setCpus(Number(e.target.value))} />
+          </div>
+        </div>
+        <span className="hint">Turi bo'sh qolsa avtomatik aniqlanadi: requirements.txt / package.json / index.html / Dockerfile bo'yicha. Nom: 3–32 belgi, kichik lotin harflari, raqam va "-". Manzil: &lt;nom&gt;.&lt;domen&gt;</span>
         {err && <div className="notice notice-bad" role="alert">{err}</div>}
         <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
           <button type="button" className="btn" onClick={onClose}>Bekor qilish</button>

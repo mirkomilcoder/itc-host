@@ -26,10 +26,10 @@ export default function Projects() {
 
   return (
     <>
-      <PageHead icon={Folder} title={admin ? 'Loyihalar' : 'Mening loyihalarim'} sub={admin ? "Saytlar va API'lar — GitHub'dan avtomatik deploy" : 'Server egasi sizga ulashgan loyihalar'}>
-        {admin && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={18} />Yangi loyiha</button>}
+      <PageHead icon={Folder} title={admin ? 'Loyihalar' : 'Mening loyihalarim'} sub={admin ? "Saytlar va API'lar — GitHub'dan avtomatik deploy" : "O'zingiz yaratgan va sizga ulashilgan loyihalar"}>
+        <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={18} />Yangi loyiha</button>
       </PageHead>
-      {!admin && apps.data && apps.data.apps.length === 0 && <Empty icon={Folder} title="Hali sizga loyiha ulashilmagan">Server egasi loyihani ulashgach, u shu yerda ko'rinadi.</Empty>}
+      {!admin && apps.data && apps.data.apps.length === 0 && <Empty icon={Folder} title="Hali loyiha yo'q"><button className="btn btn-primary btn-sm" onClick={() => setCreating(true)}><Plus size={16} />Birinchi loyihani yaratish</button></Empty>}
       <div className="seg" role="group" aria-label="Holat bo'yicha filtr" style={{ alignSelf: 'flex-start' }}>
         {FILTERS.map(([k, l]) => <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} <span style={{ opacity: 0.7 }} className="num">{apps.data ? count(k) : ''}</span></button>)}
       </div>
@@ -50,7 +50,7 @@ export default function Projects() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <span className="chip chip-mute">{a.current?.type || a.type || 'auto'}</span>
               <span className="chip chip-mute"><GitBranch size={13} />{a.branch}</span>
-              {a.my_role && <span className="chip chip-info">{a.my_role === 'deploy' ? 'Deploy huquqi' : "Faqat ko'rish"}</span>}
+              {a.my_role && <span className="chip chip-info">{{ owner: 'Egasi', deploy: 'Deploy huquqi', view: "Faqat ko'rish" }[a.my_role]}</span>}
               {a.stats?.cpu && <span className="chip chip-mute num">CPU {a.stats.cpu}</span>}
               {a.stats?.mem && <span className="chip chip-mute num">RAM {a.stats.mem.split('/')[0].trim()}</span>}
             </div>
@@ -61,7 +61,7 @@ export default function Projects() {
             </div>
           </article>
         ))}
-        {apps.data && admin && (
+        {apps.data && (admin || list.length > 0) && (
           <button onClick={() => setCreating(true)} style={{ minHeight: 210, border: '2px dashed #362C60', borderRadius: 16, background: 'transparent', color: 'var(--muted)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
             <Plus size={30} color="#8B5CF6" /><b style={{ color: 'var(--text)' }}>Yangi loyiha</b><span style={{ fontSize: 13 }}>GitHub repozitoriydan</span>
           </button>

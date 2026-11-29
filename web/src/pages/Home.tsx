@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { BarChart3, BookOpen, Box, Database, FolderOpen, Globe, History as HistoryIcon, LockKeyhole, Plus, Rocket, Server, SquareTerminal, Zap } from 'lucide-react';
 import type { App, Database as Db, GEvent, History, Status } from '../api';
 import { useSession } from '../App';
-import { ago, bytes, duration, useData } from '../data';
-import { AreaChart, Card, Empty, Link, navigate, Skel, SkelRows, Sparkline, StateChip } from '../ui';
+import { ago, useData } from '../data';
+import { Card, Empty, Link, navigate, Skel, SkelRows, Sparkline, StateChip } from '../ui';
 import NewProject from './NewProject';
+import LiveChart from './LiveChart';
 
 function HeroArt() {
   return (
@@ -71,7 +72,7 @@ export default function Home() {
           <span className="muted" style={{ fontSize: 14.5, maxWidth: 440 }}>Loyihalaringizni boshqaring, serverlaringizni kuzating va orzularingizni onlayn qiling!</span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
             <button className="btn btn-primary" style={{ borderRadius: 999, height: 46, padding: '0 20px' }} onClick={() => setCreating(true)}><Plus size={18} />Yangi loyiha yaratish</button>
-            <a className="btn" style={{ borderRadius: 999, height: 46, padding: '0 20px' }} href="https://github.com/mirkomilcoder/server#readme" target="_blank" rel="noopener noreferrer"><BookOpen size={18} />Hujjatlar</a>
+            <a className="btn" style={{ borderRadius: 999, height: 46, padding: '0 20px' }} href="https://github.com/mirkomilcoder/itc-host#readme" target="_blank" rel="noopener noreferrer"><BookOpen size={18} />Hujjatlar</a>
           </div>
         </div>
         <HeroArt />
@@ -122,18 +123,10 @@ export default function Home() {
         </Card>
       </div>
 
-      <div className="split">
-        <Card className="wide" title="Server statistikasi" icon={BarChart3} action={s ? <span className="chip chip-ok">Ishlash vaqti: {duration(s.uptime)}</span> : undefined}>
-          <div style={{ padding: '0 20px 16px' }}>
-            <div className="muted" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <span className="dot" style={{ background: 'var(--ok)' }} />
-              {s ? <>{s.os} · {s.ip}{s.tailscale_ip ? ` · Tailscale ${s.tailscale_ip}` : ''} · {s.metrics.cores} yadro · {bytes(s.metrics.mem_total)} RAM</> : <Skel w={320} h={14} />}
-            </div>
-            {hist.data ? <AreaChart series={hist.data.series.cpu || []} height={170} unit="%" /> : <Skel h={170} r={12} />}
-          </div>
-        </Card>
+      <LiveChart />
 
-        <Card className="narrow" title="Oxirgi faoliyat" icon={HistoryIcon} action={<Link to="/logs" className="btn btn-ghost btn-sm">Barchasi →</Link>}>
+      <div className="split">
+        <Card className="wide" title="Oxirgi faoliyat" icon={HistoryIcon} action={<Link to="/logs" className="btn btn-ghost btn-sm">Barchasi →</Link>}>
           {!events.data ? <SkelRows n={4} h={30} /> : events.data.events.length === 0 ? <Empty title="Hozircha hodisa yo'q" /> : (
             <ul style={{ listStyle: 'none', margin: 0, padding: '0 20px 14px' }}>
               {events.data.events.map((e) => (

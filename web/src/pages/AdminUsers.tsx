@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Ban, Check, Cpu, HardDrive, MemoryStick, Pencil, Plus, Trash2, UserPlus, Users } from 'lucide-react';
 import { post, type App, type Developer, type Limits } from '../api';
 import { ago, useData } from '../data';
+import { usePresence } from '../presence';
 import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
 
 const ERR: Record<string, string> = {
@@ -75,11 +76,11 @@ function EditDev({ d, apps, onClose, onDone }: { d: Developer; apps: App[]; onCl
         {apps.length === 0 ? <span className="dim">Hali loyiha yo'q</span> : apps.map((a) => (
           <div key={a.name} className="row-line" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0' }}>
             <span className="grow truncate"><b>{a.name}</b></span>
-            <div className="seg" role="group" aria-label={`${a.name} ruxsati`}>
+            {shared[a.name] === 'owner' ? <span className="chip chip-info">Egasi (o'zi yaratgan)</span> : <div className="seg" role="group" aria-label={`${a.name} ruxsati`}>
               {[['none', "Yo'q"], ['view', "Ko'rish"], ['deploy', 'Deploy']].map(([k, l]) => (
                 <button key={k} aria-pressed={(shared[a.name] || 'none') === k} onClick={() => share(a.name, k)}>{l}</button>
               ))}
-            </div>
+            </div>}
           </div>
         ))}
       </div>
@@ -95,6 +96,9 @@ export default function AdminUsers() {
   const [editing, setEditing] = useState<Developer | null>(null);
   const [msg, setMsg] = useState('');
   const list = devs.data?.developers || [];
+  const pr = usePresence();
+  const isOn = (d: Developer) => (pr.live ? pr.online.has(d.gh_id) : d.online);
+  const lastSeen = (d: Developer) => pr.seen[d.gh_id] || d.last_login;
 
   async function toggle(d: Developer) {
     try { await post(`/api/admin/users/${d.gh_id}`, { disabled: !d.disabled }); devs.reload(); } catch (e) { setMsg(errText(e)); }
@@ -119,8 +123,8 @@ export default function AdminUsers() {
           <div key={d.gh_id} className="row-line" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, padding: '14px 20px', opacity: d.disabled ? 0.55 : 1 }}>
             <span className="avatar" style={{ width: 42, height: 42 }}>{d.avatar ? <img src={d.avatar} alt="" /> : d.login[0].toUpperCase()}</span>
             <span className="grow" style={{ minWidth: 180 }}>
-              <b style={{ display: 'block' }}>{d.name || d.login} {d.online && <span className="chip chip-ok" style={{ marginLeft: 6 }}>Onlayn</span>}{d.disabled && <span className="chip chip-bad" style={{ marginLeft: 6 }}>Bloklangan</span>}</b>
-              <span className="dim" style={{ fontSize: 12.5 }}>@{d.login} · {d.last_login ? `oxirgi kirish ${ago(d.last_login)}` : 'hali kirmagan'} · {Object.keys(d.projects).length} loyiha</span>
+              <b style={{ display: 'block' }}>{d.name || d.login} {isOn(d) ? <span className="chip chip-ok" style={{ marginLeft: 6 }}><span className="pulse" style={{ width: 7, height: 7 }} />Onlayn</span> : <span className="chip chip-mute" style={{ marginLeft: 6 }}>Offlayn</span>}{d.disabled && <span className="chip chip-bad" style={{ marginLeft: 6 }}>Bloklangan</span>}</b>
+              <span className="dim" style={{ fontSize: 12.5 }}>@{d.login} · {isOn(d) ? 'hozir panelda' : lastSeen(d) ? `oxirgi faollik ${ago(lastSeen(d))}` : 'hali kirmagan'} · {Object.keys(d.projects).length} loyiha</span>
             </span>
             <span className="chip chip-mute num"><Cpu size={13} />{d.cpu_pct}%</span>
             <span className="chip chip-mute num"><MemoryStick size={13} />{d.mem_mb} MB</span>

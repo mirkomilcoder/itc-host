@@ -58,6 +58,24 @@ gw_tls() {
   chmod 0640 "$dir"/cert.pem "$dir"/key.pem
 }
 
+# Developer environments: one root script, reachable from the gateway's user through exactly one
+# sudoers rule (no password, no other command). The script validates every argument itself.
+gw_devenv() {
+  install -m 0755 -o root -g root "$MK_SRC/configs/itc/itc-devenv.sh" /usr/local/sbin/itc-devenv
+  getent group itc-devs >/dev/null || run groupadd --system itc-devs
+  local rule=/etc/sudoers.d/itc-gateway tmp
+  tmp="$(mktemp)"
+  printf '# %s\n%s ALL=(root) NOPASSWD: /usr/local/sbin/itc-devenv\n' "$MK_MANAGED_HEADER" "$MK_ADMIN_USER" >"$tmp"
+  chmod 0440 "$tmp"
+  if command -v visudo >/dev/null && ! visudo -cf "$tmp" >>"$MK_LOG" 2>&1; then
+    rm -f "$tmp"; warn "sudoers qoidasi tekshiruvdan o'tmadi — dasturchi terminali o'chiq"; return 0
+  fi
+  if ! cmp -s "$tmp" "$rule" 2>/dev/null; then
+    install -m 0440 -o root -g root "$tmp" "$rule"; changed "$rule (dasturchi muhitlari)"
+  fi
+  rm -f "$tmp"
+}
+
 module_run() {
   apt_install python3-aiohttp openssl
 
@@ -73,6 +91,7 @@ module_run() {
   mv "$GW_WEB.new" "$GW_WEB"; rm -rf "$GW_WEB.old"
   ok "Panel fayllari: $GW_WEB"
 
+  gw_devenv
   gw_resolve_ids
   local host; host="$(gw_magicdns)"
   install -d -m 0750 -o root -g "$MK_ADMIN_USER" "$GW_ETC"

@@ -87,6 +87,16 @@ class SessionStore:
         t = int(self.now())
         self.db.execute("DELETE FROM sessions WHERE created < ? OR last_seen < ?", (t - self.max_age, t - self.idle))
 
+    def of_user(self, gh_id: int, current_token: str) -> list[dict]:
+        self.purge()
+        cur = _h(current_token or "")
+        rows = self.db.execute("SELECT id, created, last_seen, ip, ua FROM sessions WHERE gh_id=? ORDER BY last_seen DESC",
+                               (gh_id,)).fetchall()
+        return [{"created": c, "last_seen": ls, "ip": ip, "ua": ua, "current": i == cur} for i, c, ls, ip, ua in rows]
+
+    def end_others(self, gh_id: int, current_token: str) -> int:
+        return self.db.execute("DELETE FROM sessions WHERE gh_id=? AND id<>?", (gh_id, _h(current_token or ""))).rowcount
+
     def active(self) -> list[dict]:
         self.purge()
         rows = self.db.execute("SELECT login, created, last_seen, ip, ua FROM sessions ORDER BY last_seen DESC").fetchall()

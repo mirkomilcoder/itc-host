@@ -1,10 +1,11 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
   Activity, Bell, Crown, Database, FileText, Folder, FolderOpen, Globe, Home, LockKeyhole, LogOut, Menu, MonitorSmartphone,
-  ScrollText, Server, Settings, SquareTerminal, UserCog, type LucideIcon,
+  ScrollText, Server, Settings, ShieldCheck, SquareTerminal, UserCog, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type SessionInfo, type Status } from './api';
 import { useBusy, useData } from './data';
+import { startPresence, stopPresence } from './presence';
 import { Link, Logo, navigate, Skel, usePath } from './ui';
 import Login from './pages/Login';
 
@@ -23,6 +24,9 @@ const Team = lazy(() => import('./pages/Team'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
 const AdminUsers = lazy(() => import('./pages/AdminUsers'));
 const AdminAudit = lazy(() => import('./pages/AdminAudit'));
+const AdminAdmins = lazy(() => import('./pages/AdminAdmins'));
+const DevHome = lazy(() => import('./pages/DevHome'));
+const Profile = lazy(() => import('./pages/Profile'));
 
 export const SessionCtx = createContext<SessionInfo | null>(null);
 
@@ -43,17 +47,26 @@ const NAV: NavItem[] = [
 ];
 /** Owner-only section, shown under its own heading. */
 const ADMIN_NAV: NavItem[] = [
-  ['/admin/users', 'Dasturchilar', UserCog], ['/admin/audit', 'Faoliyat jurnali', ScrollText],
+  ['/admin/admins', 'Adminlar', ShieldCheck], ['/admin/users', 'Dasturchilar', UserCog], ['/admin/audit', 'Faoliyat jurnali', ScrollText],
   ['/team', 'Sessiyalar', MonitorSmartphone], ['/settings', 'Sozlamalar', Settings],
 ];
-const DEV_NAV: NavItem[] = [['/', 'Mening loyihalarim', Folder]];
+const DEV_NAV: NavItem[] = [['/', 'Bosh sahifa', Home], ['/projects', 'Loyihalarim', Folder], ['/terminal', 'Terminal', SquareTerminal]];
 
 function route(path: string, admin: boolean): ReactNode {
   if (path.startsWith('/projects/')) return <Project name={decodeURIComponent(path.slice(10))} />;
-  if (!admin) return path === '/' || path === '/projects' ? <Projects /> : <div className="empty"><b>Bu bo'lim faqat server egasi uchun</b><Link to="/">Loyihalarimga</Link></div>;
+  if (path === '/profile') return <Profile />;
+  if (!admin) {
+    switch (path) {
+      case '/': return <DevHome />;
+      case '/projects': return <Projects />;
+      case '/terminal': return <Terminal />;
+      default: return <div className="empty"><b>Bu bo'lim faqat super admin uchun</b><Link to="/">Bosh sahifaga</Link></div>;
+    }
+  }
   switch (path) {
     case '/admin/users': return <AdminUsers />;
     case '/admin/audit': return <AdminAudit />;
+    case '/admin/admins': return <AdminAdmins />;
     case '/': return <Home_ />;
     case '/projects': return <Projects />;
     case '/servers': return <Servers />;
@@ -90,12 +103,13 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
   const bad = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit').length ?? 0;
   const active = path === '/' ? '/' : path.startsWith('/admin/') ? path : '/' + path.split('/')[1];
   const navBtn = ([to, label, Icon]: NavItem) => (
-    <button key={to} className="nav-item" aria-current={active === to || (!admin && to === '/' && active === '/projects') ? 'page' : undefined} onClick={() => navigate(to)}>
+    <button key={to} className="nav-item" aria-current={active === to ? 'page' : undefined} onClick={() => navigate(to)}>
       <Icon size={20} strokeWidth={1.8} /><span className="truncate">{label}</span>
       {to === '/monitoring' && bad > 0 && <span className="badge-dot">{bad}</span>}
     </button>
   );
   useEffect(() => setOpen(false), [path]);
+  useEffect(() => { startPresence(); return stopPresence; }, []);
   useEffect(() => { if (!admin || status.data || status.error) hideSplash(); }, [admin, status.data, status.error]);
 
   return (
@@ -120,13 +134,14 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           </div>
         </div>}
         <div className="side-user">
-          <span className="avatar">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</span>
+          <button className="avatar" style={{ border: 0, padding: 0, color: 'inherit' }} onClick={() => navigate('/profile')} aria-label="Profil">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</button>
           <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
-            <b className="truncate">{u.name}</b><span className="dim truncate" style={{ fontSize: 12 }}>@{u.login} · {admin ? 'Server egasi' : 'Dasturchi'}</span>
+            <b className="truncate">{u.name}</b><span className="dim truncate" style={{ fontSize: 12 }}>@{u.login} · {u.owner ? 'Server egasi' : admin ? 'Super admin' : 'Dasturchi'}</span>
           </span>
           <button className="icon-btn" style={{ width: 38, height: 38 }} onClick={onLogout} aria-label="Chiqish" title="Chiqish"><LogOut size={18} /></button>
         </div>
       </nav>
+      <div className={`scrim ${open ? 'on' : ''}`} onClick={() => setOpen(false)} aria-hidden="true" />
 
       <div className="main">
         <header className="topbar">
@@ -143,10 +158,10 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           </form>
           <span className="grow" />
           {admin && <button className="icon-btn" aria-label="Hodisalar" onClick={() => navigate('/monitoring')}><Bell size={20} />{bad > 0 && <span className="dot-red" />}</button>}
-          <div className="user-pill">
+          <button className="user-pill" onClick={() => navigate('/profile')} aria-label="Profil">
             <span className="avatar">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</span>
             <span className="user-name truncate" style={{ maxWidth: 160 }}>{u.name}</span>
-          </div>
+          </button>
         </header>
         <Suspense fallback={<PageFallback />}>
           <div className="content" key={path}>{route(path, admin)}</div>
