@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import ipaddress
 import json
+import secrets
 import logging
 import mimetypes
 import re
@@ -18,7 +21,9 @@ from aiohttp import ClientSession, ClientTimeout, UnixConnector, web
 from . import config as cfgmod
 from .guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
 from .people import MEMBER_ROLES, People
+from .bot import Bot, Links
 from .presence import Presence
+from .sites import Site, Sites
 from .sessions import Session, SessionStore
 from .terminal import run_terminal
 
@@ -40,6 +45,10 @@ K_CFG = web.AppKey("cfg", cfgmod.Config)
 K_SESSIONS = web.AppKey("sessions", SessionStore)
 K_PEOPLE = web.AppKey("people", People)
 K_PRESENCE = web.AppKey("presence", Presence)
+K_SITES = web.AppKey("sites", Sites)
+K_HANDOFF = web.AppKey("handoff", dict)
+K_TASKS = web.AppKey("tasks", list)
+K_BOT = web.AppKey("bot", Bot)
 K_STATES = web.AppKey("states", OAuthStates)
 K_LIMIT = web.AppKey("limit", RateLimiter)
 K_AGENT = web.AppKey("agent", ClientSession)
@@ -47,6 +56,12 @@ K_HTTP = web.AppKey("http", ClientSession)
 # per-request session (RequestKey exists in aiohttp >= 3.12; plain str key before that)
 K_SESS = web.RequestKey("session", Session) if hasattr(web, "RequestKey") else "session"
 K_ROLE = web.RequestKey("role", str) if hasattr(web, "RequestKey") else "role"
+K_SITE = web.RequestKey("site", Site) if hasattr(web, "RequestKey") else "site"
+PRE_COOKIE = "__Host-itc_pre"
+HANDOFF_TTL = 60
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+# owner-level tools: only over Tailscale, never through a public (Cloudflare) domain
+TAILNET_ONLY = ("/api/fs/", "/api/logs")
 
 GH_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 APP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
@@ -67,7 +82,15 @@ DEV_PREFIXES = ("/api/v1/apps", "/api/me/")
 
 
 def client_ip(req: web.Request) -> str:
-    return req.remote or "?"
+    """Real client address; behind the tunnel (cloudflared on localhost) Cloudflare passes it on."""
+    ip = req.remote or "?"
+    if ip in ("127.0.0.1", "::1"):
+        cf = req.headers.get("CF-Connecting-IP", "")
+        try:
+            return str(ipaddress.ip_address(cf))
+        except ValueError:
+            pass
+    return ip
 
 
 def html_redirect(to: str) -> web.Response:
@@ -106,8 +129,12 @@ def jerr(cls, code: str):
 
 @web.middleware
 async def security(req: web.Request, handler):
-    cfg = req.app[K_CFG]
     path = req.path
+    site = req.app[K_SITES].of(req.host)
+    if site is None and path != "/healthz":  # unknown Host: never let a request pick its own origin
+        raise web.HTTPMisdirectedRequest(text="ITC-HOST: noma'lum domen")
+    if site is not None:
+        req[K_SITE] = site
     if path.startswith("/api/") or path == "/auth/logout":
         sess = current(req)
         if sess is None:
@@ -118,12 +145,16 @@ async def security(req: web.Request, handler):
             raise web.HTTPUnauthorized(text='{"error":"login"}', content_type="application/json")
         if role != "admin" and path not in DEV_PATHS and not path.startswith(DEV_PREFIXES):
             raise web.HTTPForbidden(text='{"error":"admin"}', content_type="application/json")
+        if role == "admin" and site.page == "developer" and path not in ("/api/session", "/auth/logout", "/api/presence"):
+            raise web.HTTPForbidden(text='{"error":"developer_portal"}', content_type="application/json")
+        if site.public and (path.startswith(TAILNET_ONLY) or (path == "/api/terminal" and role == "admin")):
+            raise web.HTTPForbidden(text='{"error":"tailscale_only"}', content_type="application/json")
         req[K_SESS] = sess
         req[K_ROLE] = role
         is_ws = req.headers.get("Upgrade", "").lower() == "websocket"
         if req.method not in ("GET", "HEAD") or is_ws:
             # Origin must be our own panel (blocks cross-site requests and WebSocket hijacking)
-            if req.headers.get("Origin") != cfg.origin:
+            if req.headers.get("Origin") != site.origin:
                 raise web.HTTPForbidden(text='{"error":"origin"}', content_type="application/json")
         if req.method not in ("GET", "HEAD") and not safe_equal(req.headers.get(CSRF_HEADER), sess.csrf):
             raise web.HTTPForbidden(text='{"error":"csrf"}', content_type="application/json")
@@ -135,6 +166,9 @@ async def security(req: web.Request, handler):
     h.setdefault("Referrer-Policy", "same-origin")
     h.setdefault("X-Frame-Options", "DENY")
     h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    h["Server"] = "ITC-HOST"  # no software/version fingerprint
+    h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    h.setdefault("Cross-Origin-Resource-Policy", "same-origin")
     if path.startswith(("/api/", "/auth/")):
         h["Cache-Control"] = "no-store"
     return resp
@@ -144,18 +178,41 @@ async def security(req: web.Request, handler):
 
 async def auth_config(req: web.Request) -> web.Response:
     cfg = req.app[K_CFG]
-    return web.json_response({"configured": cfg.oauth_ready, "telegram_url": cfg.telegram_url})
+    site: Site = req[K_SITE]
+    return web.json_response({"configured": cfg.oauth_ready, "telegram_url": cfg.telegram_url,
+                              "page": site.page, "public": site.public})
+
+
+def _hash(v: str) -> str:
+    return hashlib.sha256(v.encode()).hexdigest()
 
 
 async def auth_github(req: web.Request) -> web.StreamResponse:
-    cfg = req.app[K_CFG]
+    """Start GitHub login. One OAuth App serves every domain: a domain other than the login domain
+    sends the browser there with a nonce whose hash comes back with the one-time hand-off code."""
+    cfg, sites = req.app[K_CFG], req.app[K_SITES]
+    site: Site = req[K_SITE]
     if not req.app[K_LIMIT].allow(client_ip(req)):
         return html_redirect("/?login_error=rate")
     if not cfg.oauth_ready:
         return html_redirect("/?login_error=setup")
-    state, _verifier, challenge = req.app[K_STATES].new()
+    login_origin = sites.login_origin
+    if site.origin != login_origin:
+        nonce = secrets.token_urlsafe(32)
+        resp = web.Response(status=302, headers={
+            "Location": login_origin + "/auth/github?" + urlencode({"to": site.origin, "n": _hash(nonce)})})
+        resp.set_cookie(PRE_COOKIE, nonce, path="/", secure=True, httponly=True, samesite="Lax", max_age=600)
+        return resp
+    to, n = req.query.get("to", ""), req.query.get("n", "")
+    if to:
+        if sites.page_of_origin(to) is None or not HEX64.match(n):
+            return html_redirect("/?login_error=state")
+        meta = {"to": to, "n": n}
+    else:
+        meta = {"to": site.origin}
+    state, _verifier, challenge = req.app[K_STATES].new(meta)
     q = urlencode({
-        "client_id": cfg.github_client_id, "redirect_uri": cfg.redirect_uri, "scope": "read:user",
+        "client_id": cfg.github_client_id, "redirect_uri": login_origin + "/auth/github/callback", "scope": "read:user",
         "state": state, "allow_signup": "false", "code_challenge": challenge, "code_challenge_method": "S256",
     })
     raise web.HTTPFound("https://github.com/login/oauth/authorize?" + q)
@@ -166,8 +223,12 @@ async def auth_callback(req: web.Request) -> web.Response:
     ip = client_ip(req)
     if not req.app[K_LIMIT].allow(ip):
         return html_redirect("/?login_error=rate")
-    verifier = req.app[K_STATES].take(req.query.get("state"))
+    got = req.app[K_STATES].take_meta(req.query.get("state"))
+    verifier, meta = got if got else (None, {})
     code = req.query.get("code", "")
+    site: Site = req[K_SITE]
+    if site.origin != req.app[K_SITES].login_origin:
+        verifier = None  # GitHub only ever returns to the login domain
     if not verifier or not code or len(code) > 200:
         log.warning("login refused: bad or expired state from %s", ip)
         return html_redirect("/?login_error=state")
@@ -176,7 +237,7 @@ async def auth_callback(req: web.Request) -> web.Response:
         async with http.post(
             "https://github.com/login/oauth/access_token",
             data={"client_id": cfg.github_client_id, "client_secret": cfg.github_client_secret, "code": code,
-                  "redirect_uri": cfg.redirect_uri, "code_verifier": verifier},
+                  "redirect_uri": site.origin + "/auth/github/callback", "code_verifier": verifier},
             headers={"Accept": "application/json"},
         ) as r:
             tok = (await r.json()).get("access_token")
@@ -198,17 +259,70 @@ async def auth_callback(req: web.Request) -> web.Response:
         log.warning("login DENIED for GitHub user %r (id %r) from %s", login, gh_id, ip)
         people.log(gh_id if isinstance(gh_id, int) else 0, login, "login.denied", ip=ip, ok=False)
         return html_redirect("/?login_error=denied")
+    to = meta.get("to", site.origin)
+    if role == "admin" and req.app[K_SITES].page_of_origin(to) == "developer":
+        return html_redirect(to + "/?login_error=portal")  # owners use the panel domain, not the dev portal
     name, avatar = str(user.get("name") or login)[:80], str(user.get("avatar_url", ""))[:300]
+    if to != site.origin:  # another domain: hand the login over with a one-time code bound to its nonce
+        handoff = req.app[K_HANDOFF]
+        now = time.monotonic()
+        for k in [k for k, v in handoff.items() if v["exp"] < now]:
+            del handoff[k]
+        code_ = secrets.token_urlsafe(32)
+        handoff[code_] = {"gh_id": gh_id, "login": login, "name": name, "avatar": avatar, "to": to,
+                          "n": meta.get("n", ""), "exp": now + HANDOFF_TTL}
+        log.info("login OK: %s (id %s, %s) from %s, handed to %s", login, gh_id, role, ip, to)
+        return html_redirect(to + "/auth/handoff?" + urlencode({"code": code_}))
     if role == "developer":
         people.seen(gh_id, login, name, avatar)
     elif people.is_admin(gh_id):
         people.admin_seen(gh_id, login, name, avatar)
     token = req.app[K_SESSIONS].create(gh_id, login, name, avatar, ip, req.headers.get("User-Agent", ""))
     people.log(gh_id, login, "login", role, ip=ip)
+    notify_login(req, gh_id, ip)
     log.info("login OK: %s (id %s, %s) from %s", login, gh_id, role, ip)
     resp = html_redirect("/")
     resp.set_cookie(COOKIE, token, path="/", secure=True, httponly=True, samesite="Strict", max_age=cfg.max_age)
     return resp
+
+
+async def auth_handoff(req: web.Request) -> web.Response:
+    """Finish a login that happened on the login domain: single use, 60 s, and only in the browser
+    that started it (its nonce cookie must hash to what the login domain was given)."""
+    ip = client_ip(req)
+    if not req.app[K_LIMIT].allow(ip):
+        return html_redirect("/?login_error=rate")
+    item = req.app[K_HANDOFF].pop(req.query.get("code", "")[:100], None)
+    site: Site = req[K_SITE]
+    pre = req.cookies.get(PRE_COOKIE, "")
+    if (not item or item["exp"] < time.monotonic() or item["to"] != site.origin or not pre
+            or not safe_equal(_hash(pre), item["n"])):
+        log.warning("login hand-off refused on %s from %s", site.origin, ip)
+        return html_redirect("/?login_error=state")
+    gh_id = item["gh_id"]
+    role = role_of(req.app, gh_id)
+    if role is None:
+        return html_redirect("/?login_error=denied")
+    people = req.app[K_PEOPLE]
+    if role == "developer":
+        people.seen(gh_id, item["login"], item["name"], item["avatar"])
+    elif people.is_admin(gh_id):
+        people.admin_seen(gh_id, item["login"], item["name"], item["avatar"])
+    token = req.app[K_SESSIONS].create(gh_id, item["login"], item["name"], item["avatar"], ip,
+                                       req.headers.get("User-Agent", ""))
+    people.log(gh_id, item["login"], "login", f"{role} @ {site.origin}", ip=ip)
+    notify_login(req, gh_id, ip)
+    resp = html_redirect("/")
+    resp.set_cookie(COOKIE, token, path="/", secure=True, httponly=True, samesite="Strict",
+                    max_age=req.app[K_CFG].max_age)
+    resp.del_cookie(PRE_COOKIE, path="/")
+    return resp
+
+
+def notify_login(req: web.Request, gh_id: int, ip: str) -> None:
+    ua = req.headers.get("User-Agent", "")
+    dev = "telefon" if any(k in ua for k in ("iPhone", "Android", "Mobile")) else "kompyuter"
+    asyncio.create_task(req.app[K_BOT].notify_login(gh_id, f"{dev}, IP {ip}, {req[K_SITE].origin}"))
 
 
 async def auth_logout(req: web.Request) -> web.Response:
@@ -221,7 +335,9 @@ async def auth_logout(req: web.Request) -> web.Response:
 
 async def api_session(req: web.Request) -> web.Response:
     s: Session = req[K_SESS]
-    me: dict = {"role": req[K_ROLE], "owner": s.gh_id in req.app[K_CFG].allowed_ids}
+    site: Site = req[K_SITE]
+    me: dict = {"role": req[K_ROLE], "owner": s.gh_id in req.app[K_CFG].allowed_ids,
+                "site": {"page": site.page, "public": site.public}}
     if me["role"] == "developer":
         d = next((d for d in req.app[K_PEOPLE].developers() if d["gh_id"] == s.gh_id), {})
         me.update(limits={k: d.get(k) for k in ("cpu_pct", "mem_mb", "disk_gb")}, projects=d.get("projects", {}))
@@ -255,6 +371,62 @@ async def api_presence(req: web.Request) -> web.WebSocketResponse:
         if pr.leave(s.gh_id):
             await pr.broadcast()
     return ws
+
+
+# ---------------------------------------------------------------- Telegram (own link; bot settings for admins)
+
+async def api_me_telegram(req: web.Request) -> web.Response:
+    bot = req.app[K_BOT]
+    link = bot.links.of_user(req[K_SESS].gh_id)
+    pub = bot.public()
+    return web.json_response({"linked": {"username": link["username"], "linked_at": link["linked_at"]} if link else None,
+                              "bot": {"ready": pub["enabled"], "username": pub["username"]}})
+
+
+async def api_me_telegram_link(req: web.Request) -> web.Response:
+    s: Session = req[K_SESS]
+    try:
+        url = req.app[K_BOT].link_url(s.gh_id, s.login, s.name)
+    except ValueError:
+        raise jerr(web.HTTPConflict, "bot_not_configured")
+    return web.json_response({"url": url, "expires_in": 900})
+
+
+async def api_me_telegram_unlink(req: web.Request) -> web.Response:
+    bot = req.app[K_BOT]
+    link = bot.links.of_user(req[K_SESS].gh_id)
+    if link:
+        bot.links.unlink(gh_id=req[K_SESS].gh_id)
+        audit(req, "telegram.unlink", "@" + (link["username"] or str(link["chat_id"])))
+        await bot.send(link["chat_id"], "🔌 Telegram paneldan uzildi. Qayta ulash: <b>Profil → Telegramni ulash</b>.")
+    return web.json_response({"ok": True})
+
+
+async def admin_bot(req: web.Request) -> web.Response:
+    return web.json_response(req.app[K_BOT].public())
+
+
+async def admin_bot_token(req: web.Request) -> web.Response:
+    token = str((await _json(req)).get("token", ""))
+    try:
+        pub = await req.app[K_BOT].set_token(token)
+    except ValueError as ex:
+        raise jerr(web.HTTPBadRequest, str(ex))
+    audit(req, "bot.token", "@" + pub["username"])
+    return web.json_response(pub)
+
+
+async def admin_bot_settings(req: web.Request) -> web.Response:
+    doc = await _json(req)
+    pub = req.app[K_BOT].update_settings(doc.get("enabled"), doc.get("notify"))
+    audit(req, "bot.settings", "", json.dumps({k: doc.get(k) for k in ("enabled", "notify")})[:300])
+    return web.json_response(pub)
+
+
+async def admin_bot_delete(req: web.Request) -> web.Response:
+    pub = req.app[K_BOT].remove_token()
+    audit(req, "bot.remove")
+    return web.json_response(pub)
 
 
 async def api_me_sessions(req: web.Request) -> web.Response:
@@ -456,6 +628,7 @@ async def admin_remove_admin(req: web.Request) -> web.Response:
     if not req.app[K_PEOPLE].remove_admin(gh_id):
         raise jerr(web.HTTPNotFound, "user")
     req.app[K_SESSIONS].delete_user(gh_id)
+    req.app[K_BOT].links.unlink(gh_id=gh_id)
     audit(req, "admin.remove", str(gh_id))
     return web.json_response({"ok": True})
 
@@ -499,6 +672,7 @@ async def admin_delete_user(req: web.Request) -> web.Response:
     if not req.app[K_PEOPLE].remove(gh_id):
         raise jerr(web.HTTPNotFound, "user")
     req.app[K_SESSIONS].delete_user(gh_id)
+    req.app[K_BOT].links.unlink(gh_id=gh_id)
     await devenv("lock", gh_id)
     audit(req, "dev.remove", str(gh_id))
     return web.json_response({"ok": True})
@@ -700,20 +874,49 @@ async def healthz(_req: web.Request) -> web.Response:
 
 # ---------------------------------------------------------------- app
 
+async def refresh_sites(app: web.Application) -> None:
+    """Public domains come from the agent (Cloudflare settings); refresh every 30 s, keep the last on error."""
+    while True:
+        try:
+            async with app[K_AGENT].get("http://agent/v1/tunnel/sites") as r:
+                if r.status == 200:
+                    app[K_SITES].apply(await r.json())
+        except Exception as e:  # noqa: BLE001 — the agent may be restarting
+            log.debug("sites refresh failed: %s", e)
+        await asyncio.sleep(30)
+
+
 def build_app(cfg: cfgmod.Config) -> web.Application:
     app = web.Application(middlewares=[security], client_max_size=MAX_BODY)
     app[K_CFG] = cfg
     app[K_SESSIONS] = SessionStore(cfg.state_dir / "sessions.db", cfg.idle_timeout, cfg.max_age)
     app[K_PEOPLE] = People(cfg.state_dir / "people.db")
     app[K_PRESENCE] = Presence()
+    app[K_SITES] = Sites(cfg.origin, cfg.state_dir / "sites.json")
+    app[K_HANDOFF] = {}
+
+    async def agent_get(path: str):
+        try:
+            async with app[K_AGENT].get("http://agent" + path) as r:
+                return await r.json() if r.status == 200 else None
+        except Exception:  # noqa: BLE001 — the agent may be restarting
+            return None
+
+    app[K_BOT] = Bot(cfg.state_dir, app[K_PEOPLE], Links(app[K_PEOPLE].db), agent_get,
+                     lambda gh_id: role_of(app, gh_id), lambda: app[K_SITES].login_origin)
     app[K_STATES] = OAuthStates()
     app[K_LIMIT] = RateLimiter(limit=20, window=60)
 
     async def on_start(a: web.Application) -> None:
         a[K_AGENT] = ClientSession(connector=UnixConnector(path=cfg.agent_socket), timeout=ClientTimeout(total=60))
         a[K_HTTP] = ClientSession(timeout=GH_TIMEOUT, headers={"User-Agent": "ITC-HOST-gateway"})
+        a[K_TASKS] = [asyncio.create_task(refresh_sites(a))]
+        if not getattr(cfg, "no_bot", False):
+            a[K_TASKS].append(asyncio.create_task(a[K_BOT].run()))
 
     async def on_stop(a: web.Application) -> None:
+        for t in a.get(K_TASKS, []):
+            t.cancel()
         await a[K_AGENT].close()
         await a[K_HTTP].close()
 
@@ -725,6 +928,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/auth/github", auth_github)
     r.add_get("/auth/github/callback", auth_callback)
     r.add_post("/auth/logout", auth_logout)
+    r.add_get("/auth/handoff", auth_handoff)
     r.add_get("/api/session", api_session)
     r.add_get("/api/sessions", api_sessions)
     r.add_route("GET", "/api/v1/{tail:.+}", api_agent)
@@ -741,6 +945,13 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/admin/audit", admin_audit)
     r.add_get("/api/presence", api_presence)
     r.add_get("/api/me/usage", api_me_usage)
+    r.add_get("/api/me/telegram", api_me_telegram)
+    r.add_post("/api/me/telegram/link", api_me_telegram_link)
+    r.add_post("/api/me/telegram/unlink", api_me_telegram_unlink)
+    r.add_get("/api/admin/bot", admin_bot)
+    r.add_post("/api/admin/bot/token", admin_bot_token)
+    r.add_post("/api/admin/bot/settings", admin_bot_settings)
+    r.add_post("/api/admin/bot/delete", admin_bot_delete)
     r.add_get("/api/me/sessions", api_me_sessions)
     r.add_post("/api/me/sessions/end-others", api_me_end_others)
     r.add_get("/api/me/activity", api_me_activity)

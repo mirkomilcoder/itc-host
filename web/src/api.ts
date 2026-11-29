@@ -7,6 +7,7 @@ export interface AdminRow { gh_id: number; login: string; name: string; avatar: 
 export interface Usage { used: number | null; limit: number; ready: boolean; projects_owned: number; projects_max: number }
 export interface User {
   id: number; login: string; name: string; avatar: string; role: Role; owner: boolean;
+  site?: { page: 'panel' | 'developer'; public: boolean };
   limits?: Limits; projects?: Record<string, MemberRole>; // developer only
 }
 export interface Developer extends Limits {

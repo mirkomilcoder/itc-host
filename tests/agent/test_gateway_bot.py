@@ -1,0 +1,118 @@
+"""Telegram bot: one-time link codes, per-user data only, private chats only, alerts routing."""
+
+import asyncio
+import json
+import stat
+
+from mirkomil.gateway.bot import Bot, Links, bar, spark
+from mirkomil.gateway.people import People
+
+OWNER, DEV, OTHER = 42, 77, 99
+APPS = {"apps": [{"name": "shop", "type": "django", "stats": {"cpu": "1%"}, "last_deploy": {"state": "success", "started": 1}},
+                 {"name": "secret", "type": "node", "stats": None, "last_deploy": None}]}
+
+
+class FakeBot(Bot):
+    def __init__(self, tmp_path):
+        self.people = People(tmp_path / "p.db")
+        self.people.add(DEV, "dev1", "Dev One", "", "boss")
+        self.people.share("shop", DEV, "deploy")
+        roles = {OWNER: "admin", DEV: "developer"}
+        self.events = {"events": []}
+
+        async def agent_get(path):
+            if path.startswith("/v1/apps/") and path.endswith("lines=40"):
+                return {"text": "log line <b>x</b>"}
+            if path == "/v1/apps":
+                return APPS
+            if path.startswith("/v1/events"):
+                return self.events
+            return {"metrics": {"cpu": 12.0, "mem": 40.0, "disk": 30.0}, "checks": [], "uptime": 100, "hostname": "server"}
+
+        super().__init__(tmp_path, self.people, Links(self.people.db), agent_get, roles.get, lambda: "https://panel.x.uz")
+        self.sent: list[tuple[int, str]] = []
+        self.conf.update(token="1:x", username="itc_bot", enabled=True)
+
+    async def send(self, chat_id, text, buttons=None):
+        self.sent.append((chat_id, text))
+
+    async def _call(self, *a, **k):
+        return True
+
+
+def test_helpers():
+    assert spark([0, 50, 100]) == "▁▄█" and spark([]) == ""
+    assert bar(50, 10) == "█████░░░░░" and bar(None) == "—"
+
+
+def test_link_is_one_time_and_shows_only_own_projects(tmp_path):
+    async def go():
+        b = FakeBot(tmp_path)
+        url = b.link_url(DEV, "dev1", "Dev One")
+        code = url.split("start=")[1]
+        assert url.startswith("https://t.me/itc_bot?start=")
+        await b.command(500, f"/start {code}", {"username": "devtg"})
+        assert b.links.user_of(500) == DEV
+        hello = b.sent[-1][1]
+        assert "Salom, <b>Dev One</b>" in hello and "shop" in hello and "secret" not in hello  # not shared with them
+        await b.command(501, f"/start {code}", {"username": "thief"})
+        assert b.links.user_of(501) is None and "eskirgan" in b.sent[-1][1]  # single use
+        await b.command(500, "/log secret", {})
+        assert "ulashilmagan" in b.sent[-1][1]
+        await b.command(500, "/log shop", {})
+        assert "&lt;b&gt;x&lt;/b&gt;" in b.sent[-1][1]  # log text escaped, no HTML injection
+        await b.command(500, "/server", {})
+        assert "Ulushingiz" in b.sent[-1][1]  # developers don't get the server view
+        await b.command(500, "/stop", {})
+        assert b.links.user_of(500) is None
+    asyncio.run(go())
+
+
+def test_unlinked_chat_gets_nothing_and_groups_are_ignored(tmp_path):
+    async def go():
+        b = FakeBot(tmp_path)
+        await b.command(600, "/loyihalar", {})
+        assert "Profil" in b.sent[-1][1] and "shop" not in b.sent[-1][1]
+        n = len(b.sent)
+        await b.handle({"update_id": 1, "message": {"chat": {"id": -100, "type": "group"}, "text": "/start"}})
+        assert len(b.sent) == n
+        # a removed user's chat goes quiet too
+        b.links.link(OTHER, 700, "x")
+        await b.command(700, "/loyihalar", {})
+        assert "shop" not in b.sent[-1][1]
+    asyncio.run(go())
+
+
+def test_alerts_go_to_admins_and_project_members(tmp_path):
+    async def go():
+        b = FakeBot(tmp_path)
+        b.links.link(OWNER, 1, "boss")
+        b.links.link(DEV, 2, "dev")
+        b.events = {"events": [{"id": 5, "severity": "info", "title": "old"}]}
+        await b._forward_events()
+        assert b.sent == []  # first run starts from now
+        b.events = {"events": [
+            {"id": 6, "severity": "warn", "title": "Disk 90%", "check_id": "disk"},
+            {"id": 7, "severity": "crit", "title": "Deploy xato", "check_id": "app:shop", "detail": "<script>"},
+            {"id": 8, "severity": "info", "title": "Yangi ilova", "check_id": "app:secret"},
+            {"id": 9, "severity": "info", "title": "Admin action"},
+        ]}
+        await b._forward_events()
+        to = {}
+        for chat, text in b.sent:
+            to.setdefault(chat, []).append(text)
+        assert any("Disk 90%" in t for t in to[1]) and not any("Disk 90%" in t for t in to.get(2, []))
+        assert any("Deploy xato" in t and "&lt;script&gt;" in t for t in to[2])  # member of shop, escaped
+        assert not any("secret" in t for t in to.get(2, []))  # not a member of "secret"
+        assert not any("Admin action" in t for ts in to.values() for t in ts)
+        assert b.conf["last_event"] == 9
+    asyncio.run(go())
+
+
+def test_token_never_exposed_and_file_private(tmp_path):
+    b = FakeBot(tmp_path)
+    b.conf["token"] = "123456:" + "A" * 35
+    b._save()
+    pub = b.public()
+    assert "A" * 35 not in json.dumps(pub) and pub["token_hint"].startswith("123456:")
+    assert stat.S_IMODE((tmp_path / "bot.json").stat().st_mode) == 0o600

@@ -31,7 +31,7 @@ ensure_user() {
     passwd -l "$user" >/dev/null
   fi
   chmod 0700 "$home"
-  usermod -U "$user" 2>/dev/null || true; usermod -e '' "$user" 2>/dev/null || true; passwd -l "$user" >/dev/null
+  usermod -U "$user" >/dev/null 2>&1 || true; usermod -e "" "$user" >/dev/null 2>&1 || true; passwd -l "$user" >/dev/null 2>&1
   # never in a privileged group, whatever happened before
   for g in sudo adm docker lxd mirkomil mirkomil-admin mirkomil-dev mirkomil-viewer; do
     gpasswd -d "$user" "$g" >/dev/null 2>&1 || true

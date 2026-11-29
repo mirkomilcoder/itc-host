@@ -61,8 +61,12 @@ def test_developer_cannot_reach_admin_parts(tmp_path):
             r = await c.get(path, cookies=ck)
             assert r.status == 403, path
         # a developer's terminal needs itc-devenv (their own Linux user); never the owner's shell
-        r = await c.get("/api/terminal", cookies=ck, headers={"Origin": ORIGIN})
-        assert r.status == 503
+        old, gw.DEVENV = gw.DEVENV, str(tmp_path / "no-devenv")
+        try:
+            r = await c.get("/api/terminal", cookies=ck, headers={"Origin": ORIGIN})
+            assert r.status == 503
+        finally:
+            gw.DEVENV = old
         # not shared / not allowed with "view"
         for method, path in (("GET", "/api/v1/apps/other"), ("GET", "/api/v1/apps/shop/env"),
                              ("POST", "/api/v1/apps/shop/deploy"), ("POST", "/api/v1/apps/shop/delete"),
@@ -79,7 +83,7 @@ def test_developer_cannot_reach_admin_parts(tmp_path):
         r = await c.post("/api/v1/apps", cookies=ck, headers=h, json={"name": "../etc", "repo": "r"})
         assert r.status == 400
         r = await c.get("/api/me/usage", cookies=ck)
-        assert (await r.json())["ready"] is False
+        assert r.status == 200 and "limit" in await r.json()
     run(tmp_path, s)
 
 

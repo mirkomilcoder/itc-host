@@ -4,6 +4,7 @@ import { post, type AuditRow } from '../api';
 import { useSession } from '../App';
 import { ago, stamp, useData } from '../data';
 import { Card, Empty, PageHead, SkelRows } from '../ui';
+import TelegramCard from './TelegramCard';
 
 interface MySession { created: number; last_seen: number; ip: string; ua: string; current: boolean }
 
@@ -51,6 +52,8 @@ export default function Profile() {
         <a className="btn" href={`https://github.com/${u.login}`} target="_blank" rel="noopener noreferrer"><Github size={18} />GitHub profili</a>
       </section>
       <p className="hint" style={{ margin: '-8px 0 0' }}>Rasm va ism GitHub'dan olinadi — o'zgartirish uchun GitHub profilingizni yangilang, keyingi kirishda shu yerda ham yangilanadi.</p>
+
+      <TelegramCard />
 
       {u.limits && (
         <div className="grid g3">

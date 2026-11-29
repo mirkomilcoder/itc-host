@@ -1,0 +1,499 @@
+"""ITC-HOST Telegram bot: each panel user links their own Telegram, gets their projects,
+a small live chart and alerts. Long polling (outbound only) — works without a public domain.
+
+Linking: the panel gives a one-time t.me/<bot>?start=<code> link (15 min). /start <code>
+in a private chat binds that chat to the panel user; /stop or the panel unlinks it.
+The bot token lives in <state>/bot.json (0600) and is never logged or sent to the browser.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import html
+import json
+import logging
+import os
+import re
+import secrets
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from aiohttp import ClientSession, ClientTimeout
+
+log = logging.getLogger("itc.gateway.bot")
+
+TOKEN_RE = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,60}$")
+LINK_TTL = 15 * 60
+SPARK = "▁▂▃▄▅▆▇█"
+STATE_ICON = {"running": "🟢", "building": "🟡", "failed": "🔴", "stopped": "⚪️"}
+SEV_ICON = {"crit": "🔴", "warn": "🟡", "info": "ℹ️", "ok": "🟢"}
+
+AgentGet = Callable[[str], Awaitable[Any]]
+
+
+def e(v: Any) -> str:
+    return html.escape(str(v), quote=False)
+
+
+def spark(vals: list[float], width: int = 24) -> str:
+    if not vals:
+        return ""
+    step = max(1, len(vals) // width)
+    pts = [max(vals[i:i + step]) for i in range(0, len(vals), step)][-width:]
+    top = max(max(pts), 1.0)
+    return "".join(SPARK[min(len(SPARK) - 1, int(v / top * (len(SPARK) - 1)))] for v in pts)
+
+
+def bar(pct: float | None, width: int = 10) -> str:
+    if pct is None:
+        return "—"
+    n = max(0, min(width, round(pct / 100 * width)))
+    return "█" * n + "░" * (width - n)
+
+
+def ago(ts: int | None) -> str:
+    if not ts:
+        return "—"
+    d = int(time.time()) - int(ts)
+    if d < 60:
+        return "hozirgina"
+    if d < 3600:
+        return f"{d // 60} daqiqa oldin"
+    if d < 86400:
+        return f"{d // 3600} soat oldin"
+    return f"{d // 86400} kun oldin"
+
+
+def app_state(a: dict) -> str:
+    d = a.get("last_deploy") or {}
+    if d.get("state") == "running":
+        return "building"
+    if a.get("stats"):
+        return "running"
+    if d.get("state") in ("failed", "error"):
+        return "failed"
+    return "stopped"
+
+
+class Links:
+    """chat ↔ panel user, in the gateway's people.db."""
+
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
+        db.execute("CREATE TABLE IF NOT EXISTS telegram (gh_id INTEGER PRIMARY KEY, chat_id INTEGER UNIQUE,"
+                   " tg_username TEXT, linked_at INTEGER, login TEXT, name TEXT)")
+
+    def link(self, gh_id: int, chat_id: int, username: str, login: str = "", name: str = "") -> None:
+        self.db.execute("DELETE FROM telegram WHERE chat_id=? OR gh_id=?", (chat_id, gh_id))
+        self.db.execute("INSERT INTO telegram VALUES (?,?,?,?,?,?)",
+                        (gh_id, chat_id, username[:64], int(time.time()), login[:64], name[:80]))
+
+    def who(self, gh_id: int) -> tuple[str, str]:
+        r = self.db.execute("SELECT login, name FROM telegram WHERE gh_id=?", (gh_id,)).fetchone()
+        return (r[0] or "", r[1] or "") if r else ("", "")
+
+    def unlink(self, gh_id: int | None = None, chat_id: int | None = None) -> bool:
+        if gh_id is not None:
+            return self.db.execute("DELETE FROM telegram WHERE gh_id=?", (gh_id,)).rowcount > 0
+        return self.db.execute("DELETE FROM telegram WHERE chat_id=?", (chat_id,)).rowcount > 0
+
+    def of_user(self, gh_id: int) -> dict | None:
+        r = self.db.execute("SELECT chat_id, tg_username, linked_at FROM telegram WHERE gh_id=?", (gh_id,)).fetchone()
+        return {"chat_id": r[0], "username": r[1], "linked_at": r[2]} if r else None
+
+    def user_of(self, chat_id: int) -> int | None:
+        r = self.db.execute("SELECT gh_id FROM telegram WHERE chat_id=?", (chat_id,)).fetchone()
+        return r[0] if r else None
+
+    def all(self) -> dict[int, int]:
+        return dict(self.db.execute("SELECT gh_id, chat_id FROM telegram").fetchall())
+
+
+class Bot:
+    def __init__(self, state_dir: Path, people, links: Links, agent_get: AgentGet,
+                 role_of: Callable[[int], str | None], panel_url: Callable[[], str]):
+        self.path = state_dir / "bot.json"
+        self.people, self.links, self.agent_get = people, links, agent_get
+        self.role_of, self.panel_url = role_of, panel_url
+        self.codes: dict[str, tuple[int, float, str, str]] = {}
+        self.conf = self._load()
+        self.me: dict = {}
+        self.error = ""
+        self.http: ClientSession | None = None
+        self._wake = asyncio.Event()
+
+    # ---- settings (super admin)
+
+    def _load(self) -> dict:
+        try:
+            return json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self) -> None:
+        tmp = self.path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(self.conf, f)
+        tmp.replace(self.path)
+
+    def public(self) -> dict:
+        """What the panel may show: never the token itself."""
+        t = self.conf.get("token", "")
+        return {"configured": bool(t), "enabled": bool(self.conf.get("enabled", True)) and bool(t),
+                "username": self.conf.get("username", ""), "name": self.conf.get("name", ""),
+                "token_hint": (t.split(":")[0] + ":…" + t[-4:]) if t else "", "error": self.error,
+                "notify": self.notify_conf(), "linked": len(self.links.all())}
+
+    def notify_conf(self) -> dict:
+        n = self.conf.get("notify") or {}
+        return {k: bool(n.get(k, True)) for k in ("deploys", "alerts", "power", "logins")}
+
+    async def set_token(self, token: str) -> dict:
+        token = token.strip()
+        if not TOKEN_RE.match(token):
+            raise ValueError("token")
+        me = await self._call("getMe", token=token)
+        if not me or not me.get("is_bot"):
+            raise ValueError("token_rejected")
+        self.conf.update(token=token, username=me.get("username", ""), name=me.get("first_name", ""), enabled=True)
+        self.conf.pop("offset", None)
+        self._save()
+        await self._call("setMyCommands", {"commands": [
+            {"command": "start", "description": "Bosh menyu: loyihalar va holat"},
+            {"command": "loyihalar", "description": "Loyihalarim"},
+            {"command": "server", "description": "Server holati (grafik bilan)"},
+            {"command": "log", "description": "Loyiha logi: /log nomi"},
+            {"command": "stop", "description": "Telegramni paneldan uzish"},
+        ]})
+        self.error = ""
+        self._wake.set()
+        return self.public()
+
+    def update_settings(self, enabled: bool | None, notify: dict | None) -> dict:
+        if enabled is not None:
+            self.conf["enabled"] = bool(enabled)
+        if isinstance(notify, dict):
+            cur = self.notify_conf()
+            cur.update({k: bool(v) for k, v in notify.items() if k in cur})
+            self.conf["notify"] = cur
+        self._save()
+        self._wake.set()
+        return self.public()
+
+    def remove_token(self) -> dict:
+        self.conf = {k: v for k, v in self.conf.items() if k in ("notify", "last_event", "boot_id")}
+        self._save()
+        return self.public()
+
+    # ---- linking (any panel user)
+
+    def link_url(self, gh_id: int, login: str, name: str) -> str:
+        if not self._active() or not self.conf.get("username"):
+            raise ValueError("bot_not_configured")
+        now = time.monotonic()
+        self.codes = {c: v for c, v in self.codes.items() if v[1] > now and v[0] != gh_id}
+        code = secrets.token_urlsafe(18)
+        self.codes[code] = (gh_id, now + LINK_TTL, login, name)
+        return f"https://t.me/{self.conf['username']}?start={code}"
+
+    # ---- Telegram API
+
+    async def _call(self, method: str, payload: dict | None = None, token: str | None = None, timeout: float = 20) -> Any:
+        tok = token or self.conf.get("token", "")
+        if not tok or self.http is None:
+            return None
+        try:
+            async with self.http.post(f"https://api.telegram.org/bot{tok}/{method}", json=payload or {},
+                                      timeout=ClientTimeout(total=timeout)) as r:
+                body = await r.json(content_type=None)
+        except Exception as ex:  # noqa: BLE001 — never log the URL (it holds the token)
+            log.warning("telegram %s failed: %s", method, type(ex).__name__)
+            return None
+        if not body.get("ok"):
+            if method != "getUpdates":
+                log.warning("telegram %s: %s", method, str(body.get("description", ""))[:120])
+            if body.get("error_code") == 401:
+                self.error = "Token bekor qilingan (BotFather) — yangisini kiriting"
+            return None
+        return body.get("result")
+
+    async def send(self, chat_id: int, text: str, buttons: list | None = None) -> None:
+        payload: dict = {"chat_id": chat_id, "text": text[:4000], "parse_mode": "HTML",
+                         "disable_web_page_preview": True}
+        if buttons:
+            payload["reply_markup"] = {"inline_keyboard": buttons}
+        await self._call("sendMessage", payload)
+
+    # ---- loops
+
+    async def run(self) -> None:
+        self.http = ClientSession(headers={"User-Agent": "ITC-HOST-bot"})
+        try:
+            await asyncio.gather(self._poll(), self._watch_events())
+        finally:
+            await self.http.close()
+
+    def _active(self) -> bool:
+        return bool(self.conf.get("token")) and bool(self.conf.get("enabled", True))
+
+    async def _poll(self) -> None:
+        while True:
+            if not self._active():
+                self._wake.clear()
+                try:
+                    await asyncio.wait_for(self._wake.wait(), 60)
+                except asyncio.TimeoutError:
+                    pass
+                continue
+            ups = await self._call("getUpdates", {"offset": self.conf.get("offset", 0), "timeout": 40,
+                                                  "allowed_updates": ["message", "callback_query"]}, timeout=50)
+            if ups is None:
+                await asyncio.sleep(5)
+                continue
+            for u in ups:
+                self.conf["offset"] = u["update_id"] + 1
+                try:
+                    await self.handle(u)
+                except Exception:  # noqa: BLE001 — one bad update must not stop the bot
+                    log.exception("bot update failed")
+            if ups:
+                self._save()
+
+    async def handle(self, u: dict) -> None:
+        if "callback_query" in u:
+            q = u["callback_query"]
+            msg = q.get("message") or {}
+            chat = (msg.get("chat") or {})
+            await self._call("answerCallbackQuery", {"callback_query_id": q["id"]})
+            if chat.get("type") == "private":
+                await self.command(chat["id"], str(q.get("data", "")), q.get("from") or {})
+            return
+        m = u.get("message") or {}
+        chat = m.get("chat") or {}
+        if chat.get("type") != "private" or not isinstance(m.get("text"), str):
+            return  # groups/channels never get panel data
+        await self.command(chat["id"], m["text"].strip(), m.get("from") or {})
+
+    async def command(self, chat_id: int, text: str, frm: dict) -> None:
+        cmd, _, arg = text.partition(" ")
+        cmd = cmd.split("@")[0].lower()
+        arg = arg.strip()
+        if cmd == "/start" and arg:
+            got = self.codes.pop(arg[:60], None)
+            if not got or got[1] < time.monotonic():
+                await self.send(chat_id, "⏳ Havola eskirgan yoki ishlatilgan. Paneldagi <b>Profil → Telegram</b> bo'limidan yangisini oling.")
+                return
+            gh_id = got[0]
+            if self.role_of(gh_id) is None:
+                return
+            self.links.link(gh_id, chat_id, str(frm.get("username") or ""), got[2], got[3])
+            self.people.log(gh_id, self._login(gh_id), "telegram.link", "@" + str(frm.get("username") or chat_id))
+            await self.overview(chat_id, gh_id, hello=True)
+            return
+        gh_id = self.links.user_of(chat_id)
+        if gh_id is None or self.role_of(gh_id) is None:
+            await self.send(chat_id, "👋 Bu <b>ITC-HOST</b> boti.\n\nUlash uchun panelga kiring → <b>Profil → Telegramni ulash</b> tugmasini bosing.")
+            return
+        if cmd in ("/start", "menu", "r"):
+            await self.overview(chat_id, gh_id)
+        elif cmd in ("/loyihalar", "p"):
+            await self.projects(chat_id, gh_id)
+        elif cmd in ("/server", "s"):
+            await self.server(chat_id, gh_id)
+        elif cmd == "/log" or cmd.startswith("l:"):
+            await self.logs(chat_id, gh_id, arg if cmd == "/log" else cmd[2:])
+        elif cmd == "/stop":
+            self.links.unlink(chat_id=chat_id)
+            self.people.log(gh_id, self._login(gh_id), "telegram.unlink", "bot /stop")
+            await self.send(chat_id, "🔌 Telegram paneldan uzildi. Qayta ulash: <b>Profil → Telegramni ulash</b>.")
+        else:
+            await self.send(chat_id, "Buyruqlar: /start · /loyihalar · /server · /log <i>nomi</i> · /stop")
+
+    # ---- views
+
+    def _login(self, gh_id: int) -> str:
+        return self.links.who(gh_id)[0] or str(gh_id)
+
+    def _name(self, gh_id: int) -> str:
+        login, name = self.links.who(gh_id)
+        return name or login or "do'stim"
+
+    async def _my_apps(self, gh_id: int) -> list[dict]:
+        doc = await self.agent_get("/v1/apps") or {}
+        apps = doc.get("apps", [])
+        if self.role_of(gh_id) == "admin":
+            return apps
+        mine = self.people.projects_of(gh_id)
+        return [{**a, "my_role": mine[a["name"]]} for a in apps if a.get("name") in mine]
+
+    def _menu(self) -> list:
+        url = self.panel_url()
+        rows = [[{"text": "📁 Loyihalar", "callback_data": "p"}, {"text": "📊 Server", "callback_data": "s"}],
+                [{"text": "🔄 Yangilash", "callback_data": "r"}]]
+        if url.startswith("https://"):
+            rows[1].append({"text": "🌐 Panelni ochish", "url": url})
+        return rows
+
+    async def overview(self, chat_id: int, gh_id: int, hello: bool = False) -> None:
+        role = self.role_of(gh_id)
+        apps = await self._my_apps(gh_id)
+        st = await self.agent_get("/v1/status") or {}
+        m = st.get("metrics") or {}
+        lines = [f"👋 Salom, <b>{e(self._name(gh_id))}</b>!" + (" Telegram muvaffaqiyatli ulandi ✅" if hello else ""),
+                 f"<i>ITC-HOST · {'Super admin' if role == 'admin' else 'Dasturchi'}</i>", ""]
+        lines.append(f"<b>📁 Loyihalaringiz</b> ({len(apps)})")
+        if not apps:
+            lines.append("  Hali loyiha yo'q — panelda <b>Yangi loyiha</b> tugmasi bilan yarating.")
+        for a in apps[:12]:
+            s = app_state(a)
+            d = a.get("last_deploy") or {}
+            lines.append(f"{STATE_ICON[s]} <b>{e(a['name'])}</b> · {e(a.get('type') or 'auto')} · deploy {ago(d.get('started'))}")
+        lines.append("")
+        if role == "admin":
+            lines.append("<b>🖥 Server</b>")
+            lines.append(f"<code>CPU  {bar(m.get('cpu'))} {m.get('cpu') or 0:>5.1f}%</code>")
+            lines.append(f"<code>RAM  {bar(m.get('mem'))} {m.get('mem') or 0:>5.1f}%</code>")
+            lines.append(f"<code>Disk {bar(m.get('disk'))} {m.get('disk') or 0:>5.1f}%</code>")
+            bad = [c for c in st.get("checks", []) if c.get("severity") in ("warn", "crit")]
+            lines.append("✅ Barcha tizimlar normal" if not bad else f"⚠️ {len(bad)} ta ogohlantirish: " + e(bad[0].get("title", "")))
+        else:
+            d = next((x for x in self.people.developers() if x["gh_id"] == gh_id), {})
+            lines.append("<b>⚙️ Ulushingiz</b>")
+            lines.append(f"CPU {d.get('cpu_pct', '—')}% · RAM {d.get('mem_mb', '—')} MB · Disk {d.get('disk_gb', '—')} GB")
+        lines += ["", "Buyruqlar: /loyihalar · /server · /log <i>nomi</i>"]
+        await self.send(chat_id, "\n".join(lines), self._menu())
+
+    async def projects(self, chat_id: int, gh_id: int) -> None:
+        apps = await self._my_apps(gh_id)
+        if not apps:
+            await self.send(chat_id, "📁 Hali loyiha yo'q.", self._menu())
+            return
+        out = ["<b>📁 Loyihalar</b>", ""]
+        for a in apps[:20]:
+            s = app_state(a)
+            st = a.get("stats") or {}
+            d = a.get("last_deploy") or {}
+            out.append(f"{STATE_ICON[s]} <b>{e(a['name'])}</b>")
+            out.append(f"   {e(a.get('url') or a.get('repo', '').replace('https://github.com/', ''))}")
+            out.append(f"   CPU {e(st.get('cpu', '—'))} · RAM {e((st.get('mem') or '—').split('/')[0].strip())} · deploy {ago(d.get('started'))}"
+                       + (f" · <i>{e(d.get('state'))}</i>" if d.get("state") else ""))
+        buttons = [[{"text": f"📜 {a['name']} logi", "callback_data": f"l:{a['name']}"[:64]}] for a in apps[:6]]
+        await self.send(chat_id, "\n".join(out), buttons + self._menu())
+
+    async def server(self, chat_id: int, gh_id: int) -> None:
+        if self.role_of(gh_id) != "admin":
+            await self.overview(chat_id, gh_id)
+            return
+        st = await self.agent_get("/v1/status") or {}
+        hist = await self.agent_get("/v1/history?range=1h&metrics=cpu,mem") or {}
+        m = st.get("metrics") or {}
+        series = hist.get("series") or {}
+        cpu = [p[1] for p in series.get("cpu", [])]
+        mem = [p[1] for p in series.get("mem", [])]
+        up = int(st.get("uptime") or 0)
+        text = "\n".join([
+            f"<b>📊 {e(st.get('hostname', 'server'))}</b> · ishlayapti {up // 86400} kun {up % 86400 // 3600} soat",
+            "",
+            "<b>Protsessor</b> — so'nggi 1 soat",
+            f"<pre>{spark(cpu)}  hozir {m.get('cpu') or 0:.0f}% · eng yuqori {max(cpu or [0]):.0f}%</pre>",
+            "<b>Xotira (RAM)</b>",
+            f"<pre>{spark(mem)}  hozir {m.get('mem') or 0:.0f}%</pre>",
+            f"<code>Disk {bar(m.get('disk'))} {m.get('disk') or 0:.0f}%</code>",
+            f"Harorat: {m.get('temp'):.0f}°C" if m.get("temp") is not None else "",
+        ])
+        await self.send(chat_id, text, self._menu())
+
+    async def logs(self, chat_id: int, gh_id: int, name: str) -> None:
+        name = name.strip()
+        if not re.match(r"^[a-z0-9][a-z0-9-]{0,40}$", name):
+            await self.send(chat_id, "Qaysi loyiha? Masalan: <code>/log shop</code>")
+            return
+        if self.role_of(gh_id) != "admin" and self.people.role_in(name, gh_id) is None:
+            await self.send(chat_id, "🚫 Bu loyiha sizga ulashilmagan.")
+            return
+        doc = await self.agent_get(f"/v1/apps/{name}/logs?lines=40") or {}
+        text = (doc.get("text") or "Log bo'sh")[-3200:]
+        await self.send(chat_id, f"<b>📜 {e(name)}</b> — oxirgi qatorlar\n<pre>{e(text)}</pre>", self._menu())
+
+    # ---- alerts
+
+    async def _watch_events(self) -> None:
+        await asyncio.sleep(10)
+        await self._power_notice()
+        while True:
+            try:
+                if self._active():
+                    await self._forward_events()
+            except Exception:  # noqa: BLE001
+                log.exception("event forwarding failed")
+            await asyncio.sleep(20)
+
+    def _admin_chats(self) -> list[int]:
+        return [c for g, c in self.links.all().items() if self.role_of(g) == "admin"]
+
+    async def _power_notice(self) -> None:
+        """After a reboot (often a short power cut) tell the admins once per boot."""
+        try:
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        except OSError:
+            return
+        if self.conf.get("boot_id") == boot:
+            return
+        first = "boot_id" not in self.conf
+        self.conf["boot_id"] = boot
+        self._save()
+        if first or not self._active() or not self.notify_conf()["power"]:
+            return
+        st = await self.agent_get("/v1/status") or {}
+        up = int(st.get("uptime") or 0)
+        for chat in self._admin_chats():
+            await self.send(chat, f"⚡ <b>Server qayta yoqildi</b> ({up // 60} daqiqa oldin).\n"
+                                  "Tok o'chgan yoki server qayta yuklangan bo'lishi mumkin. Hozir hammasi ishlayapti ✅",
+                            self._menu())
+
+    async def _forward_events(self) -> None:
+        doc = await self.agent_get("/v1/events?limit=50") or {}
+        events = sorted(doc.get("events", []), key=lambda x: x["id"])
+        if not events:
+            return
+        last = self.conf.get("last_event")
+        if last is None:  # first run: start from now, don't replay history
+            self.conf["last_event"] = events[-1]["id"]
+            self._save()
+            return
+        new = [ev for ev in events if ev["id"] > last]
+        if not new:
+            return
+        n = self.notify_conf()
+        links = self.links.all()
+        for ev in new:
+            app = (ev.get("check_id") or "")[4:] if str(ev.get("check_id") or "").startswith("app:") else ""
+            sev = ev.get("severity", "info")
+            is_alert = sev in ("warn", "crit")
+            if (app and not n["deploys"] and not is_alert) or (is_alert and not n["alerts"]):
+                continue
+            if not app and not is_alert:
+                continue  # routine admin actions stay in the panel
+            to: set[int] = set(self._admin_chats())
+            if app:
+                to |= {links[g] for g in links if self.people.role_in(app, g) is not None and self.role_of(g)}
+            text = f"{SEV_ICON.get(sev, '•')} <b>{e(ev.get('title', ''))}</b>"
+            if ev.get("detail"):
+                text += f"\n{e(str(ev['detail'])[:600])}"
+            if app:
+                text += f"\n📁 {e(app)}"
+            for chat in to:
+                await self.send(chat, text, [[{"text": f"📜 {app} logi", "callback_data": f"l:{app}"[:64]}]] if app else None)
+        self.conf["last_event"] = new[-1]["id"]
+        self._save()
+
+    async def notify_login(self, gh_id: int, where: str) -> None:
+        """Tell the user themselves about a new panel login (account safety)."""
+        if not self._active() or not self.notify_conf()["logins"]:
+            return
+        link = self.links.of_user(gh_id)
+        if link:
+            await self.send(link["chat_id"], f"🔐 Panelga yangi kirish: {e(where)}\nSiz bo'lmasangiz — Profil → <b>Boshqalaridan chiqish</b>.")

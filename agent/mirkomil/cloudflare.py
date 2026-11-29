@@ -98,6 +98,16 @@ class CF:
             raise CFError(f"{domain} domeni bu Cloudflare akkauntida topilmadi (avval domenni Cloudflare'ga qo'shing)")
         return r[0]["id"], r[0]["account"]["id"]
 
+    def zone_for(self, host: str) -> tuple[str, str]:
+        """The Cloudflare zone a hostname lives in (panel.milano-kafe.uz -> milano-kafe.uz)."""
+        labels = host.split(".")
+        for i in range(len(labels) - 1):
+            name = ".".join(labels[i:])
+            r = self.req("GET", f"/zones?name={name}", None) or []
+            if r:
+                return name, r[0]["id"]
+        raise CFError(f"{host}: bu domen Cloudflare akkauntingizda topilmadi (avval domenni Cloudflare'ga qo'shing)")
+
     def team_domain(self, acc: str) -> str:
         r = self.req("GET", f"/accounts/{acc}/access/organizations", None) or {}
         team = r.get("auth_domain", "")
@@ -175,18 +185,54 @@ class CF:
 
 # ---------------------------------------------------------------- desired state
 
+SITE_PAGES = ("panel", "developer")
+GATEWAY = "https://localhost:8443"
+HOST_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
+
+def clean_sites(raw: Any) -> list[dict[str, str]]:
+    """[{host, page}] chosen by the super admin: which domain opens which ITC-HOST page."""
+    if not isinstance(raw, list) or len(raw) > 20:
+        raise CFError("domenlar ro'yxati noto'g'ri (ko'pi bilan 20 ta)")
+    out, seen = [], set()
+    for item in raw:
+        item = item if isinstance(item, dict) else {}
+        host = str(item.get("host", "")).strip().lower().rstrip(".")
+        page = str(item.get("page", ""))
+        if not HOST_RE.match(host):
+            raise CFError(f"noto'g'ri domen: {host or '-'}")
+        if page not in SITE_PAGES:
+            raise CFError(f"{host}: sahifa turi noto'g'ri")
+        if host in seen:
+            raise CFError(f"{host} ikki marta yozilgan")
+        seen.add(host)
+        out.append({"host": host, "page": page})
+    return out
+
+
 def build_ingress(domain: str, routes: dict[str, Any], team: str, aud: str, root_app: str | None,
-                  protect: bool = True) -> list[dict[str, Any]]:
+                  protect: bool = True, sites: list[dict[str, str]] | None = None) -> list[dict[str, Any]]:
     """Ordered tunnel rules; the catch-all 404 must be last (Cloudflare requirement).
-    protect=False: the panel has no Cloudflare Access step (only Cockpit's own login)."""
-    origin: dict[str, Any] = {"noTLSVerify": True}  # Cockpit's self-signed cert, over localhost only
-    if protect:
-        origin["access"] = {"required": True, "teamName": team.split(".")[0], "audTag": [aud]}
-    rules: list[dict[str, Any]] = [{"hostname": f"panel.{domain}", "service": "https://localhost:9090", "originRequest": origin}]
+    sites: ITC-HOST panel hosts (-> the gateway, which has its own GitHub login). A list — even an empty
+    one — means ITC-HOST mode: Cockpit is never published. sites=None is the legacy setup that publishes
+    Cockpit as panel.<domain>; protect=False drops its Cloudflare Access step."""
+    rules: list[dict[str, Any]] = []
+    if sites is not None:
+        for site in sites:  # the gateway sees the real Host and serves the page chosen for it
+            rules.append({"hostname": site["host"], "service": GATEWAY,
+                          "originRequest": {"noTLSVerify": True, "httpHostHeader": site["host"]}})
+    else:
+        origin: dict[str, Any] = {"noTLSVerify": True}  # Cockpit's self-signed cert, over localhost only
+        if protect:
+            origin["access"] = {"required": True, "teamName": team.split(".")[0], "audTag": [aud]}
+        rules.append({"hostname": f"panel.{domain}", "service": "https://localhost:9090", "originRequest": origin})
+    taken = {r["hostname"] for r in rules}
     # GitHub webhooks: only POST /github/<app> with a valid per-app HMAC is accepted there
     rules.append({"hostname": f"hooks.{domain}", "service": "http://localhost:8099"})
     for app, r in sorted(routes.items()):
         for h in r.get("hosts", []):
+            if h in taken:
+                continue
             rules.append({"hostname": h, "service": "http://localhost:8088", "originRequest": {"httpHostHeader": h}})
     if root_app and root_app in routes:
         host = routes[root_app]["hosts"][0]
@@ -242,22 +288,28 @@ def load_routes() -> dict[str, Any]:
 # ---------------------------------------------------------------- operations (helper verbs)
 
 def setup(token: str, domain: str, emails: list[str], root_app: str | None = None,
-          requester: Requester | None = None) -> dict[str, Any]:
+          requester: Requester | None = None, sites: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    """emails empty + sites given: no Cloudflare Access step (the ITC-HOST panel has its own GitHub login)."""
     emails = sorted({e.strip().lower() for e in emails if e.strip()})
-    if not emails or not all(EMAIL_RE.match(e) for e in emails):
+    if sites is None and not emails:
         raise CFError("kamida bitta to'g'ri email kerak (panelga kira oladiganlar)")
+    if not all(EMAIL_RE.match(e) for e in emails):
+        raise CFError("kamida bitta to'g'ri email kerak (panelga kira oladiganlar)")
+    prev = load_state()
+    sites = clean_sites(sites) if sites is not None else prev.get("sites")
     cf = CF(token, requester)
     zone, acc = cf.zone(domain)  # first call: works for account and user tokens alike
     cf.verify(acc)
-    team = cf.team_domain(acc)
+    protect = bool(emails) and prev.get("panel_access", True)
+    team = cf.team_domain(acc) if protect else prev.get("team", "")
     tid, tunnel_token = cf.ensure_tunnel(acc, f"mirkomil-{domain}")
-    protect = load_state().get("panel_access", True)
-    aud = cf.ensure_access_app(acc, f"panel.{domain}", emails) if protect else load_state().get("aud", "")
+    aud = cf.ensure_access_app(acc, f"panel.{domain}", emails) if protect else prev.get("aud", "")
     _write_secret("api_token", token)
     _write_secret("tunnel.env", f"TUNNEL_TOKEN={tunnel_token}\n")
     state = {"domain": domain, "zone_id": zone, "account_id": acc, "tunnel_id": tid, "team": team,
              "aud": aud, "emails": emails, "root_app": root_app, "panel_host": f"panel.{domain}",
-             "panel_access": protect}
+             "panel_access": protect, "sites": sites, "zones": prev.get("zones", {}),
+             "login_host": prev.get("login_host", "")}
     save_state(state)
     return sync(requester=requester)
 
@@ -268,13 +320,51 @@ def sync(requester: Requester | None = None) -> dict[str, Any]:
     if not st.get("tunnel_id"):
         return {"configured": False}
     cf = CF(_read_secret("api_token"), requester)
+    sites = st.get("sites")  # None: legacy Cockpit setup
     ingress = build_ingress(st["domain"], load_routes(), st["team"], st["aud"], st.get("root_app"),
-                            protect=st.get("panel_access", True))
+                            protect=st.get("panel_access", True), sites=sites)
     cf.put_ingress(st["account_id"], st["tunnel_id"], ingress)
-    dns = cf.sync_dns(st["zone_id"], st["tunnel_id"], hosts_of(ingress), st["domain"])
-    st["hosts"] = hosts_of(ingress)
+    hosts = hosts_of(ingress)
+    dns = cf.sync_dns(st["zone_id"], st["tunnel_id"], hosts, st["domain"])
+    # panel hosts in other zones of the same account (panel.milano-kafe.uz, dev.jelair.uz, ...)
+    zones: dict[str, str] = dict(st.get("zones") or {})
+    for site in sites or []:
+        h = site["host"]
+        if h == st["domain"] or h.endswith("." + st["domain"]) or any(h == a or h.endswith("." + a) for a in zones):
+            continue
+        apex, zid = cf.zone_for(h)
+        zones[apex] = zid
+    for apex, zid in sorted(zones.items()):
+        if zid == st["zone_id"]:
+            continue
+        r = cf.sync_dns(zid, st["tunnel_id"], hosts, apex)
+        for k in dns:
+            dns[k] += r.get(k, [])
+    st["zones"] = {a: z for a, z in zones.items() if any(x["host"] == a or x["host"].endswith("." + a) for x in sites or [])}
+    st["hosts"] = hosts
     save_state(st)
     return {"configured": True, "hosts": st["hosts"], "dns": dns}
+
+
+def set_sites(sites: Any, login_host: str = "", requester: Requester | None = None) -> dict[str, Any]:
+    """Super admin: which domain opens which page, and which one hosts the GitHub login."""
+    st = load_state()
+    if not st.get("tunnel_id"):
+        raise CFError("avval Cloudflare tunnelni ulang (API token)")
+    clean = clean_sites(sites)
+    login_host = str(login_host or "").strip().lower()
+    if login_host and login_host not in {x["host"] for x in clean if x["page"] == "panel"}:
+        raise CFError("kirish domeni panel sahifali domenlardan biri bo'lishi kerak")
+    st["sites"], st["login_host"] = clean, login_host
+    save_state(st)
+    return {**sync(requester=requester), "sites": clean, "login_host": login_host}
+
+
+def public_sites() -> dict[str, Any]:
+    """No Cloudflare call, no secrets: what the panel gateway needs to know about its public hosts."""
+    st = load_state()
+    return {"configured": bool(st.get("tunnel_id")), "domain": st.get("domain", ""),
+            "sites": st.get("sites") or [], "login_host": st.get("login_host", "")}
 
 
 def set_panel_access(enabled: bool, requester: Requester | None = None) -> dict[str, Any]:
@@ -307,7 +397,7 @@ def status(requester: Requester | None = None) -> dict[str, Any]:
     st = load_state()
     if not st.get("tunnel_id"):
         return {"configured": False}
-    out = {k: st.get(k) for k in ("domain", "panel_host", "hosts", "emails", "root_app", "team")}
+    out = {k: st.get(k) for k in ("domain", "panel_host", "hosts", "emails", "root_app", "team", "sites", "login_host")}
     out["configured"] = True
     out["panel_access"] = st.get("panel_access", True)
     try:

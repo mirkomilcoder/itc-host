@@ -455,16 +455,31 @@ def register(api: Any, state: Any) -> None:
     async def tunnel_setup(p: Peer, _q: dict[str, str], b: Any) -> Any:
         """The API token passes through to the root helper and is stored root-only; it is never logged or returned."""
         b = b if isinstance(b, dict) else {}
-        emails = b.get("emails")
-        if not isinstance(emails, list) or not emails or len(emails) > 50:
+        emails = b.get("emails") or []
+        sites = b.get("sites")
+        if not isinstance(emails, list) or len(emails) > 50 or (not emails and not isinstance(sites, list)):
             raise HttpError(400, "kamida bitta email kerak")
         root = b.get("root_app") or None
         if root is not None:
             root = get_app(str(root))["name"]
-        res = await h("tunnel.setup", {"token": str(b.get("token") or ""), "domain": state.cfg.domain,
-                                       "emails": [str(e) for e in emails], "root_app": root}, timeout=120)
-        db.add_event("action", "info", f"Cloudflare Tunnel sozlandi: panel.{state.cfg.domain}",
-                     f"ruxsat: {', '.join(str(e) for e in emails)}", actor=p.user)
+        domain = str(b.get("domain") or state.cfg.domain).strip().lower()
+        res = await h("tunnel.setup", {"token": str(b.get("token") or ""), "domain": domain,
+                                       "emails": [str(e) for e in emails], "root_app": root, "sites": sites}, timeout=180)
+        db.add_event("action", "info", f"Cloudflare Tunnel sozlandi: {domain}",
+                     f"domenlar: {', '.join(s.get('host', '') for s in (sites or []) if isinstance(s, dict))}", actor=p.user)
+        return res
+
+    @api.route("GET", "/v1/tunnel/sites", role="admin")
+    async def tunnel_sites_get(p: Peer, _q: dict[str, str], _b: Any) -> Any:
+        """Cheap (no Cloudflare call): the panel gateway polls this to learn its public hosts."""
+        return await h("tunnel.public", timeout=15)
+
+    @api.route("POST", "/v1/tunnel/sites", role="admin")
+    async def tunnel_sites_set(p: Peer, _q: dict[str, str], b: Any) -> Any:
+        b = b if isinstance(b, dict) else {}
+        res = await h("tunnel.sites", {"sites": b.get("sites"), "login_host": str(b.get("login_host") or "")}, timeout=180)
+        db.add_event("action", "info", "Domenlar sozlandi",
+                     ", ".join(f"{s['host']}→{s['page']}" for s in res.get("sites", [])), actor=p.user)
         return res
 
     @api.route("POST", "/v1/tunnel/access", role="admin")

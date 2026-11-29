@@ -383,9 +383,22 @@ def v_tunnel_setup(a: dict[str, Any]) -> Any:
     root = a.get("root_app") or None
     if root is not None and not APP_RE.match(str(root)):
         raise VerbError("invalid root app")
-    out = _cf_call(lambda: cloudflare.setup(token, domain, [str(e) for e in emails], str(root) if root else None))
+    sites = a.get("sites")  # None = keep; list = ITC-HOST panel domains (GitHub login, no Access step)
+    out = _cf_call(lambda: cloudflare.setup(token, domain, [str(e) for e in emails], str(root) if root else None,
+                                            sites=sites))
     _tunnel_restart()
     return out
+
+
+def v_tunnel_sites(a: dict[str, Any]) -> Any:
+    """Which domain opens which ITC-HOST page (+ the login domain); routes and DNS follow."""
+    from . import cloudflare
+    return _cf_call(lambda: cloudflare.set_sites(a.get("sites"), str(a.get("login_host") or "")))
+
+
+def v_tunnel_public(_a: dict[str, Any]) -> Any:
+    from . import cloudflare
+    return cloudflare.public_sites()
 
 
 def v_tunnel_access(a: dict[str, Any]) -> Any:
@@ -477,6 +490,8 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "tunnel.sync": v_tunnel_sync,
     "tunnel.access": v_tunnel_access,
     "tunnel.status": v_tunnel_status,
+    "tunnel.sites": v_tunnel_sites,
+    "tunnel.public": v_tunnel_public,
     "app.deploykey": v_app_deploykey,
     "app.remote_head": v_app_remote_head,
     "db.create": v_db_create,

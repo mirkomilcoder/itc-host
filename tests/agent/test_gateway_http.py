@@ -45,7 +45,7 @@ def test_api_requires_login(tmp_path):
         assert r.status == 401
         r = await c.get("/auth/config")
         body = await r.json()
-        assert r.status == 200 and body == {"configured": True, "telegram_url": "https://t.me/mirkomilcoder"}
+        assert r.status == 200 and body == {"configured": True, "telegram_url": "https://t.me/mirkomilcoder", "page": "panel", "public": False}
         assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
     run(tmp_path, s)
 

@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  Activity, Bell, Crown, Database, FileText, Folder, FolderOpen, Globe, Home, LockKeyhole, LogOut, Menu, MonitorSmartphone,
+  Activity, Bell, Bot, Crown, Database, FileText, Folder, FolderOpen, Globe, Home, LockKeyhole, LogOut, Menu, MonitorSmartphone,
   ScrollText, Server, Settings, ShieldCheck, SquareTerminal, UserCog, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type SessionInfo, type Status } from './api';
@@ -27,6 +27,7 @@ const AdminAudit = lazy(() => import('./pages/AdminAudit'));
 const AdminAdmins = lazy(() => import('./pages/AdminAdmins'));
 const DevHome = lazy(() => import('./pages/DevHome'));
 const Profile = lazy(() => import('./pages/Profile'));
+const AdminBot = lazy(() => import('./pages/AdminBot'));
 
 export const SessionCtx = createContext<SessionInfo | null>(null);
 
@@ -47,7 +48,7 @@ const NAV: NavItem[] = [
 ];
 /** Owner-only section, shown under its own heading. */
 const ADMIN_NAV: NavItem[] = [
-  ['/admin/admins', 'Adminlar', ShieldCheck], ['/admin/users', 'Dasturchilar', UserCog], ['/admin/audit', 'Faoliyat jurnali', ScrollText],
+  ['/admin/admins', 'Adminlar', ShieldCheck], ['/admin/users', 'Dasturchilar', UserCog], ['/admin/audit', 'Faoliyat jurnali', ScrollText], ['/admin/bot', 'Telegram bot', Bot],
   ['/team', 'Sessiyalar', MonitorSmartphone], ['/settings', 'Sozlamalar', Settings],
 ];
 const DEV_NAV: NavItem[] = [['/', 'Bosh sahifa', Home], ['/projects', 'Loyihalarim', Folder], ['/terminal', 'Terminal', SquareTerminal]];
@@ -67,6 +68,7 @@ function route(path: string, admin: boolean): ReactNode {
     case '/admin/users': return <AdminUsers />;
     case '/admin/audit': return <AdminAudit />;
     case '/admin/admins': return <AdminAdmins />;
+    case '/admin/bot': return <AdminBot />;
     case '/': return <Home_ />;
     case '/projects': return <Projects />;
     case '/servers': return <Servers />;
@@ -99,12 +101,15 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
   const [open, setOpen] = useState(false);
   const u = session.user;
   const admin = u.role === 'admin';
+  const pub = !!u.site?.public;
+  // public (Cloudflare) domains: owner tools stay on Tailscale only
+  const nav = pub ? NAV.filter(([to]) => !['/files', '/logs', '/terminal'].includes(to)) : NAV;
   const status = useData<Status>(admin ? '/api/v1/status' : null, undefined, 15000);
   const bad = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit').length ?? 0;
   const active = path === '/' ? '/' : path.startsWith('/admin/') ? path : '/' + path.split('/')[1];
   const navBtn = ([to, label, Icon]: NavItem) => (
     <button key={to} className="nav-item" aria-current={active === to ? 'page' : undefined} onClick={() => navigate(to)}>
-      <Icon size={20} strokeWidth={1.8} /><span className="truncate">{label}</span>
+      <Icon size={22} strokeWidth={1.9} /><span className="truncate">{label}</span>
       {to === '/monitoring' && bad > 0 && <span className="badge-dot">{bad}</span>}
     </button>
   );
@@ -117,7 +122,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
       {busy && <div className="topline" aria-hidden="true" />}
       <nav className={`side ${open ? 'open' : ''}`} aria-label="Asosiy menyu">
         <Link to="/" className="brand"><Logo size={50} /><b>ITC-<span>HOST</span></b></Link>
-        {(admin ? NAV : DEV_NAV).map(navBtn)}
+        {(admin ? nav : DEV_NAV).map(navBtn)}
         {admin && <><div className="nav-sec"><Crown size={13} />Super admin</div>{ADMIN_NAV.map(navBtn)}</>}
         {!admin && u.limits && (
           <div className="side-status" style={{ borderColor: '#2A2350', background: '#120E24' }}>
@@ -164,7 +169,9 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           </button>
         </header>
         <Suspense fallback={<PageFallback />}>
-          <div className="content" key={path}>{route(path, admin)}</div>
+          <div className="content" key={path}>{pub && admin && ['/files', '/logs', '/terminal'].includes(path)
+            ? <div className="empty"><b>Xavfsizlik uchun bu bo'lim faqat Tailscale orqali ochiladi</b><span>Terminal, fayllar va server loglari internetdagi domendan yopiq.</span></div>
+            : route(path, admin)}</div>
         </Suspense>
       </div>
     </div>

@@ -36,9 +36,9 @@ class OAuthStates:
 
     def __init__(self, ttl: float = 600, cap: int = 200, now=time.monotonic):
         self.ttl, self.cap, self.now = ttl, cap, now
-        self.items: dict[str, tuple[str, float]] = {}
+        self.items: dict[str, tuple[str, float, dict]] = {}
 
-    def new(self) -> tuple[str, str, str]:
+    def new(self, meta: dict | None = None) -> tuple[str, str, str]:
         t = self.now()
         self.items = {k: v for k, v in self.items.items() if t - v[1] < self.ttl}
         if len(self.items) >= self.cap:
@@ -47,17 +47,22 @@ class OAuthStates:
         state = secrets.token_urlsafe(32)
         verifier = secrets.token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-        self.items[state] = (verifier, t)
+        self.items[state] = (verifier, t, dict(meta or {}))
         return state, verifier, challenge
 
     def take(self, state: str | None) -> str | None:
         """Return the verifier and forget the state (single use)."""
+        got = self.take_meta(state)
+        return got[0] if got else None
+
+    def take_meta(self, state: str | None) -> tuple[str, dict] | None:
+        """(verifier, meta) once; None if unknown or expired."""
         if not state:
             return None
         for key in list(self.items):
             if hmac.compare_digest(key, state):
-                verifier, born = self.items.pop(key)
-                return verifier if self.now() - born < self.ttl else None
+                verifier, born, meta = self.items.pop(key)
+                return (verifier, meta) if self.now() - born < self.ttl else None
         return None
 
 

@@ -206,3 +206,32 @@ def test_panel_cloudflare_step_can_be_switched_off_and_on(env):
     cfm.set_panel_access(True, requester=api)
     assert api.apps and api.ingress[0]["originRequest"]["access"]["audTag"] == ["AUD123"]
 
+
+
+def test_itc_panel_sites_without_access(env):
+    """ITC-HOST panel domains go to the gateway (own GitHub login): no Cloudflare Access, no Cockpit."""
+    api = FakeAPI(access=False)  # Zero Trust not even enabled: not needed
+    sites = [{"host": "panel.example.uz", "page": "panel"}, {"host": "dev.example.uz", "page": "developer"}]
+    out = cfm.setup(TOKEN, "example.uz", [], sites=sites, requester=api)
+    assert out["configured"] and api.apps == []
+    assert api.ingress[0] == {"hostname": "panel.example.uz", "service": "https://localhost:8443",
+                              "originRequest": {"noTLSVerify": True, "httpHostHeader": "panel.example.uz"}}
+    assert api.ingress[1]["hostname"] == "dev.example.uz"
+    assert not any(r.get("service") == "https://localhost:9090" for r in api.ingress)  # Cockpit stays private
+    assert {"panel.example.uz", "dev.example.uz"} <= set(api.dns)
+    assert cfm.public_sites() == {"configured": True, "domain": "example.uz", "sites": sites, "login_host": ""}
+
+
+def test_set_sites_validates_and_login_host(env):
+    api = FakeAPI(access=False)
+    cfm.setup(TOKEN, "example.uz", [], sites=[], requester=api)
+    for bad in ([{"host": "evil.com/x", "page": "panel"}], [{"host": "a.example.uz", "page": "root"}],
+                [{"host": "a.example.uz", "page": "panel"}] * 2, "nope"):
+        with pytest.raises(CFError):
+            cfm.set_sites(bad, requester=api)
+    with pytest.raises(CFError, match="kirish domeni"):
+        cfm.set_sites([{"host": "d.example.uz", "page": "developer"}], "d.example.uz", requester=api)
+    out = cfm.set_sites([{"host": "Panel.Example.uz.", "page": "panel"}], "panel.example.uz", requester=api)
+    assert out["sites"] == [{"host": "panel.example.uz", "page": "panel"}] and out["login_host"] == "panel.example.uz"
+    cfm.set_sites([], requester=api)
+    assert "panel.example.uz" not in api.dns  # our own record is cleaned up when the domain is removed
