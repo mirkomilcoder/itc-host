@@ -1,0 +1,21 @@
+# Managed by mirkomil-server — edits are overwritten by install.sh
+[Unit]
+Description=ITC-HOST panel gateway (GitHub login, API, web terminal)
+Documentation=https://github.com/mirkomilcoder/server
+After=network-online.target mirkomil-guardian.service
+Wants=network-online.target
+
+[Service]
+# The admin's own Linux user: the API sees its role, the terminal gets its shell. Never root.
+User={{MK_ADMIN_USER}}
+Environment=PYTHONPATH=/opt/mirkomil/src/agent PYTHONDONTWRITEBYTECODE=1 ITC_GATEWAY_ENV=/etc/itc-host/gateway.env ITC_STATE=/var/lib/itc-host
+ExecStart=/usr/bin/python3 -m mirkomil gateway
+StateDirectory=itc-host
+StateDirectoryMode=0700
+Restart=always
+RestartSec=3
+StartLimitIntervalSec=0
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,126 @@
+"""HTTP-level checks of the gateway's guards (needs aiohttp: apt install python3-aiohttp)."""
+
+import asyncio
+
+import pytest
+
+aiohttp = pytest.importorskip("aiohttp")
+from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
+
+from mirkomil.gateway import app as gw  # noqa: E402
+from mirkomil.gateway.config import Config  # noqa: E402
+
+ORIGIN = "https://panel.test:8443"
+
+
+def make_cfg(tmp_path):
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<!doctype html><title>ITC</title>")
+    (web / "assets" / "a.js").write_text("console.log(1)")
+    return Config(public_url=ORIGIN, github_client_id="id", github_client_secret="sec",
+                  allowed_ids=frozenset({42}), telegram_url="https://t.me/mirkomilcoder",
+                  web_root=web, state_dir=tmp_path / "state", fs_roots=(tmp_path,),
+                  agent_socket=str(tmp_path / "none.sock"))
+
+
+def run(tmp_path, scenario):
+    async def main():
+        app = gw.build_app(make_cfg(tmp_path))
+        async with TestClient(TestServer(app)) as client:
+            await scenario(app, client)
+    asyncio.run(main())
+
+
+def login(app, gh_id=42):
+    tok = app[gw.K_SESSIONS].create(gh_id, "mirkomilcoder", "M", "", "1.1.1.1", "t")
+    return tok, app[gw.K_SESSIONS].get(tok).csrf
+
+
+def test_api_requires_login(tmp_path):
+    async def s(app, c):
+        r = await c.get("/api/session")
+        assert r.status == 401
+        r = await c.get("/api/fs/list")
+        assert r.status == 401
+        r = await c.get("/auth/config")
+        body = await r.json()
+        assert r.status == 200 and body == {"configured": True, "telegram_url": "https://t.me/mirkomilcoder"}
+        assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
+    run(tmp_path, s)
+
+
+def test_session_and_csrf(tmp_path):
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck = {gw.COOKIE: tok}
+        r = await c.get("/api/session", cookies=ck)
+        assert r.status == 200 and (await r.json())["user"]["login"] == "mirkomilcoder"
+        # POST without Origin / CSRF is refused
+        r = await c.post("/auth/logout", cookies=ck)
+        assert r.status == 403
+        r = await c.post("/auth/logout", cookies=ck, headers={"Origin": "https://evil.example", gw.CSRF_HEADER: csrf})
+        assert r.status == 403
+        r = await c.post("/auth/logout", cookies=ck, headers={"Origin": ORIGIN, gw.CSRF_HEADER: "wrong"})
+        assert r.status == 403
+        r = await c.post("/auth/logout", cookies=ck, headers={"Origin": ORIGIN, gw.CSRF_HEADER: csrf})
+        assert r.status == 200
+        r = await c.get("/api/session", cookies=ck)
+        assert r.status == 401  # logged out for real
+    run(tmp_path, s)
+
+
+def test_removed_from_allowlist_is_logged_out(tmp_path):
+    async def s(app, c):
+        tok, _ = login(app, gh_id=99)  # not in the allowlist
+        r = await c.get("/api/session", cookies={gw.COOKIE: tok})
+        assert r.status == 401
+    run(tmp_path, s)
+
+
+def test_terminal_rejects_foreign_origin(tmp_path):
+    async def s(app, c):
+        tok, _ = login(app)
+        r = await c.get("/api/terminal", cookies={gw.COOKIE: tok},
+                        headers={"Upgrade": "websocket", "Connection": "Upgrade", "Origin": "https://evil.example",
+                                 "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="})
+        assert r.status == 403
+    run(tmp_path, s)
+
+
+def test_oauth_redirect_and_bad_state(tmp_path):
+    async def s(app, c):
+        r = await c.get("/auth/github", allow_redirects=False)
+        loc = r.headers["Location"]
+        assert r.status == 302 and loc.startswith("https://github.com/login/oauth/authorize?")
+        assert ("scope=read:user" in loc or "scope=read%3Auser" in loc) and "code_challenge_method=S256" in loc
+        r = await c.get("/auth/github/callback?code=x&state=forged")
+        assert "login_error=state" in await r.text()
+        assert gw.COOKIE not in r.cookies
+    run(tmp_path, s)
+
+
+def test_static_and_traversal(tmp_path):
+    async def s(app, c):
+        r = await c.get("/assets/a.js")
+        assert r.status == 200 and "immutable" in r.headers["Cache-Control"]
+        r = await c.get("/monitoring")  # SPA route → index.html
+        assert "<title>ITC</title>" in await r.text()
+        r = await c.get("/../state/sessions.db")
+        assert "<title>ITC</title>" in await r.text()
+    run(tmp_path, s)
+
+
+def test_fs_guards(tmp_path):
+    async def s(app, c):
+        tok, _ = login(app)
+        ck = {gw.COOKIE: tok}
+        (tmp_path / "note.txt").write_text("salom")
+        r = await c.get("/api/fs/read", params={"path": str(tmp_path / "note.txt")}, cookies=ck)
+        assert (await r.json())["text"] == "salom"
+        r = await c.get("/api/fs/read", params={"path": "/etc/hostname"}, cookies=ck)
+        assert r.status == 403
+        r = await c.get("/api/fs/list", params={"path": str(tmp_path)}, cookies=ck)
+        names = [i["name"] for i in (await r.json())["items"]]
+        assert "note.txt" in names
+    run(tmp_path, s)

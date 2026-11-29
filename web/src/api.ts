@@ -1,0 +1,78 @@
+/** Talks to the ITC-HOST gateway. Every unsafe request carries the session's CSRF token. */
+
+export interface User { id: number; login: string; name: string; avatar: string }
+export interface SessionInfo { user: User; csrf: string; expires: number; telegram_url: string }
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+let csrf = '';
+export function setCsrf(token: string) { csrf = token; }
+
+/** Called when the gateway says the session is gone (expired / logged out elsewhere). */
+let onLoggedOut: () => void = () => {};
+export function onSessionLost(fn: () => void) { onLoggedOut = fn; }
+
+async function parse(r: Response): Promise<unknown> {
+  const text = await r.text();
+  let body: unknown = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+  if (r.status === 401) { onLoggedOut(); throw new ApiError(401, 'Sessiya tugadi, qaytadan kiring'); }
+  if (!r.ok) {
+    const msg = (body && typeof body === 'object' && ('error' in body) ? String((body as { error: unknown }).error) : '') || `Xato ${r.status}`;
+    throw new ApiError(r.status, msg);
+  }
+  return body;
+}
+
+export async function get<T>(path: string, params?: Record<string, string | number | undefined>): Promise<T> {
+  const q = params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])) : '';
+  const r = await fetch(path + q, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  return parse(r) as Promise<T>;
+}
+
+export async function post<T>(path: string, body?: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-ITC-CSRF': csrf },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return parse(r) as Promise<T>;
+}
+
+/** Session probe without triggering the logged-out handler. */
+export async function probeSession(): Promise<SessionInfo | null> {
+  const r = await fetch('/api/session', { credentials: 'same-origin' });
+  if (r.status === 401) return null;
+  if (!r.ok) throw new ApiError(r.status, 'Gateway javob bermadi');
+  return r.json();
+}
+
+export async function authConfig(): Promise<{ configured: boolean; telegram_url: string }> {
+  const r = await fetch('/auth/config');
+  return r.json();
+}
+
+// ---- Guardian API shapes (subset the panel uses) ----
+export interface Check { id: string; severity: 'ok' | 'warn' | 'crit' | 'info'; title: string; detail: string }
+export interface Status {
+  hostname: string; brand: string; domain: string; uptime: number; os: string; ip: string; tailscale_ip: string | null;
+  score: number; status: string; telegram: boolean; mode?: string;
+  metrics: { cpu: number | null; mem: number | null; disk: number | null; load1: number | null; rx_bps: number | null; tx_bps: number | null; temp: number | null; cores: number; mem_total: number; mem_used: number; swap_used: number };
+  checks: Check[];
+}
+export type Series = [number, number][];
+export interface History { range: string; series: Record<string, Series> }
+export interface GEvent { id: number; ts: number; kind: string; severity: string; title: string; detail: string; actor: string }
+export interface Deploy { id: string; app: string; by: string; state: string; step: string; started: number; finished?: number; commit?: string; message?: string; error?: string }
+export interface App {
+  name: string; repo: string; branch: string; type: string | null; port: number; mem_mb: number; cpus: number; autodeploy?: number;
+  created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null;
+  current: { type?: string; web?: boolean; container?: string; commit?: string } ; last_deploy: Deploy | null;
+  stats: { cpu?: string; mem?: string; mem_pct?: string } | null;
+}
+export interface AppDetail extends App { deploys: Deploy[]; env: string[] }
+export interface Database { name: string; kind: string; image: string; mem_mb: number; created_by: string; created_at: number; attached: string[]; state: string; host: string; port: number }
+export interface LogRow { ts: number; pri: number; src: string; unit: string; msg: string }
+export interface FsItem { name: string; dir: boolean; link: boolean; size: number; mtime: number; mode: string }

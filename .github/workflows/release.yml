@@ -19,7 +19,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: panel/package-lock.json
+          cache-dependency-path: |
+            panel/package-lock.json
+            web/package-lock.json
       - name: Lint + test installer
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q shellcheck bats
@@ -28,11 +30,15 @@ jobs:
       - name: Build panel
         working-directory: panel
         run: npm ci && npm run build
+      - name: Build ITC-HOST web panel
+        working-directory: web
+        run: npm ci && npm run build
       - name: Pack
         run: |
           mkdir -p out/mirkomil-server
           git archive HEAD | tar -x -C out/mirkomil-server
           cp -a panel/dist out/mirkomil-server/panel/dist
+          cp -a web/dist out/mirkomil-server/web/dist
           tar -C out -czf mirkomil-server.tar.gz mirkomil-server
           sha256sum mirkomil-server.tar.gz > mirkomil-server.tar.gz.sha256
       - name: Publish release

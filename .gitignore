@@ -3,3 +3,4 @@ panel/dist/
 *.log
 .vite/
 .claude/
+web/dist/

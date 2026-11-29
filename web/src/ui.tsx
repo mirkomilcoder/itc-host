@@ -1,0 +1,223 @@
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AlertTriangle, Inbox, X, type LucideIcon } from 'lucide-react';
+
+// ---------- router (path based; the gateway serves index.html for every panel route) ----------
+const routeListeners = new Set<() => void>();
+export function navigate(to: string) {
+  if (to === location.pathname) return;
+  history.pushState(null, '', to);
+  routeListeners.forEach((l) => l());
+  window.scrollTo(0, 0);
+}
+export function usePath(): string {
+  const [p, setP] = useState(location.pathname);
+  useEffect(() => {
+    const on = () => setP(location.pathname);
+    routeListeners.add(on); window.addEventListener('popstate', on);
+    return () => { routeListeners.delete(on); window.removeEventListener('popstate', on); };
+  }, []);
+  return p;
+}
+export function Link({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
+  return <a href={to} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); navigate(to); }}>{children}</a>;
+}
+
+// ---------- brand ----------
+export function Logo({ size = 46 }: { size?: number }) {
+  const id = useId();
+  return (
+    <svg width={size} height={size * 0.62} viewBox="0 0 96 60" aria-hidden="true">
+      <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8B5CF6" /><stop offset="1" stopColor="#5B21D6" /></linearGradient></defs>
+      <path d="M22 50a14 14 0 01-1.5-27.9A20 20 0 0158 16a16 16 0 0118 15.5A11 11 0 0174 50z" fill={`url(#${id})`} />
+      <path d="M6 44c22 2 52-6 84-22" stroke="#0E0B1B" strokeWidth="5" fill="none" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// ---------- layout pieces ----------
+export function PageHead({ icon: Icon, title, sub, children }: { icon: LucideIcon; title: string; sub: string; children?: ReactNode }) {
+  return (
+    <div className="page-head">
+      <span className="ph-icon"><Icon size={24} strokeWidth={1.9} /></span>
+      <div className="grow"><h1>{title}</h1><p>{sub}</p></div>
+      {children}
+    </div>
+  );
+}
+
+export function Card({ title, icon: Icon, action, children, className = '', pad = false }: { title?: string; icon?: LucideIcon; action?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
+  return (
+    <section className={`card ${className}`} aria-label={title}>
+      {title && <div className="card-head">{Icon && <Icon size={20} strokeWidth={1.9} />}<h2>{title}</h2>{action}</div>}
+      {pad ? <div className="card-pad" style={title ? { paddingTop: 0 } : undefined}>{children}</div> : children}
+    </section>
+  );
+}
+
+export function Skel({ w = '100%', h = 14, r = 8, style }: { w?: number | string; h?: number | string; r?: number; style?: React.CSSProperties }) {
+  return <span className="skel" style={{ display: 'block', width: w, height: h, borderRadius: r, ...style }} aria-hidden="true" />;
+}
+
+export function SkelRows({ n = 4, h = 44 }: { n?: number; h?: number }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '6px 20px 18px' }} aria-busy="true" aria-label="Yuklanmoqda">
+      {Array.from({ length: n }, (_, i) => <Skel key={i} h={h} r={10} />)}
+    </div>
+  );
+}
+
+export function Empty({ icon: Icon = Inbox, title, children }: { icon?: LucideIcon; title: string; children?: ReactNode }) {
+  return <div className="empty"><Icon size={30} strokeWidth={1.7} /><b style={{ color: 'var(--text)' }}>{title}</b>{children}</div>;
+}
+
+export function ErrorBox({ error, onRetry }: { error: string; onRetry?: () => void }) {
+  return (
+    <div className="notice notice-bad" role="alert">
+      <AlertTriangle size={18} style={{ flex: 'none', marginTop: 2 }} />
+      <span className="grow">{error}</span>
+      {onRetry && <button className="btn btn-sm" onClick={onRetry}>Qayta urinish</button>}
+    </div>
+  );
+}
+
+const STATE_MAP: Record<string, [string, string]> = {
+  running: ['chip-ok', 'Ishlayapti'], ok: ['chip-ok', 'Tayyor'], success: ['chip-ok', 'Tayyor'], done: ['chip-ok', 'Tayyor'],
+  exited: ['chip-mute', "To'xtagan"], stopped: ['chip-mute', "To'xtagan"], created: ['chip-mute', 'Yaratildi'],
+  failed: ['chip-bad', 'Xato'], error: ['chip-bad', 'Xato'], dead: ['chip-bad', 'Xato'], missing: ['chip-bad', 'Topilmadi'],
+  restarting: ['chip-warn', 'Qayta yonmoqda'], building: ['chip-warn', 'Yig\'ilmoqda'], queued: ['chip-warn', 'Navbatda'],
+};
+export function StateChip({ state, label }: { state: string; label?: string }) {
+  const [cls, text] = STATE_MAP[state] || ['chip-mute', state];
+  return <span className={`chip ${cls}`}>{label || text}</span>;
+}
+
+export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <section className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <h2 className="grow" style={{ fontSize: 20 }}>{title}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Yopish"><X size={18} /></button>
+        </div>
+        {children}
+        {footer && <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>{footer}</div>}
+      </section>
+    </div>
+  );
+}
+
+// ---------- charts ----------
+type Pt = [number, number];
+
+/** Catmull-Rom → cubic Bézier: a smooth line through every point (no overshoot past the frame). */
+function smoothPath(pts: Pt[]): string {
+  if (!pts.length) return '';
+  let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+
+function useWidth<T extends HTMLElement>(): [React.RefObject<T>, number] {
+  const ref = useRef<T>(null);
+  const [w, setW] = useState(600);
+  useEffect(() => {
+    if (!ref.current) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(120, Math.round(e.contentRect.width))));
+    ro.observe(ref.current); return () => ro.disconnect();
+  }, []);
+  return [ref, w];
+}
+
+/** Area chart with grid, axis labels and a hover readout. Values are 0..max (default 100). */
+export function AreaChart({ series, height = 240, max, unit = '%', color = '#8B5CF6', format }: {
+  series: [number, number][]; height?: number; max?: number; unit?: string; color?: string; format?: (v: number) => string;
+}) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const gid = useId();
+  const [hover, setHover] = useState<number | null>(null);
+  const padL = 46, padR = 12, padT = 14, padB = 28;
+  const W = width, H = height;
+  const vals = series.map((p) => p[1]);
+  const top = max ?? Math.max(1, ...vals) * 1.15;
+  const fmt = format || ((v: number) => `${v.toFixed(v < 10 ? 1 : 0)}${unit}`);
+  const pts: Pt[] = useMemo(() => series.map((p, i) => [
+    padL + (W - padL - padR) * (series.length > 1 ? i / (series.length - 1) : 0.5),
+    padT + (H - padT - padB) * (1 - Math.min(p[1], top) / top),
+  ]), [series, W, H, top]);
+  const line = smoothPath(pts);
+  const area = pts.length ? `${line} L${pts[pts.length - 1][0].toFixed(1)} ${H - padB} L${pts[0][0].toFixed(1)} ${H - padB} Z` : '';
+  const grid = [1, 0.75, 0.5, 0.25, 0];
+  const xTicks = series.length > 1 ? [0, 0.2, 0.4, 0.6, 0.8, 1].map((f) => Math.round(f * (series.length - 1))) : [];
+  const tLabel = (ts: number) => {
+    const span = series.length > 1 ? series[series.length - 1][0] - series[0][0] : 0;
+    const d = new Date(ts * 1000);
+    return span > 2 * 86400 ? d.toLocaleDateString('uz-UZ', { day: '2-digit', month: '2-digit' }) : d.toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit', hour12: false });
+  };
+  const hi = hover != null ? pts[hover] : null;
+  return (
+    <div ref={ref} style={{ position: 'relative', width: '100%' }}>
+      <svg width={W} height={H} role="img" aria-label="Grafik" style={{ display: 'block' }}
+        onMouseLeave={() => setHover(null)}
+        onMouseMove={(e) => {
+          if (!pts.length) return;
+          const x = e.clientX - (e.currentTarget.getBoundingClientRect().left);
+          let best = 0; pts.forEach((p, i) => { if (Math.abs(p[0] - x) < Math.abs(pts[best][0] - x)) best = i; });
+          setHover(best);
+        }}>
+        <defs>
+          <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={color} stopOpacity="0.38" />
+            <stop offset="1" stopColor={color} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {grid.map((g) => {
+          const y = padT + (H - padT - padB) * (1 - g);
+          return <g key={g}><line x1={padL} x2={W - padR} y1={y} y2={y} stroke="#211B38" /><text x={padL - 8} y={y + 4} textAnchor="end" fill="#8E87AE" fontSize="11.5">{fmt(top * g)}</text></g>;
+        })}
+        {xTicks.map((i) => <text key={i} x={pts[i][0]} y={H - 8} textAnchor="middle" fill="#8E87AE" fontSize="11.5">{tLabel(series[i][0])}</text>)}
+        {area && <path d={area} fill={`url(#${gid})`} />}
+        {line && <path d={line} fill="none" stroke={color} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />}
+        {hi && hover != null && (
+          <g>
+            <line x1={hi[0]} x2={hi[0]} y1={padT} y2={H - padB} stroke="#A78BFA" strokeDasharray="3 4" />
+            <circle cx={hi[0]} cy={hi[1]} r="5" fill="#C4B1FF" stroke="#131027" strokeWidth="3" />
+          </g>
+        )}
+      </svg>
+      {hi && hover != null && (
+        <div style={{ position: 'absolute', left: Math.min(Math.max(hi[0] - 60, 0), W - 130), top: Math.max(hi[1] - 58, 0), width: 120, padding: '6px 10px', borderRadius: 9, background: '#241D45', border: '1px solid #3A2F66', fontSize: 12, pointerEvents: 'none', textAlign: 'center' }}>
+          <b className="num" style={{ fontSize: 14 }}>{fmt(series[hover][1])}</b><br /><span className="muted">{tLabel(series[hover][0])}</span>
+        </div>
+      )}
+      {!series.length && <div className="muted" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Hali ma'lumot yo'q</div>}
+    </div>
+  );
+}
+
+export function Sparkline({ values, w = 96, h = 36, color = '#7C4DFF' }: { values: number[]; w?: number; h?: number; color?: string }) {
+  if (values.length < 2) return <svg width={w} height={h} aria-hidden="true" />;
+  const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
+  const pts: Pt[] = values.map((v, i) => [(w * i) / (values.length - 1), 3 + (h - 6) * (1 - (v - lo) / span)]);
+  return <svg width={w} height={h} aria-hidden="true"><path d={smoothPath(pts)} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" /></svg>;
+}
+
+export function Ring({ value, size = 104, stroke = 10, color = '#8B5CF6', label }: { value: number | null; size?: number; stroke?: number; color?: string; label?: string }) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, value ?? 0));
+  return (
+    <svg width={size} height={size} role="img" aria-label={`${label || ''} ${value == null ? '—' : v.toFixed(0) + '%'}`}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#241E40" strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+        strokeDasharray={`${(c * v) / 100} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: 'stroke-dasharray .5s ease' }} />
+      <text x="50%" y="50%" dy="0.36em" textAnchor="middle" fill="#F3F0FF" fontSize={size * 0.2} fontWeight="700" className="num">{value == null ? '—' : `${v.toFixed(0)}%`}</text>
+    </svg>
+  );
+}

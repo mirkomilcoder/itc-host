@@ -1,4 +1,4 @@
-"""Entry point:  python3 -m mirkomil {guardian|helper|status}"""
+"""Entry point:  python3 -m mirkomil {guardian|gateway|helper|status}"""
 
 from __future__ import annotations
 
@@ -15,6 +15,10 @@ def main() -> int:
     if cmd == "guardian":
         from .guardian import main_async
         asyncio.run(main_async())
+        return 0
+    if cmd == "gateway":
+        from .gateway.app import main as gateway_main
+        gateway_main()
         return 0
     if cmd == "helper":
         from .helper import serve
