@@ -471,6 +471,7 @@ def deploy(spec_path: Path) -> int:
     job = Job(spec)
     app, did = spec["app"], spec["deploy_id"]
     adir = app_dir(app)
+    has_prev = (adir / "current.json").is_file()  # a first deploy has nothing to fall back to
     try:
         image = spec["image"]
         commit = ""
@@ -556,7 +557,11 @@ def deploy(spec_path: Path) -> int:
             logs = r.stdout + r.stderr
             job.log("--- konteyner loglari ---\n" + logs)
             quiet(["docker", "rm", "-f", name])
-            raise DeployError("yangi versiya sog'liq tekshiruvidan o'tmadi — eski versiya ishlashda davom etadi")
+            raise DeployError(
+                "yangi versiya sog'liq tekshiruvidan o'tmadi — eski versiya ishlashda davom etadi" if has_prev else
+                "ilova ishga tushmadi (bu birinchi deploy — qaytadigan avvalgi versiya yo'q). Yuqoridagi konteyner "
+                "loglarida sababini ko'ring: ko'pincha port (ilova 0.0.0.0:$PORT da tinglashi kerak), "
+                "yetishmayotgan paket yoki .env o'zgaruvchisi")
 
         job.step("switch", "Trafik yangi versiyaga o'tkazilmoqda")
         if web and spec["domain"]:
@@ -579,5 +584,7 @@ def deploy(spec_path: Path) -> int:
         return 0
     except Exception as e:  # report every failure in the job status
         job.log(f"\n✗ Xato: {e}")
+        if not has_prev and not str(e).startswith("ilova ishga tushmadi"):
+            job.log("Bu loyihaning birinchi deployi edi — hali ishlab turgan versiya yo'q. Xatoni tuzatib, qayta Deploy bosing.")
         job.finish("failed", error=str(e)[:500])
         return 1

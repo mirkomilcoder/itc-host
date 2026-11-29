@@ -62,10 +62,11 @@ gw_tls() {
 # sudoers rule (no password, no other command). The script validates every argument itself.
 gw_devenv() {
   install -m 0755 -o root -g root "$MK_SRC/configs/itc/itc-devenv.sh" /usr/local/sbin/itc-devenv
+  install -m 0755 -o root -g root "$MK_SRC/configs/itc/itc-appshell.sh" /usr/local/sbin/itc-appshell
   getent group itc-devs >/dev/null || run groupadd --system itc-devs
   local rule=/etc/sudoers.d/itc-gateway tmp
   tmp="$(mktemp)"
-  printf '# %s\n%s ALL=(root) NOPASSWD: /usr/local/sbin/itc-devenv\n' "$MK_MANAGED_HEADER" "$MK_ADMIN_USER" >"$tmp"
+  printf '# %s\n%s ALL=(root) NOPASSWD: /usr/local/sbin/itc-devenv, /usr/local/sbin/itc-appshell\n' "$MK_MANAGED_HEADER" "$MK_ADMIN_USER" >"$tmp"
   chmod 0440 "$tmp"
   if command -v visudo >/dev/null && ! visudo -cf "$tmp" >>"$MK_LOG" 2>&1; then
     rm -f "$tmp"; warn "sudoers qoidasi tekshiruvdan o'tmadi — dasturchi terminali o'chiq"; return 0

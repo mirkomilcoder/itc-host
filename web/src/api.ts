@@ -87,7 +87,8 @@ export interface App {
   current: { type?: string; web?: boolean; container?: string; commit?: string } ; last_deploy: Deploy | null;
   stats: { cpu?: string; mem?: string; mem_pct?: string } | null;
 }
-export interface AppDetail extends App { deploys: Deploy[]; env: string[] }
+export interface EnvKey { key: string; length: number }
+export interface AppDetail extends App { deploys: Deploy[]; env: EnvKey[]; root_dir?: string; public?: number | null }
 export interface Database { name: string; kind: string; image: string; mem_mb: number; created_by: string; created_at: number; attached: string[]; state: string; host: string; port: number }
 export interface LogRow { ts: number; pri: number; src: string; unit: string; msg: string }
 export interface FsItem { name: string; dir: boolean; link: boolean; size: number; mtime: number; mode: string }

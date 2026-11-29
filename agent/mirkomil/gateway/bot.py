@@ -17,6 +17,7 @@ import re
 import secrets
 import sqlite3
 import time
+import zlib
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -44,6 +45,44 @@ def spark(vals: list[float], width: int = 24) -> str:
     pts = [max(vals[i:i + step]) for i in range(0, len(vals), step)][-width:]
     top = max(max(pts), 1.0)
     return "".join(SPARK[min(len(SPARK) - 1, int(v / top * (len(SPARK) - 1)))] for v in pts)
+
+
+def _points(vals: list[float], n: int = 48) -> list[float]:
+    step = max(1, -(-len(vals) // n))
+    return [max(vals[i:i + step]) for i in range(0, len(vals), step)][-n:]
+
+
+def chart_html(title: str, charts: list[tuple[str, str, list[float], float | None]], foot: str = "") -> str:
+    """Static HTML widget (Bot API 10.4 sendWidget): inline SVG area charts, Telegram theme colours.
+    charts: (label, colour, values 0-100, current). No JS — the data is baked in."""
+    rows = []
+    for label, color, vals, now in charts:
+        pts = _points(vals) or [0.0]
+        if len(pts) == 1:
+            pts = pts * 2
+        dx = 300 / (len(pts) - 1)
+        line = " ".join(f"{i * dx:.1f},{60 - min(100.0, max(0.0, v)) * 0.56:.1f}" for i, v in enumerate(pts))
+        cur = now if now is not None else pts[-1]
+        rows.append(
+            f'<div class="r"><div class="h"><span>{e(label)}</span><b style="color:{color}">{cur:.0f}%</b></div>'
+            f'<svg viewBox="0 0 300 60" preserveAspectRatio="none">'
+            f'<line x1="0" y1="32" x2="300" y2="32" class="g"/>'
+            f'<polygon points="0,60 {line} 300,60" fill="{color}" fill-opacity=".18"/>'
+            f'<polyline points="{line}" fill="none" stroke="{color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>'
+            f'</svg><div class="f"><span>1 soat oldin</span><span>eng yuqori {max(pts):.0f}%</span><span>hozir</span></div></div>')
+    return ("<style>*{box-sizing:border-box;margin:0}body{font:14px system-ui,sans-serif;padding:12px;"
+            "color:var(--tg-theme-text-color,#111);background:var(--tg-theme-bg-color,#fff)}"
+            ".t{font-weight:700;font-size:15px;margin-bottom:10px}.r{margin-bottom:12px}"
+            ".h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px}.h b{font-size:18px}"
+            "svg{display:block;width:100%;height:64px}.g{stroke:var(--tg-theme-hint-color,#999);stroke-opacity:.25;stroke-dasharray:3 4}"
+            ".f,.x{display:flex;justify-content:space-between;font-size:11px;color:var(--tg-theme-hint-color,#888);margin-top:2px}"
+            ".x{font-size:13px;margin-top:4px}</style>"
+            f'<div class="t">{e(title)}</div>{"".join(rows)}' + (f'<div class="x">{e(foot)}</div>' if foot else ""))
+
+
+def widget_fits(doc: str) -> bool:
+    raw = doc.encode()
+    return 0 < len(raw) <= 32768 and b"\x00" not in raw and len(zlib.compress(raw, 9)) <= 4096
 
 
 def bar(pct: float | None, width: int = 10) -> str:
@@ -227,6 +266,18 @@ class Bot:
             payload["reply_markup"] = {"inline_keyboard": buttons}
         await self._call("sendMessage", payload)
 
+    async def send_widget(self, chat_id: int, doc: str, caption: str, buttons: list | None = None, height: int = 0) -> bool:
+        """HTML widget in the message bubble (Bot API 10.4, private chats). The caption is what old apps,
+        notifications and the chat list show. False → caller falls back to a plain text message."""
+        if not self.conf.get("widgets", True) or not widget_fits(doc):
+            return False
+        payload: dict = {"chat_id": chat_id, "html": doc, "caption": caption[:1000], "parse_mode": "HTML"}
+        if height:
+            payload["height"] = height
+        if buttons:
+            payload["reply_markup"] = {"inline_keyboard": buttons}
+        return await self._call("sendWidget", payload) is not None
+
     # ---- loops
 
     async def run(self) -> None:
@@ -394,6 +445,16 @@ class Bot:
         cpu = [p[1] for p in series.get("cpu", [])]
         mem = [p[1] for p in series.get("mem", [])]
         up = int(st.get("uptime") or 0)
+        host = st.get("hostname", "server")
+        doc = chart_html(f"📊 {host} · so'nggi 1 soat", [
+            ("Protsessor (CPU)", "#8b5cf6", cpu, m.get("cpu")),
+            ("Xotira (RAM)", "#0ea5e9", mem, m.get("mem")),
+        ], f"Disk {m.get('disk') or 0:.0f}%" + (f" · {m.get('temp'):.0f}°C" if m.get("temp") is not None else "")
+           + f" · ishlayapti {up // 86400} kun {up % 86400 // 3600} soat")
+        caption = (f"<b>📊 {e(host)}</b> — CPU {m.get('cpu') or 0:.0f}% · RAM {m.get('mem') or 0:.0f}%"
+                   f" · Disk {m.get('disk') or 0:.0f}%")
+        if await self.send_widget(chat_id, doc, caption, self._menu(), height=250):
+            return
         text = "\n".join([
             f"<b>📊 {e(st.get('hostname', 'server'))}</b> · ishlayapti {up // 86400} kun {up % 86400 // 3600} soat",
             "",

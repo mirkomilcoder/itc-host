@@ -4,7 +4,7 @@ import asyncio
 import json
 import stat
 
-from mirkomil.gateway.bot import Bot, Links, bar, spark
+from mirkomil.gateway.bot import Bot, Links, bar, chart_html, spark, widget_fits
 from mirkomil.gateway.people import People
 
 OWNER, DEV, OTHER = 42, 77, 99
@@ -31,13 +31,16 @@ class FakeBot(Bot):
 
         super().__init__(tmp_path, self.people, Links(self.people.db), agent_get, roles.get, lambda: "https://panel.x.uz")
         self.sent: list[tuple[int, str]] = []
+        self.calls: list = []
+        self.fail: set = set()
         self.conf.update(token="1:x", username="itc_bot", enabled=True)
 
     async def send(self, chat_id, text, buttons=None):
         self.sent.append((chat_id, text))
 
-    async def _call(self, *a, **k):
-        return True
+    async def _call(self, method, payload=None, **k):
+        self.calls.append((method, payload))
+        return None if method in self.fail else True
 
 
 def test_helpers():
@@ -116,3 +119,26 @@ def test_token_never_exposed_and_file_private(tmp_path):
     pub = b.public()
     assert "A" * 35 not in json.dumps(pub) and pub["token_hint"].startswith("123456:")
     assert stat.S_IMODE((tmp_path / "bot.json").stat().st_mode) == 0o600
+
+
+def test_server_chart_is_an_html_widget_with_text_fallback(tmp_path):
+    async def go():
+        b = FakeBot(tmp_path)
+        b.links.link(OWNER, 900, "boss")
+        await b.command(900, "/server", {})
+        method, payload = b.calls[-1]
+        assert method == "sendWidget" and payload["chat_id"] == 900 and "<svg" in payload["html"]
+        assert widget_fits(payload["html"]) and "CPU 12%" in payload["caption"]
+        assert "<script" not in payload["html"] and "http" not in payload["html"]  # sandbox: no JS/network needed
+        n = len(b.sent)
+        b.fail.add("sendWidget")  # old Bot API / unsupported → plain message with text sparklines
+        await b.command(900, "/server", {})
+        assert len(b.sent) == n + 1 and "Protsessor" in b.sent[-1][1]
+    asyncio.run(go())
+
+
+def test_chart_html_escapes_and_stays_within_limits():
+    doc = chart_html("<b>x</b>", [("cpu<", "#fff", [float(i % 100) for i in range(5000)], None),
+                                  ("mem", "#000", [], 3.0)], "foot&")
+    assert "&lt;b&gt;x" in doc and "cpu&lt;" in doc and "foot&amp;" in doc
+    assert widget_fits(doc) and not widget_fits("") and not widget_fits("a\x00b")

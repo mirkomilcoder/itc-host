@@ -185,3 +185,23 @@ def test_presence_socket_needs_login_and_own_origin(tmp_path):
         await asyncio.sleep(0.05)
         assert app[gw.K_PRESENCE].online() == []
     run(tmp_path, s)
+
+
+def test_project_terminal_only_for_deployers(tmp_path):
+    async def s(app, c):
+        tok, _ = as_dev(app, {"shop": "view", "site": "deploy"})
+        h = {"Origin": ORIGIN, "Cookie": f"{gw.COOKIE}={tok}"}
+        with pytest.raises(aiohttp.WSServerHandshakeError) as e:
+            await c.ws_connect("/api/apps/shop/terminal", headers=h)
+        assert e.value.status == 403  # view-only member: no shell
+        with pytest.raises(aiohttp.WSServerHandshakeError) as e:
+            await c.ws_connect("/api/apps/other/terminal", headers=h)
+        assert e.value.status == 403  # not shared at all
+        old, gw.APPSHELL = gw.APPSHELL, str(tmp_path / "none")
+        try:
+            with pytest.raises(aiohttp.WSServerHandshakeError) as e:
+                await c.ws_connect("/api/apps/site/terminal", headers=h)
+            assert e.value.status == 503  # allowed, but the shell helper is not installed here
+        finally:
+            gw.APPSHELL = old
+    run(tmp_path, s)

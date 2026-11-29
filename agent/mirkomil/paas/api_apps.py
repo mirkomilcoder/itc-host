@@ -89,7 +89,7 @@ def _validate_settings(b: dict[str, Any], partial: bool = False) -> dict[str, An
     return out
 
 
-AUTODEPLOY_EVERY_S = 300
+AUTODEPLOY_EVERY_S = 60  # git ls-remote per app: cheap; a push shows up within a minute
 
 
 def autodeploy_tick(state: Any) -> list[str]:
@@ -223,10 +223,11 @@ def register(api: Any, state: Any) -> None:
         env = _validate_env(b.get("env"))
         await h("app.env.set", {"app": name, "env": env, "keep": []})
         extra = _validate_settings({k: b[k] for k in ("public", "root_dir") if k in b}, partial=True)
-        db.conn.execute("INSERT INTO apps (name, repo, branch, type, port, mem_mb, cpus, public, root_dir, created_by, created_at) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        auto = 0 if b.get("autodeploy") is False else 1  # new projects follow their branch by default
+        db.conn.execute("INSERT INTO apps (name, repo, branch, type, port, mem_mb, cpus, public, root_dir, created_by, created_at, autodeploy) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                         (name, s["repo"], s["branch"], s["type"], s["port"], s["mem_mb"], s["cpus"], extra.get("public"),
-                         extra.get("root_dir", ""), p.user, int(time.time())))
+                         extra.get("root_dir", ""), p.user, int(time.time()), auto))
         db.add_event("action", "info", f"Yangi ilova: {name}", s["repo"], check_id=f"app:{name}", actor=p.user)
         return await start_deploy(get_app(name, p), p.user)
 

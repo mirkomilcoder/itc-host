@@ -76,9 +76,10 @@ DEV_APP_ACTIONS = {
 }
 DEV_MAX_APPS = 10
 DEVENV = "/usr/local/sbin/itc-devenv"
+APPSHELL = "/usr/local/sbin/itc-appshell"
 # the only paths a developer reaches outside /api/v1/apps; everything else is the owner's
 DEV_PATHS = ("/api/session", "/auth/logout", "/api/terminal", "/api/presence")
-DEV_PREFIXES = ("/api/v1/apps", "/api/me/")
+DEV_PREFIXES = ("/api/v1/apps", "/api/me/", "/api/apps/")
 
 
 def client_ip(req: web.Request) -> str:
@@ -850,6 +851,21 @@ async def api_terminal(req: web.Request) -> web.WebSocketResponse:
     return ws
 
 
+async def api_app_terminal(req: web.Request) -> web.WebSocketResponse:
+    """Shell inside the project's running container — for its owner/deployers and admins."""
+    name = req.match_info["name"]
+    s: Session = req[K_SESS]
+    if req[K_ROLE] != "admin" and req.app[K_PEOPLE].role_in(name, s.gh_id) not in ("deploy", "owner"):
+        raise jerr(web.HTTPForbidden, "project")
+    if not Path(APPSHELL).exists():
+        raise jerr(web.HTTPServiceUnavailable, "appshell")
+    ws = web.WebSocketResponse(heartbeat=25, max_msg_size=65536)
+    await ws.prepare(req)
+    audit(req, "terminal.app", name)
+    await run_terminal(ws, s.login, ["sudo", "-n", APPSHELL, name])
+    return ws
+
+
 # ---------------------------------------------------------------- static panel
 
 async def static_files(req: web.Request) -> web.StreamResponse:
@@ -959,6 +975,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/fs/list", api_fs_list)
     r.add_get("/api/fs/read", api_fs_read)
     r.add_get("/api/terminal", api_terminal)
+    r.add_get("/api/apps/{name:[a-z][a-z0-9-]{2,31}}/terminal", api_app_terminal)
     r.add_get("/", static_files)
     r.add_get("/{path:.+}", static_files)
     return app

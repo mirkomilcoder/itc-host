@@ -1,11 +1,51 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, ExternalLink, Play, RotateCcw, Rocket, Square } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { ArrowLeft, ExternalLink, GitBranch, Play, RotateCcw, Rocket, Save, Square } from 'lucide-react';
 import { get, post, type AppDetail, type Deploy } from '../api';
 import { ago, useData } from '../data';
 import { Card, Empty, ErrorBox, navigate, Skel, SkelRows, StateChip } from '../ui';
 import { useSession } from '../App';
+import EnvEditor from './EnvEditor';
 
-const TABS: [string, string][] = [['overview', 'Umumiy'], ['logs', 'Loglar'], ['env', "O'zgaruvchilar"], ['deploys', 'Deploylar']];
+const ProjectTerminal = lazy(() => import('./ProjectTerminal'));
+
+const TABS: [string, string][] = [['overview', 'Umumiy'], ['deploys', 'Deploylar'], ['logs', 'Loglar'], ['terminal', 'Terminal'], ['env', 'Env'], ['settings', 'Sozlamalar']];
+
+function Settings({ app, onSaved }: { app: AppDetail; onSaved: () => void }) {
+  const [f, setF] = useState({ branch: app.branch, root_dir: app.root_dir || '', mem_mb: app.mem_mb, cpus: app.cpus });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  async function save(body: object, note: string) {
+    setBusy(true); setMsg(null);
+    try { await post(`/api/v1/apps/${app.name}/settings`, body); setMsg({ ok: true, text: note }); onSaved(); }
+    catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); } finally { setBusy(false); }
+  }
+  const auto = !!app.autodeploy;
+  const dirty = f.branch !== app.branch || f.root_dir !== (app.root_dir || '') || f.mem_mb !== app.mem_mb || f.cpus !== app.cpus;
+  return (
+    <div className="split">
+      <Card className="wide" title="Avtomatik deploy" pad>
+        <div className="setting-row" style={{ borderTop: 0, paddingTop: 0 }}>
+          <span className="grow">
+            <b>GitHub'ga push → avtomatik qayta deploy</b>
+            <span className="hint" style={{ display: 'block' }}><GitBranch size={14} style={{ verticalAlign: -2 }} /> <span className="mono">{app.branch}</span> branchi har daqiqada tekshiriladi; yangi commit bo'lsa o'zi tortib olib deploy qiladi. Xato bo'lsa eski versiya ishlashda davom etadi.</span>
+          </span>
+          <button className="switch" role="switch" aria-checked={auto} aria-label="Avtomatik deploy" disabled={busy}
+            onClick={() => save({ autodeploy: !auto }, auto ? "Avto-deploy o'chirildi" : 'Avto-deploy yoqildi')} />
+        </div>
+      </Card>
+      <Card className="narrow" title="Build va resurslar" pad>
+        <label className="field"><span>Branch</span><input className="input mono" value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value.trim() })} /></label>
+        <label className="field"><span>Loyiha papkasi (ixtiyoriy)</span><input className="input mono" placeholder="masalan: backend" value={f.root_dir} onChange={(e) => setF({ ...f, root_dir: e.target.value.trim() })} /></label>
+        <label className="field"><span>RAM: {f.mem_mb} MB</span><input type="range" min={128} max={4096} step={64} value={f.mem_mb} onChange={(e) => setF({ ...f, mem_mb: +e.target.value })} /></label>
+        <label className="field"><span>CPU: {f.cpus}</span><input type="range" min={0.25} max={4} step={0.25} value={f.cpus} onChange={(e) => setF({ ...f, cpus: +e.target.value })} /></label>
+        <span className="hint">Dasturchilar uchun limit ulushingizdan oshmaydi. O'zgarishlar keyingi deploydan kuchga kiradi.</span>
+        <button className="btn btn-primary" style={{ marginTop: 14, width: '100%' }} disabled={busy || !dirty}
+          onClick={() => save(f, 'Saqlandi — kuchga kirishi uchun qayta deploy qiling')}><Save size={17} />Saqlash</button>
+      </Card>
+      {msg && <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'} wide`} role="status">{msg.text}</div>}
+    </div>
+  );
+}
 
 function DeployLog({ app, d }: { app: string; d: Deploy }) {
   const [text, setText] = useState<string | null>(null);
@@ -31,7 +71,7 @@ export default function Project({ name }: { name: string }) {
   const app = useData<AppDetail>(`/api/v1/apps/${encodeURIComponent(name)}`, undefined, 10000);
   const myRole = admin ? 'owner' : app.data?.my_role;
   const canDeploy = myRole === 'owner' || myRole === 'deploy';
-  const tabs = myRole === 'owner' ? TABS : TABS.filter(([k]) => k !== 'env');
+  const tabs = TABS.filter(([k]) => (k === 'env' || k === 'settings' ? myRole === 'owner' : k === 'terminal' ? canDeploy : true));
   const back = '/projects';
   const [tab, setTab] = useState('overview');
   const [busy, setBusy] = useState<string | null>(null);
@@ -104,15 +144,14 @@ export default function Project({ name }: { name: string }) {
         </Card>
       )}
 
-      {tab === 'env' && (
-        <Card title="Muhit o'zgaruvchilari (.env)" action={<span className="dim" style={{ fontSize: 12.5 }}>Qiymatlar faqat serverda, shifrlangan holda</span>}>
-          {!a ? <SkelRows n={3} /> : a.env.length === 0 ? <Empty title="O'zgaruvchi yo'q" /> : a.env.map((k) => (
-            <div key={k} className="row-line" style={{ display: 'flex', gap: 12, padding: '12px 20px', alignItems: 'center' }}>
-              <span className="mono grow">{k}</span><span className="mono dim">••••••••</span>
-            </div>
-          ))}
-        </Card>
+      {tab === 'env' && (a ? <EnvEditor app={name} keys={a.env} canEdit={myRole === 'owner'} onSaved={app.reload}
+        onRedeploy={() => { setTab('deploys'); act('Deploy', `/api/v1/apps/${name}/deploy`); }} /> : <Card><SkelRows n={3} /></Card>)}
+
+      {tab === 'terminal' && canDeploy && (
+        <Suspense fallback={<Card><SkelRows n={4} /></Card>}><ProjectTerminal app={name} /></Suspense>
       )}
+
+      {tab === 'settings' && a && <Settings app={a} onSaved={app.reload} />}
 
       {tab === 'deploys' && (
         <Card title="Deploylar tarixi">

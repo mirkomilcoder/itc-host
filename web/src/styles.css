@@ -314,3 +314,7 @@ pre.code { margin: 0; padding: 16px 18px; font-family: var(--mono); font-size: 1
 .tg-card { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
 .tg-logo { width: 56px; height: 56px; border-radius: 16px; background: linear-gradient(135deg, #2AABEE, #229ED9); display: flex; align-items: center; justify-content: center; color: #fff; flex: none; }
 .steps-list { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; color: #D8D2EE; line-height: 1.6; }
+.card .field + .field { margin-top: 14px; }
+.env-row { padding: 10px 0; gap: 10px; }
+.env-row:first-of-type { border-top: 0; }
+@media (max-width: 600px) { .env-row .input { flex-basis: 100% !important; } }
