@@ -3,6 +3,7 @@ import { ArrowLeft, ExternalLink, Play, RotateCcw, Rocket, Square } from 'lucide
 import { get, post, type AppDetail, type Deploy } from '../api';
 import { ago, useData } from '../data';
 import { Card, Empty, ErrorBox, navigate, Skel, SkelRows, StateChip } from '../ui';
+import { useSession } from '../App';
 
 const TABS: [string, string][] = [['overview', 'Umumiy'], ['logs', 'Loglar'], ['env', "O'zgaruvchilar"], ['deploys', 'Deploylar']];
 
@@ -25,6 +26,11 @@ function DeployLog({ app, d }: { app: string; d: Deploy }) {
 }
 
 export default function Project({ name }: { name: string }) {
+  const me = useSession().user;
+  const admin = me.role === 'admin';
+  const canDeploy = admin || me.projects?.[name] === 'deploy';
+  const tabs = admin ? TABS : TABS.filter(([k]) => k !== 'env');
+  const back = admin ? '/projects' : '/';
   const app = useData<AppDetail>(`/api/v1/apps/${encodeURIComponent(name)}`, undefined, 10000);
   const [tab, setTab] = useState('overview');
   const [busy, setBusy] = useState<string | null>(null);
@@ -40,26 +46,26 @@ export default function Project({ name }: { name: string }) {
     finally { setBusy(null); }
   }
 
-  if (app.error && !a) return <><button className="btn" onClick={() => navigate('/projects')}><ArrowLeft size={18} />Loyihalar</button><ErrorBox error={app.error} onRetry={app.reload} /></>;
+  if (app.error && !a) return <><button className="btn" onClick={() => navigate(back)}><ArrowLeft size={18} />Loyihalar</button><ErrorBox error={app.error} onRetry={app.reload} /></>;
 
   const running = a?.deploys?.[0]?.state === 'running';
   return (
     <>
       <div className="page-head">
-        <button className="icon-btn" onClick={() => navigate('/projects')} aria-label="Loyihalarga qaytish"><ArrowLeft size={20} /></button>
+        <button className="icon-btn" onClick={() => navigate(back)} aria-label="Loyihalarga qaytish"><ArrowLeft size={20} /></button>
         <span className="ph-icon"><Rocket size={24} /></span>
         <div className="grow">
           <h1 className="truncate">{name}</h1>
           <p className="truncate">{a ? `${a.current?.type || a.type || 'auto'} · ${a.repo.replace('https://github.com/', '')} · ${a.branch}` : <Skel w={280} h={14} />}</p>
         </div>
         {a?.url && <a className="btn" href={a.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={17} />Saytni ochish</a>}
-        <button className="btn" disabled={!!busy} onClick={() => act('Qayta ishga tushirish', `/api/v1/apps/${name}/control`, { op: 'restart' })}><RotateCcw size={17} />Qayta ishga tushirish</button>
-        <button className="btn btn-primary" disabled={!!busy || running} onClick={() => act('Deploy', `/api/v1/apps/${name}/deploy`)}><Play size={17} />{running ? 'Deploy ketmoqda…' : 'Deploy'}</button>
+        {canDeploy && <button className="btn" disabled={!!busy} onClick={() => act('Qayta ishga tushirish', `/api/v1/apps/${name}/control`, { op: 'restart' })}><RotateCcw size={17} />Qayta ishga tushirish</button>}
+        {canDeploy && <button className="btn btn-primary" disabled={!!busy || running} onClick={() => act('Deploy', `/api/v1/apps/${name}/deploy`)}><Play size={17} />{running ? 'Deploy ketmoqda…' : 'Deploy'}</button>}
       </div>
       {msg && <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'}`} role="status">{msg.text}</div>}
 
       <div className="tabs" role="tablist">
-        {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
 
       {tab === 'overview' && (
@@ -70,7 +76,7 @@ export default function Project({ name }: { name: string }) {
                 <StateChip state={d.state === 'running' ? 'building' : d.state} />
                 <span className="grow"><span className="mono">{d.id}</span><span className="dim" style={{ fontSize: 12.5, display: 'block' }}>{d.step} · {d.by} · {ago(d.started)}{d.commit ? ` · ${d.commit.slice(0, 7)}` : ''}</span></span>
                 <button className="btn btn-sm" onClick={() => { setOpenDeploy(d.id); setTab('deploys'); }}>Log</button>
-                {d.state === 'success' && d !== a.deploys[0] && <button className="btn btn-sm" disabled={!!busy} onClick={() => act('Orqaga qaytarish', `/api/v1/apps/${name}/rollback`, { deploy_id: d.id })}>Orqaga qaytarish</button>}
+                {canDeploy && d.state === 'success' && d !== a.deploys[0] && <button className="btn btn-sm" disabled={!!busy} onClick={() => act('Orqaga qaytarish', `/api/v1/apps/${name}/rollback`, { deploy_id: d.id })}>Orqaga qaytarish</button>}
               </div>
             ))}
           </Card>
@@ -83,7 +89,7 @@ export default function Project({ name }: { name: string }) {
                 ))}
               </dl>
             )}
-            {a && <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+            {a && canDeploy && <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button className="btn btn-sm" disabled={!!busy} onClick={() => act("To'xtatish", `/api/v1/apps/${name}/control`, { op: 'stop' })}><Square size={14} />To'xtatish</button>
               <button className="btn btn-sm" disabled={!!busy} onClick={() => act('Ishga tushirish', `/api/v1/apps/${name}/control`, { op: 'start' })}><Play size={14} />Ishga tushirish</button>
             </div>}

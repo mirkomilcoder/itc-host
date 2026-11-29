@@ -1,6 +1,18 @@
 /** Talks to the ITC-HOST gateway. Every unsafe request carries the session's CSRF token. */
 
-export interface User { id: number; login: string; name: string; avatar: string }
+export type Role = 'admin' | 'developer';
+export type MemberRole = 'view' | 'deploy';
+export interface Limits { cpu_pct: number; mem_mb: number; disk_gb: number }
+export interface User {
+  id: number; login: string; name: string; avatar: string; role: Role;
+  limits?: Limits; projects?: Record<string, MemberRole>; // developer only
+}
+export interface Developer extends Limits {
+  gh_id: number; login: string; name: string; avatar: string; added_by: string; added_at: number;
+  last_login: number | null; disabled: boolean; online: boolean; projects: Record<string, MemberRole>;
+}
+export interface Member { gh_id: number; login: string; avatar: string; role: MemberRole }
+export interface AuditRow { id: number; ts: number; gh_id: number; login: string; action: string; target: string; detail: string; ip: string; ok: boolean }
 export interface SessionInfo { user: User; csrf: string; expires: number; telegram_url: string }
 
 export class ApiError extends Error {
@@ -68,7 +80,7 @@ export interface GEvent { id: number; ts: number; kind: string; severity: string
 export interface Deploy { id: string; app: string; by: string; state: string; step: string; started: number; finished?: number; commit?: string; message?: string; error?: string }
 export interface App {
   name: string; repo: string; branch: string; type: string | null; port: number; mem_mb: number; cpus: number; autodeploy?: number;
-  created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null;
+  created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null; my_role?: MemberRole;
   current: { type?: string; web?: boolean; container?: string; commit?: string } ; last_deploy: Deploy | null;
   stats: { cpu?: string; mem?: string; mem_pct?: string } | null;
 }

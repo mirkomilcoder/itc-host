@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import mimetypes
+import re
 import ssl
 import stat
 import time
@@ -16,6 +17,7 @@ from aiohttp import ClientSession, ClientTimeout, UnixConnector, web
 
 from . import config as cfgmod
 from .guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
+from .people import MEMBER_ROLES, People
 from .sessions import Session, SessionStore
 from .terminal import run_terminal
 
@@ -35,12 +37,24 @@ CSP = (
 
 K_CFG = web.AppKey("cfg", cfgmod.Config)
 K_SESSIONS = web.AppKey("sessions", SessionStore)
+K_PEOPLE = web.AppKey("people", People)
 K_STATES = web.AppKey("states", OAuthStates)
 K_LIMIT = web.AppKey("limit", RateLimiter)
 K_AGENT = web.AppKey("agent", ClientSession)
 K_HTTP = web.AppKey("http", ClientSession)
 # per-request session (RequestKey exists in aiohttp >= 3.12; plain str key before that)
 K_SESS = web.RequestKey("session", Session) if hasattr(web, "RequestKey") else "session"
+K_ROLE = web.RequestKey("role", str) if hasattr(web, "RequestKey") else "role"
+
+GH_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+APP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+# what a developer may do inside a project shared with them: (method, sub-path) -> minimum member role
+DEV_APP_ACTIONS = {
+    ("GET", ""): "view", ("GET", "logs"): "view", ("GET", "deploys/*"): "view",
+    ("POST", "deploy"): "deploy", ("POST", "control"): "deploy", ("POST", "rollback"): "deploy",
+}
+# the only paths a developer reaches outside /api/v1/apps; everything else is the owner's
+DEV_PATHS = ("/api/session", "/auth/logout")
 
 
 def client_ip(req: web.Request) -> str:
@@ -60,6 +74,24 @@ def current(req: web.Request) -> Session | None:
     return req.app[K_SESSIONS].get(req.cookies.get(COOKIE))
 
 
+def role_of(app: web.Application, gh_id: int) -> str | None:
+    """admin = the owner (ITC_ALLOWED_GITHUB_IDS), developer = added by the owner, else nobody."""
+    if gh_id in app[K_CFG].allowed_ids:
+        return "admin"
+    if app[K_PEOPLE].is_developer(gh_id):
+        return "developer"
+    return None
+
+
+def audit(req: web.Request, action: str, target: str = "", detail: str = "", ok: bool = True) -> None:
+    s: Session = req[K_SESS]
+    req.app[K_PEOPLE].log(s.gh_id, s.login, action, target, detail, client_ip(req), ok)
+
+
+def jerr(cls, code: str):
+    return cls(text=json.dumps({"error": code}), content_type="application/json")
+
+
 # ---------------------------------------------------------------- middleware
 
 @web.middleware
@@ -70,10 +102,14 @@ async def security(req: web.Request, handler):
         sess = current(req)
         if sess is None:
             raise web.HTTPUnauthorized(text='{"error":"login"}', content_type="application/json")
-        if sess.gh_id not in cfg.allowed_ids:  # removed from the allowlist: end it now
+        role = role_of(req.app, sess.gh_id)
+        if role is None:  # removed or disabled: end it now
             req.app[K_SESSIONS].delete_user(sess.gh_id)
             raise web.HTTPUnauthorized(text='{"error":"login"}', content_type="application/json")
+        if role != "admin" and path not in DEV_PATHS and not path.startswith("/api/v1/apps"):
+            raise web.HTTPForbidden(text='{"error":"admin"}', content_type="application/json")
         req[K_SESS] = sess
+        req[K_ROLE] = role
         is_ws = req.headers.get("Upgrade", "").lower() == "websocket"
         if req.method not in ("GET", "HEAD") or is_ws:
             # Origin must be our own panel (blocks cross-site requests and WebSocket hijacking)
@@ -146,14 +182,18 @@ async def auth_callback(req: web.Request) -> web.Response:
         return html_redirect("/?login_error=github")
     gh_id = user.get("id")
     login = str(user.get("login", ""))[:64]
-    if not isinstance(gh_id, int) or gh_id not in cfg.allowed_ids:
+    people = req.app[K_PEOPLE]
+    role = role_of(req.app, gh_id) if isinstance(gh_id, int) else None
+    if role is None:
         log.warning("login DENIED for GitHub user %r (id %r) from %s", login, gh_id, ip)
+        people.log(gh_id if isinstance(gh_id, int) else 0, login, "login.denied", ip=ip, ok=False)
         return html_redirect("/?login_error=denied")
-    token = req.app[K_SESSIONS].create(
-        gh_id, login, str(user.get("name") or login)[:80], str(user.get("avatar_url", ""))[:300],
-        ip, req.headers.get("User-Agent", ""),
-    )
-    log.info("login OK: %s (id %s) from %s", login, gh_id, ip)
+    name, avatar = str(user.get("name") or login)[:80], str(user.get("avatar_url", ""))[:300]
+    if role == "developer":
+        people.seen(gh_id, login, name, avatar)
+    token = req.app[K_SESSIONS].create(gh_id, login, name, avatar, ip, req.headers.get("User-Agent", ""))
+    people.log(gh_id, login, "login", role, ip=ip)
+    log.info("login OK: %s (id %s, %s) from %s", login, gh_id, role, ip)
     resp = html_redirect("/")
     resp.set_cookie(COOKIE, token, path="/", secure=True, httponly=True, samesite="Strict", max_age=cfg.max_age)
     return resp
@@ -169,8 +209,12 @@ async def auth_logout(req: web.Request) -> web.Response:
 
 async def api_session(req: web.Request) -> web.Response:
     s: Session = req[K_SESS]
+    me: dict = {"role": req[K_ROLE]}
+    if me["role"] == "developer":
+        d = next((d for d in req.app[K_PEOPLE].developers() if d["gh_id"] == s.gh_id), {})
+        me.update(limits={k: d.get(k) for k in ("cpu_pct", "mem_mb", "disk_gb")}, projects=d.get("projects", {}))
     return web.json_response({
-        "user": {"id": s.gh_id, "login": s.login, "name": s.name, "avatar": s.avatar},
+        "user": {"id": s.gh_id, "login": s.login, "name": s.name, "avatar": s.avatar, **me},
         "csrf": s.csrf, "expires": s.expires, "telegram_url": req.app[K_CFG].telegram_url,
     })
 
@@ -185,6 +229,9 @@ async def api_agent(req: web.Request) -> web.Response:
     tail = req.match_info["tail"]
     if not all(c.isalnum() or c in "/-_." for c in tail) or ".." in tail:
         raise web.HTTPBadRequest(text='{"error":"path"}', content_type="application/json")
+    dev = req[K_ROLE] != "admin"
+    if dev:
+        dev_check(req, tail)
     body = None
     if req.method == "POST":
         if (req.content_length or 0) > MAX_BODY:
@@ -195,7 +242,155 @@ async def api_agent(req: web.Request) -> web.Response:
         req.method, url, params=req.query, data=body, headers={"Content-Type": "application/json"} if body else None
     ) as r:
         data = await r.read()
-        return web.Response(body=data, status=r.status, content_type="application/json")
+        status = r.status
+    if req.method == "POST":
+        detail = ""
+        if body and len(body) < 300 and b"secret" not in body.lower() and not tail.endswith("/env"):
+            detail = body.decode(errors="replace")
+        audit(req, "api." + tail.split("/")[-1], tail, detail, ok=status < 400)
+    if dev and tail == "apps" and status == 200:
+        data = only_shared(req, data)
+    return web.Response(body=data, status=status, content_type="application/json")
+
+
+def dev_check(req: web.Request, tail: str) -> None:
+    """A developer reaches only the projects the owner shared with them, and only some actions."""
+    if tail == "apps" and req.method == "GET":
+        return
+    parts = tail.split("/", 2)
+    if parts[0] != "apps" or len(parts) < 2:
+        raise jerr(web.HTTPForbidden, "admin")
+    sub = parts[2] if len(parts) > 2 else ""
+    if sub.startswith("deploys/"):
+        sub = "deploys/*"
+    need = DEV_APP_ACTIONS.get((req.method, sub))
+    have = req.app[K_PEOPLE].role_in(parts[1], req[K_SESS].gh_id)
+    if need is None or have is None or MEMBER_ROLES.index(have) < MEMBER_ROLES.index(need):
+        raise jerr(web.HTTPForbidden, "project")
+
+
+def only_shared(req: web.Request, data: bytes) -> bytes:
+    mine = req.app[K_PEOPLE].projects_of(req[K_SESS].gh_id)
+    try:
+        doc = json.loads(data)
+        doc["apps"] = [{**a, "my_role": mine[a["name"]]} for a in doc.get("apps", []) if a.get("name") in mine]
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return b'{"apps": []}'
+    return json.dumps(doc).encode()
+
+
+# ---------------------------------------------------------------- super admin: developers, sharing, audit
+
+async def admin_users(req: web.Request) -> web.Response:
+    online = {s["login"] for s in req.app[K_SESSIONS].active()}
+    devs = req.app[K_PEOPLE].developers()
+    for d in devs:
+        d["online"] = d["login"] in online
+    return web.json_response({"developers": devs})
+
+
+async def _json(req: web.Request) -> dict:
+    try:
+        doc = await req.json()
+    except ValueError:
+        raise jerr(web.HTTPBadRequest, "json")
+    if not isinstance(doc, dict):
+        raise jerr(web.HTTPBadRequest, "json")
+    return doc
+
+
+async def github_user(req: web.Request, login: str) -> dict:
+    try:
+        async with req.app[K_HTTP].get("https://api.github.com/users/" + login,
+                                       headers={"Accept": "application/vnd.github+json"}) as r:
+            status = r.status
+            gh = await r.json() if status == 200 else {}
+    except Exception:  # noqa: BLE001
+        raise jerr(web.HTTPBadGateway, "github")
+    if status == 404:
+        raise jerr(web.HTTPNotFound, "github_user")
+    if status != 200:
+        raise jerr(web.HTTPBadGateway, "github")
+    if not isinstance(gh.get("id"), int) or gh.get("type") != "User":
+        raise jerr(web.HTTPBadRequest, "github_user")
+    return gh
+
+
+async def admin_add_user(req: web.Request) -> web.Response:
+    doc = await _json(req)
+    login = str(doc.get("login", "")).strip().lstrip("@")
+    if not GH_LOGIN.match(login):
+        raise jerr(web.HTTPBadRequest, "login")
+    gh = await github_user(req, login)
+    if gh["id"] in req.app[K_CFG].allowed_ids:
+        raise jerr(web.HTTPConflict, "owner")
+    try:
+        req.app[K_PEOPLE].add(gh["id"], str(gh["login"])[:64], str(gh.get("name") or gh["login"])[:80],
+                              str(gh.get("avatar_url", ""))[:300], req[K_SESS].login, doc)
+    except ValueError as e:
+        raise jerr(web.HTTPBadRequest, "limit_" + str(e))
+    audit(req, "dev.add", "@" + str(gh["login"]))
+    return web.json_response({"ok": True, "gh_id": gh["id"], "login": gh["login"]})
+
+
+async def admin_update_user(req: web.Request) -> web.Response:
+    gh_id = int(req.match_info["gh_id"])
+    doc = await _json(req)
+    disabled = doc.get("disabled")
+    try:
+        found = req.app[K_PEOPLE].update(gh_id, doc, None if disabled is None else bool(disabled))
+    except ValueError as e:
+        raise jerr(web.HTTPBadRequest, "limit_" + str(e))
+    if not found:
+        raise jerr(web.HTTPNotFound, "user")
+    if disabled:
+        req.app[K_SESSIONS].delete_user(gh_id)
+    audit(req, "dev.update", str(gh_id), json.dumps(doc)[:300])
+    return web.json_response({"ok": True})
+
+
+async def admin_delete_user(req: web.Request) -> web.Response:
+    gh_id = int(req.match_info["gh_id"])
+    if not req.app[K_PEOPLE].remove(gh_id):
+        raise jerr(web.HTTPNotFound, "user")
+    req.app[K_SESSIONS].delete_user(gh_id)
+    audit(req, "dev.remove", str(gh_id))
+    return web.json_response({"ok": True})
+
+
+async def admin_share(req: web.Request) -> web.Response:
+    doc = await _json(req)
+    app_name, role = str(doc.get("app", "")), str(doc.get("role", ""))
+    try:
+        gh_id = int(doc.get("gh_id"))
+    except (TypeError, ValueError):
+        raise jerr(web.HTTPBadRequest, "gh_id")
+    if not APP_NAME.match(app_name):
+        raise jerr(web.HTTPBadRequest, "app")
+    people = req.app[K_PEOPLE]
+    if role == "none":
+        people.unshare(app_name, gh_id)
+    elif role in MEMBER_ROLES and people.is_developer(gh_id):
+        people.share(app_name, gh_id, role)
+    else:
+        raise jerr(web.HTTPBadRequest, "role")
+    audit(req, "project.share", app_name, f"{gh_id}={role}")
+    return web.json_response({"ok": True, "members": people.members_of(app_name)})
+
+
+async def admin_members(req: web.Request) -> web.Response:
+    app_name = req.query.get("app", "")
+    if not APP_NAME.match(app_name):
+        raise jerr(web.HTTPBadRequest, "app")
+    return web.json_response({"members": req.app[K_PEOPLE].members_of(app_name)})
+
+
+async def admin_audit(req: web.Request) -> web.Response:
+    try:
+        n = int(req.query.get("n", "200"))
+    except ValueError:
+        n = 200
+    return web.json_response({"audit": req.app[K_PEOPLE].audit(n, req.query.get("login", "")[:64])})
 
 
 # ---------------------------------------------------------------- journal logs
@@ -318,6 +513,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app = web.Application(middlewares=[security], client_max_size=MAX_BODY)
     app[K_CFG] = cfg
     app[K_SESSIONS] = SessionStore(cfg.state_dir / "sessions.db", cfg.idle_timeout, cfg.max_age)
+    app[K_PEOPLE] = People(cfg.state_dir / "people.db")
     app[K_STATES] = OAuthStates()
     app[K_LIMIT] = RateLimiter(limit=20, window=60)
 
@@ -341,6 +537,13 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/sessions", api_sessions)
     r.add_route("GET", "/api/v1/{tail:.+}", api_agent)
     r.add_route("POST", "/api/v1/{tail:.+}", api_agent)
+    r.add_get("/api/admin/users", admin_users)
+    r.add_post("/api/admin/users", admin_add_user)
+    r.add_post("/api/admin/users/{gh_id:[0-9]+}", admin_update_user)
+    r.add_post("/api/admin/users/{gh_id:[0-9]+}/delete", admin_delete_user)
+    r.add_post("/api/admin/share", admin_share)
+    r.add_get("/api/admin/members", admin_members)
+    r.add_get("/api/admin/audit", admin_audit)
     r.add_get("/api/logs", api_logs)
     r.add_get("/api/fs/list", api_fs_list)
     r.add_get("/api/fs/read", api_fs_read)

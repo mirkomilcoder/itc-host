@@ -1,0 +1,138 @@
+import { useState } from 'react';
+import { Ban, Check, Cpu, HardDrive, MemoryStick, Pencil, Plus, Trash2, UserPlus, Users } from 'lucide-react';
+import { post, type App, type Developer, type Limits } from '../api';
+import { ago, useData } from '../data';
+import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
+
+const ERR: Record<string, string> = {
+  login: "GitHub login noto'g'ri", github_user: 'Bunday GitHub foydalanuvchi topilmadi', github: "GitHub javob bermadi, keyinroq urinib ko'ring",
+  owner: "Bu siz — server egasi, dasturchi qilib qo'shib bo'lmaydi", limit_cpu_pct: 'CPU: 10–400%', limit_mem_mb: 'RAM: 128–16384 MB', limit_disk_gb: 'Disk: 1–200 GB',
+};
+const errText = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return ERR[m] || m; };
+
+function LimitFields({ v, set }: { v: Limits; set: (l: Limits) => void }) {
+  const f = (k: keyof Limits, label: string, min: number, max: number, step: number) => (
+    <div className="field">
+      <label htmlFor={`lim-${k}`}>{label}</label>
+      <input id={`lim-${k}`} className="input num" type="number" min={min} max={max} step={step} value={v[k]} onChange={(e) => set({ ...v, [k]: Number(e.target.value) })} />
+    </div>
+  );
+  return (
+    <div className="grid g3" style={{ gap: 12 }}>
+      {f('cpu_pct', 'CPU (% bitta yadro)', 10, 400, 10)}{f('mem_mb', 'RAM (MB)', 128, 16384, 128)}{f('disk_gb', 'Disk (GB)', 1, 200, 1)}
+    </div>
+  );
+}
+
+function AddDev({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [login, setLogin] = useState('');
+  const [lim, setLim] = useState<Limits>({ cpu_pct: 100, mem_mb: 1024, disk_gb: 5 });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function save() {
+    setBusy(true); setErr('');
+    try { await post('/api/admin/users', { login: login.trim(), ...lim }); onDone(); }
+    catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title="Dasturchi qo'shish" onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Bekor qilish</button>
+      <button className="btn btn-primary" disabled={busy || !login.trim()} onClick={save}><UserPlus size={17} />{busy ? 'Tekshirilmoqda…' : "Qo'shish"}</button>
+    </>}>
+      <div className="field">
+        <label htmlFor="dev-login">GitHub login</label>
+        <input id="dev-login" className="input" placeholder="masalan: octocat" autoFocus value={login} onChange={(e) => setLogin(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && login.trim()) save(); }} />
+        <span className="dim" style={{ fontSize: 12.5 }}>U shu GitHub hisobi bilan panelga kira oladi — faqat o'ziga ulashilgan loyihalarni ko'radi.</span>
+      </div>
+      <LimitFields v={lim} set={setLim} />
+      {err && <div className="notice notice-bad" role="alert">{err}</div>}
+    </Modal>
+  );
+}
+
+function EditDev({ d, apps, onClose, onDone }: { d: Developer; apps: App[]; onClose: () => void; onDone: () => void }) {
+  const [lim, setLim] = useState<Limits>({ cpu_pct: d.cpu_pct, mem_mb: d.mem_mb, disk_gb: d.disk_gb });
+  const [shared, setShared] = useState(d.projects);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function share(app: string, role: string) {
+    setErr('');
+    try { await post('/api/admin/share', { app, gh_id: d.gh_id, role }); setShared((s) => { const n = { ...s }; if (role === 'none') delete n[app]; else n[app] = role as 'view'; return n; }); }
+    catch (e) { setErr(errText(e)); }
+  }
+  async function save() {
+    setBusy(true); setErr('');
+    try { await post(`/api/admin/users/${d.gh_id}`, lim); onDone(); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title={`@${d.login}`} onClose={() => { onClose(); }} footer={<>
+      <button className="btn" onClick={onClose}>Yopish</button>
+      <button className="btn btn-primary" disabled={busy} onClick={save}><Check size={17} />Limitlarni saqlash</button>
+    </>}>
+      <LimitFields v={lim} set={setLim} />
+      <div>
+        <b style={{ display: 'block', marginBottom: 8 }}>Loyihalarga ruxsat</b>
+        {apps.length === 0 ? <span className="dim">Hali loyiha yo'q</span> : apps.map((a) => (
+          <div key={a.name} className="row-line" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0' }}>
+            <span className="grow truncate"><b>{a.name}</b></span>
+            <div className="seg" role="group" aria-label={`${a.name} ruxsati`}>
+              {[['none', "Yo'q"], ['view', "Ko'rish"], ['deploy', 'Deploy']].map(([k, l]) => (
+                <button key={k} aria-pressed={(shared[a.name] || 'none') === k} onClick={() => share(a.name, k)}>{l}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      {err && <div className="notice notice-bad" role="alert">{err}</div>}
+    </Modal>
+  );
+}
+
+export default function AdminUsers() {
+  const devs = useData<{ developers: Developer[] }>('/api/admin/users', undefined, 30000);
+  const apps = useData<{ apps: App[] }>('/api/v1/apps', undefined, 60000);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Developer | null>(null);
+  const [msg, setMsg] = useState('');
+  const list = devs.data?.developers || [];
+
+  async function toggle(d: Developer) {
+    try { await post(`/api/admin/users/${d.gh_id}`, { disabled: !d.disabled }); devs.reload(); } catch (e) { setMsg(errText(e)); }
+  }
+  async function remove(d: Developer) {
+    if (!confirm(`@${d.login} butunlay o'chirilsinmi? Uning sessiyalari yopiladi va loyihalarga ruxsati olinadi.`)) return;
+    try { await post(`/api/admin/users/${d.gh_id}/delete`); devs.reload(); } catch (e) { setMsg(errText(e)); }
+  }
+
+  return (
+    <>
+      <PageHead icon={Users} title="Dasturchilar" sub="Kim panelga kira oladi, qancha resurs oladi va qaysi loyihalarni ko'radi">
+        <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={18} />Dasturchi qo'shish</button>
+      </PageHead>
+      <div className="notice notice-warn">Dasturchilar faqat o'zlariga ulashilgan loyihalarni ko'radi. Terminal, fayllar, server loglari, sozlamalar va bu bo'lim — faqat sizga (server egasi).</div>
+      {msg && <div className="notice notice-bad" role="alert">{msg}</div>}
+      {devs.error && <ErrorBox error={devs.error} onRetry={devs.reload} />}
+      <Card title={`Dasturchilar${devs.data ? ` · ${list.length}` : ''}`}>
+        {!devs.data ? <SkelRows n={3} h={56} /> : list.length === 0 ? (
+          <Empty icon={UserPlus} title="Hali dasturchi yo'q"><button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={17} />GitHub orqali qo'shish</button></Empty>
+        ) : list.map((d) => (
+          <div key={d.gh_id} className="row-line" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, padding: '14px 20px', opacity: d.disabled ? 0.55 : 1 }}>
+            <span className="avatar" style={{ width: 42, height: 42 }}>{d.avatar ? <img src={d.avatar} alt="" /> : d.login[0].toUpperCase()}</span>
+            <span className="grow" style={{ minWidth: 180 }}>
+              <b style={{ display: 'block' }}>{d.name || d.login} {d.online && <span className="chip chip-ok" style={{ marginLeft: 6 }}>Onlayn</span>}{d.disabled && <span className="chip chip-bad" style={{ marginLeft: 6 }}>Bloklangan</span>}</b>
+              <span className="dim" style={{ fontSize: 12.5 }}>@{d.login} · {d.last_login ? `oxirgi kirish ${ago(d.last_login)}` : 'hali kirmagan'} · {Object.keys(d.projects).length} loyiha</span>
+            </span>
+            <span className="chip chip-mute num"><Cpu size={13} />{d.cpu_pct}%</span>
+            <span className="chip chip-mute num"><MemoryStick size={13} />{d.mem_mb} MB</span>
+            <span className="chip chip-mute num"><HardDrive size={13} />{d.disk_gb} GB</span>
+            <button className="btn btn-sm" onClick={() => setEditing(d)}><Pencil size={14} />Sozlash</button>
+            <button className="btn btn-sm" onClick={() => toggle(d)}>{d.disabled ? <><Check size={14} />Faollashtirish</> : <><Ban size={14} />Bloklash</>}</button>
+            <button className="btn btn-sm btn-danger" onClick={() => remove(d)} aria-label={`@${d.login} ni o'chirish`}><Trash2 size={14} /></button>
+          </div>
+        ))}
+      </Card>
+      {adding && <AddDev onClose={() => setAdding(false)} onDone={() => { setAdding(false); devs.reload(); }} />}
+      {editing && <EditDev d={editing} apps={apps.data?.apps || []} onClose={() => { setEditing(null); devs.reload(); }} onDone={() => { setEditing(null); devs.reload(); }} />}
+    </>
+  );
+}

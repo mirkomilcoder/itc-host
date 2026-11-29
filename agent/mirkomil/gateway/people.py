@@ -1,0 +1,135 @@
+"""Who may log in besides the owner, which projects they see, and who did what.
+
+The owner (super admin) comes from ITC_ALLOWED_GITHUB_IDS and is never stored
+here. Developers are added by the owner from the panel by GitHub login; the
+numeric GitHub id is what counts (logins can be renamed and re-registered).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import time
+from pathlib import Path
+
+MEMBER_ROLES = ("view", "deploy")
+LIMITS = {"cpu_pct": (10, 400), "mem_mb": (128, 16384), "disk_gb": (1, 200)}
+DEFAULT_LIMITS = {"cpu_pct": 100, "mem_mb": 1024, "disk_gb": 5}
+
+
+class People:
+    def __init__(self, path: Path, now=time.time):
+        self.now = now
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.executescript(
+            "CREATE TABLE IF NOT EXISTS developers (gh_id INTEGER PRIMARY KEY, login TEXT, name TEXT, avatar TEXT,"
+            " added_by TEXT, added_at INTEGER, last_login INTEGER, cpu_pct INTEGER, mem_mb INTEGER, disk_gb INTEGER,"
+            " disabled INTEGER DEFAULT 0);"
+            "CREATE TABLE IF NOT EXISTS members (app TEXT, gh_id INTEGER, role TEXT, added_at INTEGER,"
+            " PRIMARY KEY (app, gh_id));"
+            "CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, gh_id INTEGER,"
+            " login TEXT, action TEXT, target TEXT, detail TEXT, ip TEXT, ok INTEGER);"
+            "CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);"
+        )
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
+
+    # ---- developers
+
+    def is_developer(self, gh_id: int) -> bool:
+        row = self.db.execute("SELECT disabled FROM developers WHERE gh_id=?", (gh_id,)).fetchone()
+        return bool(row) and not row[0]
+
+    def add(self, gh_id: int, login: str, name: str, avatar: str, by: str, limits: dict | None = None) -> None:
+        lim = {**DEFAULT_LIMITS, **clean_limits(limits or {})}
+        self.db.execute(
+            "INSERT INTO developers (gh_id, login, name, avatar, added_by, added_at, cpu_pct, mem_mb, disk_gb, disabled)"
+            " VALUES (?,?,?,?,?,?,?,?,?,0) ON CONFLICT(gh_id) DO UPDATE SET login=excluded.login, disabled=0",
+            (gh_id, login, name, avatar, by, int(self.now()), lim["cpu_pct"], lim["mem_mb"], lim["disk_gb"]),
+        )
+
+    def update(self, gh_id: int, limits: dict | None = None, disabled: bool | None = None) -> bool:
+        if not self.db.execute("SELECT 1 FROM developers WHERE gh_id=?", (gh_id,)).fetchone():
+            return False
+        for k, v in clean_limits(limits or {}).items():
+            self.db.execute(f"UPDATE developers SET {k}=? WHERE gh_id=?", (v, gh_id))  # k is from LIMITS only
+        if disabled is not None:
+            self.db.execute("UPDATE developers SET disabled=? WHERE gh_id=?", (int(disabled), gh_id))
+        return True
+
+    def remove(self, gh_id: int) -> bool:
+        cur = self.db.execute("DELETE FROM developers WHERE gh_id=?", (gh_id,))
+        self.db.execute("DELETE FROM members WHERE gh_id=?", (gh_id,))
+        return cur.rowcount > 0
+
+    def seen(self, gh_id: int, login: str, name: str, avatar: str) -> None:
+        self.db.execute("UPDATE developers SET login=?, name=?, avatar=?, last_login=? WHERE gh_id=?",
+                        (login, name, avatar, int(self.now()), gh_id))
+
+    def developers(self) -> list[dict]:
+        cols = ("gh_id", "login", "name", "avatar", "added_by", "added_at", "last_login", "cpu_pct", "mem_mb",
+                "disk_gb", "disabled")
+        rows = self.db.execute(f"SELECT {', '.join(cols)} FROM developers ORDER BY added_at").fetchall()
+        out = []
+        for r in rows:
+            d = dict(zip(cols, r))
+            d["disabled"] = bool(d["disabled"])
+            d["projects"] = self.projects_of(d["gh_id"])
+            out.append(d)
+        return out
+
+    # ---- project sharing (like GitHub collaborators)
+
+    def share(self, app: str, gh_id: int, role: str) -> None:
+        if role not in MEMBER_ROLES:
+            raise ValueError("role")
+        self.db.execute("INSERT INTO members VALUES (?,?,?,?) ON CONFLICT(app, gh_id) DO UPDATE SET role=excluded.role",
+                        (app, gh_id, role, int(self.now())))
+
+    def unshare(self, app: str, gh_id: int) -> None:
+        self.db.execute("DELETE FROM members WHERE app=? AND gh_id=?", (app, gh_id))
+
+    def role_in(self, app: str, gh_id: int) -> str | None:
+        row = self.db.execute("SELECT role FROM members WHERE app=? AND gh_id=?", (app, gh_id)).fetchone()
+        return row[0] if row else None
+
+    def projects_of(self, gh_id: int) -> dict[str, str]:
+        return dict(self.db.execute("SELECT app, role FROM members WHERE gh_id=? ORDER BY app", (gh_id,)).fetchall())
+
+    def members_of(self, app: str) -> list[dict]:
+        rows = self.db.execute(
+            "SELECT m.gh_id, d.login, d.avatar, m.role FROM members m LEFT JOIN developers d USING (gh_id)"
+            " WHERE m.app=? ORDER BY d.login", (app,)).fetchall()
+        return [dict(zip(("gh_id", "login", "avatar", "role"), r)) for r in rows]
+
+    # ---- audit
+
+    def log(self, gh_id: int, login: str, action: str, target: str = "", detail: str = "", ip: str = "",
+            ok: bool = True) -> None:
+        self.db.execute("INSERT INTO audit (ts, gh_id, login, action, target, detail, ip, ok) VALUES (?,?,?,?,?,?,?,?)",
+                        (int(self.now()), gh_id, login, action[:60], target[:200], detail[:500], ip[:64], int(ok)))
+        self.db.execute("DELETE FROM audit WHERE ts < ?", (int(self.now()) - 180 * 86400,))
+
+    def audit(self, n: int = 200, login: str = "") -> list[dict]:
+        cols = ("id", "ts", "gh_id", "login", "action", "target", "detail", "ip", "ok")
+        q, args = f"SELECT {', '.join(cols)} FROM audit", []
+        if login:
+            q += " WHERE login=?"
+            args.append(login)
+        q += " ORDER BY id DESC LIMIT ?"
+        args.append(max(1, min(n, 1000)))
+        return [{**dict(zip(cols, r)), "ok": bool(r[8])} for r in self.db.execute(q, args).fetchall()]
+
+
+def clean_limits(raw: dict) -> dict:
+    out = {}
+    for k, (lo, hi) in LIMITS.items():
+        if k in raw and raw[k] is not None:
+            v = int(raw[k])
+            if not lo <= v <= hi:
+                raise ValueError(k)
+            out[k] = v
+    return out

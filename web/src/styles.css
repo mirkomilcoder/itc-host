@@ -64,6 +64,8 @@ h1, h2, h3 { margin: 0; line-height: 1.25; letter-spacing: -0.01em; }
 .nav-item[aria-current='page'] { background: linear-gradient(90deg, #5B2FE0, #3D1F96); color: #fff; box-shadow: 0 6px 18px rgba(91, 47, 224, 0.28); }
 .nav-item[aria-current='page'] svg { color: #fff; }
 .nav-item .badge-dot { margin-left: auto; font-size: 11px; font-weight: 700; color: var(--bad-text); }
+.nav-sec { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; padding: 0 14px; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #8F86B8; }
+.nav-sec::after { content: ''; flex: 1; height: 1px; background: #241D44; }
 .side-status { margin-top: 14px; padding: 14px; border: 1px solid #1D3A2B; border-radius: 14px; background: #0F1A16; }
 .side-user { margin-top: auto; padding-top: 14px; border-top: 1px solid #1B1631; display: flex; align-items: center; gap: 12px; }
 

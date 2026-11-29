@@ -3,6 +3,7 @@ import { ExternalLink, Folder, GitBranch, Plus } from 'lucide-react';
 import type { App } from '../api';
 import { ago, useData } from '../data';
 import { Empty, ErrorBox, navigate, PageHead, Skel, StateChip } from '../ui';
+import { useSession } from '../App';
 import NewProject from './NewProject';
 
 export function appState(a: App): string {
@@ -15,6 +16,7 @@ export function appState(a: App): string {
 const FILTERS: [string, string][] = [['all', 'Barchasi'], ['running', 'Ishlayapti'], ['stopped', "To'xtagan"], ['failed', 'Xato']];
 
 export default function Projects() {
+  const admin = useSession().user.role === 'admin';
   const apps = useData<{ apps: App[]; domain: string }>('/api/v1/apps', undefined, 20000);
   const [filter, setFilter] = useState('all');
   const [creating, setCreating] = useState(false);
@@ -24,9 +26,10 @@ export default function Projects() {
 
   return (
     <>
-      <PageHead icon={Folder} title="Loyihalar" sub="Saytlar, botlar va API'lar — GitHub'dan avtomatik deploy">
-        <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={18} />Yangi loyiha</button>
+      <PageHead icon={Folder} title={admin ? 'Loyihalar' : 'Mening loyihalarim'} sub={admin ? "Saytlar va API'lar — GitHub'dan avtomatik deploy" : 'Server egasi sizga ulashgan loyihalar'}>
+        {admin && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={18} />Yangi loyiha</button>}
       </PageHead>
+      {!admin && apps.data && apps.data.apps.length === 0 && <Empty icon={Folder} title="Hali sizga loyiha ulashilmagan">Server egasi loyihani ulashgach, u shu yerda ko'rinadi.</Empty>}
       <div className="seg" role="group" aria-label="Holat bo'yicha filtr" style={{ alignSelf: 'flex-start' }}>
         {FILTERS.map(([k, l]) => <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} <span style={{ opacity: 0.7 }} className="num">{apps.data ? count(k) : ''}</span></button>)}
       </div>
@@ -47,6 +50,7 @@ export default function Projects() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <span className="chip chip-mute">{a.current?.type || a.type || 'auto'}</span>
               <span className="chip chip-mute"><GitBranch size={13} />{a.branch}</span>
+              {a.my_role && <span className="chip chip-info">{a.my_role === 'deploy' ? 'Deploy huquqi' : "Faqat ko'rish"}</span>}
               {a.stats?.cpu && <span className="chip chip-mute num">CPU {a.stats.cpu}</span>}
               {a.stats?.mem && <span className="chip chip-mute num">RAM {a.stats.mem.split('/')[0].trim()}</span>}
             </div>
@@ -57,7 +61,7 @@ export default function Projects() {
             </div>
           </article>
         ))}
-        {apps.data && (
+        {apps.data && admin && (
           <button onClick={() => setCreating(true)} style={{ minHeight: 210, border: '2px dashed #362C60', borderRadius: 16, background: 'transparent', color: 'var(--muted)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
             <Plus size={30} color="#8B5CF6" /><b style={{ color: 'var(--text)' }}>Yangi loyiha</b><span style={{ fontSize: 13 }}>GitHub repozitoriydan</span>
           </button>

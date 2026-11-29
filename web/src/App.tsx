@@ -1,7 +1,7 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  Activity, Bell, Database, FileText, Folder, FolderOpen, Globe, Home, LockKeyhole, LogOut, Menu, Server,
-  Settings, SquareTerminal, Users, type LucideIcon,
+  Activity, Bell, Crown, Database, FileText, Folder, FolderOpen, Globe, Home, LockKeyhole, LogOut, Menu, MonitorSmartphone,
+  ScrollText, Server, Settings, SquareTerminal, UserCog, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type SessionInfo, type Status } from './api';
 import { useBusy, useData } from './data';
@@ -21,6 +21,8 @@ const Files = lazy(() => import('./pages/Files'));
 const Terminal = lazy(() => import('./pages/Terminal'));
 const Team = lazy(() => import('./pages/Team'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
+const AdminUsers = lazy(() => import('./pages/AdminUsers'));
+const AdminAudit = lazy(() => import('./pages/AdminAudit'));
 
 export const SessionCtx = createContext<SessionInfo | null>(null);
 
@@ -32,16 +34,26 @@ function hideSplash() {
 }
 export const useSession = () => useContext(SessionCtx)!;
 
-const NAV: [string, string, LucideIcon][] = [
+type NavItem = [string, string, LucideIcon];
+const NAV: NavItem[] = [
   ['/', 'Bosh sahifa', Home], ['/projects', 'Loyihalar', Folder], ['/servers', 'Serverlar', Server],
   ['/databases', "Ma'lumotlar bazalari", Database], ['/domains', 'Domenlar', Globe], ['/ssl', 'SSL Sertifikatlar', LockKeyhole],
   ['/monitoring', 'Monitoring', Activity], ['/logs', 'Loglar', FileText], ['/files', 'Fayllar', FolderOpen],
-  ['/terminal', 'Terminal', SquareTerminal], ['/team', 'Jamoa', Users], ['/settings', 'Sozlamalar', Settings],
+  ['/terminal', 'Terminal', SquareTerminal],
 ];
+/** Owner-only section, shown under its own heading. */
+const ADMIN_NAV: NavItem[] = [
+  ['/admin/users', 'Dasturchilar', UserCog], ['/admin/audit', 'Faoliyat jurnali', ScrollText],
+  ['/team', 'Sessiyalar', MonitorSmartphone], ['/settings', 'Sozlamalar', Settings],
+];
+const DEV_NAV: NavItem[] = [['/', 'Mening loyihalarim', Folder]];
 
-function route(path: string): ReactNode {
+function route(path: string, admin: boolean): ReactNode {
   if (path.startsWith('/projects/')) return <Project name={decodeURIComponent(path.slice(10))} />;
+  if (!admin) return path === '/' || path === '/projects' ? <Projects /> : <div className="empty"><b>Bu bo'lim faqat server egasi uchun</b><Link to="/">Loyihalarimga</Link></div>;
   switch (path) {
+    case '/admin/users': return <AdminUsers />;
+    case '/admin/audit': return <AdminAudit />;
     case '/': return <Home_ />;
     case '/projects': return <Projects />;
     case '/servers': return <Servers />;
@@ -72,36 +84,45 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
   const path = usePath();
   const busy = useBusy();
   const [open, setOpen] = useState(false);
-  const status = useData<Status>('/api/v1/status', undefined, 15000);
-  const bad = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit').length ?? 0;
-  const active = path === '/' ? '/' : '/' + path.split('/')[1];
   const u = session.user;
+  const admin = u.role === 'admin';
+  const status = useData<Status>(admin ? '/api/v1/status' : null, undefined, 15000);
+  const bad = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit').length ?? 0;
+  const active = path === '/' ? '/' : path.startsWith('/admin/') ? path : '/' + path.split('/')[1];
+  const navBtn = ([to, label, Icon]: NavItem) => (
+    <button key={to} className="nav-item" aria-current={active === to || (!admin && to === '/' && active === '/projects') ? 'page' : undefined} onClick={() => navigate(to)}>
+      <Icon size={20} strokeWidth={1.8} /><span className="truncate">{label}</span>
+      {to === '/monitoring' && bad > 0 && <span className="badge-dot">{bad}</span>}
+    </button>
+  );
   useEffect(() => setOpen(false), [path]);
-  useEffect(() => { if (status.data || status.error) hideSplash(); }, [status.data, status.error]);
+  useEffect(() => { if (!admin || status.data || status.error) hideSplash(); }, [admin, status.data, status.error]);
 
   return (
     <div className="shell">
       {busy && <div className="topline" aria-hidden="true" />}
       <nav className={`side ${open ? 'open' : ''}`} aria-label="Asosiy menyu">
         <Link to="/" className="brand"><Logo size={50} /><b>ITC-<span>HOST</span></b></Link>
-        {NAV.map(([to, label, Icon]) => (
-          <button key={to} className="nav-item" aria-current={active === to ? 'page' : undefined} onClick={() => navigate(to)}>
-            <Icon size={20} strokeWidth={1.8} /><span className="truncate">{label}</span>
-            {to === '/monitoring' && bad > 0 && <span className="badge-dot">{bad}</span>}
-          </button>
-        ))}
-        <div className="side-status">
+        {(admin ? NAV : DEV_NAV).map(navBtn)}
+        {admin && <><div className="nav-sec"><Crown size={13} />Super admin</div>{ADMIN_NAV.map(navBtn)}</>}
+        {!admin && u.limits && (
+          <div className="side-status" style={{ borderColor: '#2A2350', background: '#120E24' }}>
+            <b style={{ fontSize: 13 }}>Sizning ulushingiz</b>
+            <div style={{ color: '#B5B0D0', fontSize: 12.5, marginTop: 4 }}>CPU {u.limits.cpu_pct}% · RAM {u.limits.mem_mb} MB · Disk {u.limits.disk_gb} GB</div>
+          </div>
+        )}
+        {admin && <div className="side-status">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
             <span className="dot" style={{ background: bad ? 'var(--warn)' : 'var(--ok)', boxShadow: `0 0 8px ${bad ? 'var(--warn)' : 'var(--ok)'}` }} />Tizim holati
           </div>
           <div style={{ color: '#B5C7BD', fontSize: 12.5, marginTop: 4 }}>
             {status.data ? (bad ? `${bad} ta ogohlantirish` : 'Barcha tizimlar normal ishlamoqda') : 'Tekshirilmoqda…'}
           </div>
-        </div>
+        </div>}
         <div className="side-user">
           <span className="avatar">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</span>
           <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
-            <b className="truncate">{u.name}</b><span className="dim truncate" style={{ fontSize: 12 }}>@{u.login}</span>
+            <b className="truncate">{u.name}</b><span className="dim truncate" style={{ fontSize: 12 }}>@{u.login} · {admin ? 'Server egasi' : 'Dasturchi'}</span>
           </span>
           <button className="icon-btn" style={{ width: 38, height: 38 }} onClick={onLogout} aria-label="Chiqish" title="Chiqish"><LogOut size={18} /></button>
         </div>
@@ -113,7 +134,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           <form className="search" role="search" onSubmit={(e) => {
             e.preventDefault();
             const q = String(new FormData(e.currentTarget).get('q') || '').trim().toLowerCase();
-            const hit = NAV.find(([, l]) => l.toLowerCase().includes(q));
+            const hit = (admin ? [...NAV, ...ADMIN_NAV] : DEV_NAV).find(([, l]) => l.toLowerCase().includes(q));
             if (hit) navigate(hit[0]); else if (q) navigate(`/projects?q=${encodeURIComponent(q)}`);
           }}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
@@ -121,14 +142,14 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
             <input id="gq" name="q" placeholder="Qidiruv… (loyiha, bo'lim)" autoComplete="off" />
           </form>
           <span className="grow" />
-          <button className="icon-btn" aria-label="Hodisalar" onClick={() => navigate('/monitoring')}><Bell size={20} />{bad > 0 && <span className="dot-red" />}</button>
+          {admin && <button className="icon-btn" aria-label="Hodisalar" onClick={() => navigate('/monitoring')}><Bell size={20} />{bad > 0 && <span className="dot-red" />}</button>}
           <div className="user-pill">
             <span className="avatar">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</span>
             <span className="user-name truncate" style={{ maxWidth: 160 }}>{u.name}</span>
           </div>
         </header>
         <Suspense fallback={<PageFallback />}>
-          <div className="content" key={path}>{route(path)}</div>
+          <div className="content" key={path}>{route(path, admin)}</div>
         </Suspense>
       </div>
     </div>
