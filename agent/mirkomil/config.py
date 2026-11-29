@@ -52,7 +52,7 @@ class Thresholds:
 class Config:
     hostname: str = "server"
     domain: str = "mirkomil-host.uz"
-    brand: str = "Mirkomil Host"
+    brand: str = "ITC Host"
     admin_user: str = ""
     telegram_token: str = ""
     telegram_chat_id: str = ""
@@ -85,7 +85,7 @@ def load(etc: Path = ETC) -> Config:
     cfg = Config(
         hostname=env.get("MK_HOSTNAME", "server"),
         domain=env.get("MK_DOMAIN", "mirkomil-host.uz"),
-        brand=env.get("MK_BRAND_NAME", "Mirkomil Host"),
+        brand=env.get("MK_BRAND_NAME", "ITC Host"),
         admin_user=env.get("MK_ADMIN_USER", ""),
         telegram_chat_id=env.get("TELEGRAM_CHAT_ID", ""),
         telegram_token=sec.get("TELEGRAM_BOT_TOKEN", "") if env.get("MK_TELEGRAM", "no") == "yes" else "",

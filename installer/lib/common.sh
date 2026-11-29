@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # shared settings (MK_*, colours) are used by the files that source this one
-# Shared helpers for the Mirkomil Server installer.
+# Shared helpers for the ITC Host installer.
 # Sourced by installer/main.sh, the modules, and the `mirkomil` CLI.
 #
 # Conventions:
@@ -100,7 +100,7 @@ valid_cidr() {
 
 valid_yesno() { [[ "$1" == yes || "$1" == no ]]; }
 
-# Display name like "Mirkomil Host": 2–40 chars, no characters that could
+# Display name like "ITC Host": 2–40 chars, no characters that could
 # break the CSS/INI/env files it is written into.
 valid_brand() {
   # bracket expression: " \ < > { } ; ` $  (backslash is literal inside [...])
@@ -239,7 +239,7 @@ add_apt_repo() {
 
 # ---------- cockpit ----------
 
-# Write /etc/cockpit/cockpit.conf. Mirkomil Panel becomes Cockpit's shell (the
+# Write /etc/cockpit/cockpit.conf. ITC Host becomes Cockpit's shell (the
 # page shown after login) only when it is really installed — otherwise login
 # would land on a missing page. Called by 50-cockpit and again by 60-panel.
 cockpit_conf_apply() {
@@ -247,7 +247,7 @@ cockpit_conf_apply() {
   if [[ -f /usr/share/cockpit/mirkomil/index.html ]]; then
     MK_COCKPIT_SHELL_LINE="Shell = /mirkomil/index.html"
   else
-    MK_COCKPIT_SHELL_LINE="# Shell: Cockpit default (Mirkomil Panel is not installed yet)"
+    MK_COCKPIT_SHELL_LINE="# Shell: Cockpit default (ITC Host is not installed yet)"
   fi
   before="$(cat "$conf" 2>/dev/null || true)"
   install_template "$MK_SRC/configs/cockpit/cockpit.conf.tmpl" "$conf"

@@ -44,7 +44,7 @@ export function useGuardian() {
   return ctx;
 }
 
-export const DEFAULT_BRAND = 'Mirkomil Host';
+export const DEFAULT_BRAND = 'ITC Host';
 export const DEFAULT_DOMAIN = 'mirkomil-host.uz';
 
 /** Server display name + hosting domain (edited in Settings → applies everywhere). */

@@ -1,8 +1,24 @@
 # shellcheck shell=bash
 # 30 — Private network access with Tailscale (no open ports).
-# Tailscale SSH is enabled as a second way in, in case regular SSH breaks.
+# A new connection gets Tailscale SSH as a second way in; an existing connection
+# is never reconfigured (it may be the owner's only way in).
 # shellcheck disable=SC2034  # read by installer/main.sh
 MODULE_TITLE="Tarmoq: Tailscale"
+
+# Keeps Tailscale alive on its own (no panel/Guardian needed): tailscaled always
+# restarts, and a 2-minute timer restarts it (or reboots, max once per 6 h) when
+# the tailnet connection is lost.
+tailscale_guard() {
+  local cfg="$MK_SRC/configs/tailscale"
+  install_file "$cfg/tailscaled-50-mirkomil.conf" /etc/systemd/system/tailscaled.service.d/50-mirkomil.conf
+  install_file "$cfg/mirkomil-ts-guard.sh" /usr/local/sbin/mirkomil-ts-guard 0755
+  install_file "$cfg/mirkomil-ts-guard.service" /etc/systemd/system/mirkomil-ts-guard.service
+  install_file "$cfg/mirkomil-ts-guard.timer" /etc/systemd/system/mirkomil-ts-guard.timer
+  # daemon-reload only: the new Restart= policy applies without restarting tailscaled
+  run systemctl daemon-reload
+  run systemctl enable --now mirkomil-ts-guard.timer
+  ok "Tailscale qo'riqchisi: uzilsa o'zi qayta ulanadi (har 2 daqiqada tekshiradi)"
+}
 
 module_run() {
   if [[ "$MK_TAILSCALE" != yes ]]; then
@@ -19,10 +35,13 @@ module_run() {
   run systemctl enable --now tailscaled
   ok "Tailscale o'rnatilgan ($(tailscale version 2>/dev/null | awk '!d {print; d=1}'))"
 
+  tailscale_guard
+
   local state; state="$(tailscale status --json 2>/dev/null | jq -r '.BackendState // "Unknown"')"
   if [[ "$state" == Running ]]; then
-    run tailscale set --ssh --hostname="$MK_HOSTNAME"
-    ok "Tailscale ulangan: $(tailscale_ip)  (Tailscale SSH yoqilgan)"
+    # Already connected: this may be the owner's ONLY way in. Never change its
+    # settings (hostname, Tailscale SSH would take over port 22 on the tailnet IP).
+    ok "Tailscale ulangan: $(tailscale_ip)  (sozlamalariga tegilmadi)"
     return 0
   fi
 

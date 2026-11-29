@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mirkomil Server — bootstrap installer.
+# ITC Host — bootstrap installer.
 #
 #   curl -fsSL https://raw.githubusercontent.com/mirkomilcoder/server/main/install.sh | sudo bash
 #

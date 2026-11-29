@@ -1,0 +1,9 @@
+# Managed by mirkomil-server — edits are overwritten by install.sh
+[Unit]
+Description=Mirkomil Tailscale guard (keeps the tailnet connection alive)
+After=tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mirkomil-ts-guard
+TimeoutStartSec=180

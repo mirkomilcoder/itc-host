@@ -12,7 +12,7 @@ ask_input() {
   local var="$1" q="$2" def="$3" validator="$4" ans
   while :; do
     if _use_whiptail; then
-      ans="$(whiptail --title "Mirkomil Server" --inputbox "$q" 10 70 "$def" 3>&1 1>&2 2>&3 </dev/tty)" ||
+      ans="$(whiptail --title "ITC Host" --inputbox "$q" 10 70 "$def" 3>&1 1>&2 2>&3 </dev/tty)" ||
         die "O'rnatish bekor qilindi."
     else
       printf '%s%s%s [%s]: ' "$C_BOLD" "$q" "$C_RESET" "$def" >/dev/tty
@@ -30,7 +30,7 @@ ask_yesno() {
   if _use_whiptail; then
     local flag=()
     [[ "$def" == no ]] && flag=(--defaultno)
-    if whiptail --title "Mirkomil Server" "${flag[@]}" --yes-button "Ha" --no-button "Yo'q" \
+    if whiptail --title "ITC Host" "${flag[@]}" --yes-button "Ha" --no-button "Yo'q" \
       --yesno "$q" 10 70 </dev/tty >/dev/tty 2>&1; then ans=yes; else ans=no; fi
   else
     local hint="h/Y"; [[ "$def" == yes ]] && hint="H/y"
@@ -45,7 +45,7 @@ ask_yesno() {
 ask_secret() {
   local var="$1" q="$2" ans
   if _use_whiptail; then
-    ans="$(whiptail --title "Mirkomil Server" --passwordbox "$q" 10 70 3>&1 1>&2 2>&3 </dev/tty)" || ans=""
+    ans="$(whiptail --title "ITC Host" --passwordbox "$q" 10 70 3>&1 1>&2 2>&3 </dev/tty)" || ans=""
   else
     printf '%s%s%s (bo‘sh qoldirish mumkin): ' "$C_BOLD" "$q" "$C_RESET" >/dev/tty
     IFS= read -rs ans </dev/tty || ans=""
@@ -56,7 +56,7 @@ ask_secret() {
 
 _wizard_error() {
   if _use_whiptail; then
-    whiptail --title "Mirkomil Server" --msgbox "$1" 8 70 </dev/tty >/dev/tty 2>&1
+    whiptail --title "ITC Host" --msgbox "$1" 8 70 </dev/tty >/dev/tty 2>&1
   else
     printf '%s%s%s\n' "$C_RED" "$1" "$C_RESET" >/dev/tty
   fi
@@ -80,18 +80,18 @@ config_defaults() {
   # Hosting domain: panel.<domain>, <app>.<domain>. Used from M6 (Cloudflare Tunnel).
   : "${MK_DOMAIN:=mirkomil-host.uz}"
   # Display name used on the login page, panel, browser title and alerts.
-  : "${MK_BRAND_NAME:=Mirkomil Host}"
+  : "${MK_BRAND_NAME:=ITC Host}"
 }
 
 run_wizard() {
   config_defaults
   local tmp
   if _use_whiptail; then
-    whiptail --title "Mirkomil Server $MK_VERSION" --msgbox \
+    whiptail --title "ITC Host $MK_VERSION" --msgbox \
       "Assalomu alaykum!\n\nBu dastur serveringizni xavfsiz va o'zini o'zi tiklaydigan uy serveriga aylantiradi.\nBir nechta savolga javob bering — qolganini o'zi qiladi.\n\nIstalgan vaqtda qayta ishga tushirish xavfsiz." \
       14 70 </dev/tty >/dev/tty 2>&1
   else
-    printf '\n%sMirkomil Server %s — sozlash%s\n\n' "$C_BOLD" "$MK_VERSION" "$C_RESET" >/dev/tty
+    printf '\n%sITC Host %s — sozlash%s\n\n' "$C_BOLD" "$MK_VERSION" "$C_RESET" >/dev/tty
   fi
 
   ask_input MK_HOSTNAME "Server nomi (hostname):" "$MK_HOSTNAME" valid_hostname
@@ -141,7 +141,7 @@ validate_config() {
 save_config() {
   mkdir -p "$MK_ETC"; chmod 0755 "$MK_ETC"
   if [[ ! -f "$MK_CONFIG" ]]; then
-    printf '# %s\n# Mirkomil Server sozlamalari (maxfiy emas). Maxfiy kalitlar: %s\n' \
+    printf '# %s\n# ITC Host sozlamalari (maxfiy emas). Maxfiy kalitlar: %s\n' \
       "$MK_MANAGED_HEADER" "$MK_SECRETS" >"$MK_CONFIG"
   fi
   local k

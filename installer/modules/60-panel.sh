@@ -1,11 +1,11 @@
 # shellcheck shell=bash
-# 60 — Mirkomil Panel (Cockpit plugin) + branded Cockpit login page.
+# 60 — ITC Host (Cockpit plugin) + branded Cockpit login page.
 #
 # The panel is installed system-wide to /usr/share/cockpit/mirkomil, so every
 # Linux user sees it after logging in to Cockpit. It is static files only:
 # no daemon, no port — Cockpit serves it and enforces login/TLS.
 # shellcheck disable=SC2034  # read by installer/main.sh
-MODULE_TITLE="Mirkomil Panel"
+MODULE_TITLE="ITC Host"
 
 PANEL_DIR=/usr/share/cockpit/mirkomil
 # Cockpit picks branding by os-release ID first ("ubuntu"), before ID_LIKE ("debian").
@@ -52,7 +52,7 @@ module_run() {
     changed "panel: $PANEL_DIR ($(jq -r .version "$PANEL_DIR/manifest.json" 2>/dev/null))"
   fi
   cockpit_conf_apply
-  ok "Panel o'rnatilgan: kirgandan keyin to'g'ridan-to'g'ri Mirkomil Panel ochiladi"
+  ok "Panel o'rnatilgan: kirgandan keyin to'g'ridan-to'g'ri ITC Host ochiladi"
 
   # Branded login page (logo, colors, Uzbek welcome).
   # cockpit-ws ships these files itself, so we never just overwrite them:

@@ -42,6 +42,8 @@ security_ufw() {
   run ufw default allow outgoing
   run ufw limit "$port/tcp" comment 'SSH'
   run ufw allow in on tailscale0 comment 'Tailscale'
+  # direct (peer-to-peer) Tailscale connections; without it traffic goes through slow relays
+  run ufw allow 41641/udp comment 'Tailscale direct'
   if [[ "$MK_LAN_CIDR" != none ]]; then
     run ufw allow from "$MK_LAN_CIDR" to any port 9090 proto tcp comment 'Cockpit (LAN)'
   fi

@@ -3,7 +3,7 @@
   "requires": { "cockpit": "300" },
   "menu": {
     "index": {
-      "label": "Mirkomil Panel",
+      "label": "ITC Host",
       "order": 1,
       "path": "index.html",
       "keywords": [

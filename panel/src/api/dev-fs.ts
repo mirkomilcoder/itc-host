@@ -37,7 +37,7 @@ d('/etc/mirkomil', 'root', '750');
 f('/etc/mirkomil/config.env', 'MK_DOMAIN="mirkomil-host.uz"\n', 'root', '640');
 d('/opt/mirkomil', 'root');
 d('/srv/www', 'root');
-f('/srv/www/index.html', '<h1>Mirkomil Host</h1>\n', 'root');
+f('/srv/www/index.html', '<h1>ITC Host</h1>\n', 'root');
 f('/var/log/syslog', 'Nov 27 10:00:01 home-server CRON[123]: (root) CMD (true)\n', 'root', '640');
 
 const parentOf = (p: string) => (p.lastIndexOf('/') <= 0 ? '/' : p.slice(0, p.lastIndexOf('/')));

@@ -2,7 +2,9 @@
 # Removes Mirkomil's own configuration and tools. Deliberately KEEPS:
 #   - installed packages (Docker, Cockpit, Tailscale, ...) — they may be in use;
 #   - all data (Docker volumes, apps, databases, home directories);
-#   - the firewall enabled (turning it off silently would be unsafe).
+#   - the firewall enabled (turning it off silently would be unsafe);
+#   - the Tailscale guard (mirkomil-ts-guard.timer, tailscaled drop-in): it may
+#     protect the owner's only way in. Remove by hand if really unwanted.
 # The original files we replaced are restored from /var/backups/mirkomil.
 
 MANAGED_FILES=(

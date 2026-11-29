@@ -29,7 +29,7 @@ loadCockpit()
   .catch((err: unknown) => {
     root.render(
       <div className="empty" role="alert">
-        <h2>Mirkomil Panel</h2>
+        <h2>ITC Host</h2>
         <p>{err instanceof Error ? err.message : String(err)}</p>
       </div>,
     );

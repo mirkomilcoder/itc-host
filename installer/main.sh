@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mirkomil Server installer — main entry point.
+# ITC Host installer — main entry point.
 # Usually started by ../install.sh, but can be run directly from a checkout:
 #   sudo ./installer/main.sh [--yes] [--config FILE] [--repair|--update|--uninstall] [--only 10,20]
 set -Eeuo pipefail
@@ -12,7 +12,7 @@ MK_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
   cat <<EOF
-Mirkomil Server o'rnatuvchisi $MK_VERSION
+ITC Host o'rnatuvchisi $MK_VERSION
 
 Foydalanish: sudo install.sh [parametrlar]
 

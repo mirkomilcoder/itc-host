@@ -1,4 +1,4 @@
-# Mirkomil Server
+# ITC Host
 
 Oddiy kompyuterni **bitta buyruq** bilan xavfsiz, o'zini o'zi kuzatadigan uy serveriga aylantiradi —
 chiroyli boshqaruv paneli bilan (Cockpit plagini).
@@ -15,7 +15,7 @@ chiroyli boshqaruv paneli bilan (Cockpit plagini).
 | Tizim | uyqu o'chirilgan, jurnal hajmi cheklangan, yadro sozlamalari, vaqt mintaqasi |
 | Docker | Ubuntu'ning rasmiy (imzolangan) paketlaridan, loglar cheklangan |
 | Cockpit | veb-konsol + PCP (grafiklar tarixi), brendlangan kirish sahifasi |
-| Mirkomil Panel | Cockpit ichidagi panel: Oddiy / Kengaytirilgan / Ixcham rejimlar, o'zbek/rus/ingliz |
+| ITC Host | Cockpit ichidagi panel: Oddiy / Kengaytirilgan / Ixcham rejimlar, o'zbek/rus/ingliz |
 | Guardian | har 30 soniyada tekshiradi, tarixni saqlaydi, Telegram'ga xabar beradi, muammolarni o'zi tuzatadi |
 | Tailscale | serverga istalgan joydan xavfsiz kirish (port ochmasdan) |
 
@@ -42,7 +42,7 @@ Maxfiy kalitlar (Tailscale, Telegram tokenlari) faqat `/etc/mirkomil/secrets.env
 
 ## Panelga kirish
 
-* Uy tarmog'ida: `https://<server-ip>:9090` → chap menyuda **Mirkomil Panel**
+* Uy tarmog'ida: `https://<server-ip>:9090` → chap menyuda **ITC Host**
 * Tailscale orqali: `https://<tailscale-ip>:9090`
 * Login — serverdagi Linux foydalanuvchingiz va paroli.
 
@@ -66,7 +66,7 @@ Natija:
 * `https://panel.<domen>` — Cloudflare Access ortida (Google, GitHub yoki emailga kod; sessiya 7 kun), keyin
   server paroli. `cloudflared` Access imzosini (JWT) o'zi ham tekshiradi.
 * `https://<ilova>.<domen>` — har bir deploy qilingan veb-ilova; DNS yozuvlari avtomatik yaratiladi/o'chiriladi.
-* `https://<domen>` — tanlagan ilovangiz (masalan "Mirkomil Host" sahifasi).
+* `https://<domen>` — tanlagan ilovangiz (masalan "ITC Host" sahifasi).
 
 Token faqat `/var/lib/mirkomil/tunnel/private/` da (`root`, `0600`) saqlanadi va panelda qayta ko'rsatilmaydi.
 Siz yaratmagan DNS yozuvlariga tegilmaydi.
