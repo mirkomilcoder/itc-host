@@ -623,7 +623,7 @@ async def github_user(req: web.Request, login: str) -> dict:
     return gh
 
 
-MAX_ADMINS = 2  # the owner + one more
+MAX_ADMINS = 5  # the owner + four more
 
 
 def owner_only(req: web.Request) -> None:
@@ -660,6 +660,24 @@ async def admin_add_admin(req: web.Request) -> web.Response:
         await devenv("lock", gh["id"])
     audit(req, "admin.add", "@" + str(gh["login"]))
     return web.json_response({"ok": True, "gh_id": gh["id"], "login": gh["login"]})
+
+
+async def admin_promote_user(req: web.Request) -> web.Response:
+    """Owner turns an existing developer into a super admin (no GitHub lookup: the row already has it)."""
+    owner_only(req)
+    cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
+    gh_id = int(req.match_info["gh_id"])
+    d = people.get(gh_id)
+    if d is None:
+        raise jerr(web.HTTPNotFound, "user")
+    if len(cfg.allowed_ids) + len(people.admins()) >= MAX_ADMINS:
+        raise jerr(web.HTTPConflict, "admins_full")
+    people.add_admin(gh_id, d["login"], d["name"], d["avatar"], req[K_SESS].login)
+    req.app[K_SESSIONS].delete_user(gh_id)  # re-login picks up the new role
+    req.app[K_BOT].admins_changed()
+    await devenv("lock", gh_id)
+    audit(req, "admin.promote", "@" + d["login"])
+    return web.json_response({"ok": True})
 
 
 async def admin_remove_admin(req: web.Request) -> web.Response:
@@ -1004,6 +1022,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/admin/users", admin_add_user)
     r.add_post("/api/admin/users/{gh_id:[0-9]+}", admin_update_user)
     r.add_post("/api/admin/users/{gh_id:[0-9]+}/delete", admin_delete_user)
+    r.add_post("/api/admin/users/{gh_id:[0-9]+}/promote", admin_promote_user)
     r.add_post("/api/admin/share", admin_share)
     r.add_get("/api/admin/members", admin_members)
     r.add_get("/api/admin/audit", admin_audit)

@@ -133,10 +133,12 @@ def test_owner_shares_and_audits(tmp_path):
 
 
 def test_second_super_admin(tmp_path):
-    """Owner (gateway.env) + at most one admin it adds; only the owner manages admins."""
+    """Owner (gateway.env) + at most four admins it adds; only the owner manages admins."""
     async def s(app, c):
         people = app[gw.K_PEOPLE]
         people.add_admin(55, "second", "Second", "", "mirkomilcoder")
+        for i in range(56, 59):
+            people.add_admin(i, f"a{i}", "", "", "mirkomilcoder")
         tok, csrf = login(app, gh_id=55)
         ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
         me = (await (await c.get("/api/session", cookies=ck)).json())["user"]
@@ -150,13 +152,41 @@ def test_second_super_admin(tmp_path):
         otok, ocsrf = login(app)
         ock, oh = {gw.COOKIE: otok}, {"Origin": ORIGIN, gw.CSRF_HEADER: ocsrf}
         body = await (await c.get("/api/admin/admins", cookies=ock)).json()
-        assert body["can_manage"] and len(body["admins"]) == 1 and body["max"] == 2
-        r = await c.post("/api/admin/admins", cookies=ock, headers=oh, json={"login": "third"})
-        assert r.status == 409  # owner + 1 = full, before even asking GitHub
+        assert body["can_manage"] and len(body["admins"]) == 4 and body["max"] == 5
+        r = await c.post("/api/admin/admins", cookies=ock, headers=oh, json={"login": "sixth"})
+        assert r.status == 409  # owner + 4 = full, before even asking GitHub
         r = await c.post("/api/admin/admins/55/delete", cookies=ock, headers=oh)
         assert r.status == 200
         r = await c.get("/api/session", cookies=ck)
         assert r.status == 401  # removed admin is logged out at once
+    run(tmp_path, s)
+
+
+def test_promote_developer_to_super_admin(tmp_path):
+    """Owner turns a developer into a super admin straight from the developers list."""
+    async def s(app, c):
+        people = app[gw.K_PEOPLE]
+        people.add(77, "dev", "Dev", "", "mirkomilcoder")
+        people.add(78, "dev2", "Dev2", "", "mirkomilcoder")
+        dtok, dcsrf = login(app, gh_id=77)
+        otok, ocsrf = login(app)
+        ock, oh = {gw.COOKIE: otok}, {"Origin": ORIGIN, gw.CSRF_HEADER: ocsrf}
+        people.add_admin(55, "second", "Second", "", "mirkomilcoder")
+        atok, acsrf = login(app, gh_id=55)
+        r = await c.post("/api/admin/users/77/promote", cookies={gw.COOKIE: atok},
+                         headers={"Origin": ORIGIN, gw.CSRF_HEADER: acsrf})
+        assert r.status == 403  # only the owner promotes
+        r = await c.post("/api/admin/users/77/promote", cookies=ock, headers=oh)
+        assert r.status == 200
+        assert people.is_admin(77) and not people.is_developer(77)
+        assert (await c.get("/api/session", cookies={gw.COOKIE: dtok})).status == 401  # re-login as admin
+        assert [d["gh_id"] for d in (await (await c.get("/api/admin/users", cookies=ock)).json())["developers"]] == [78]
+        r = await c.post("/api/admin/users/999/promote", cookies=ock, headers=oh)
+        assert r.status == 404
+        for i in (56, 57):
+            people.add_admin(i, f"a{i}", "", "", "mirkomilcoder")
+        r = await c.post("/api/admin/users/78/promote", cookies=ock, headers=oh)
+        assert r.status == 409 and people.is_developer(78)  # owner + 4 = full
     run(tmp_path, s)
 
 

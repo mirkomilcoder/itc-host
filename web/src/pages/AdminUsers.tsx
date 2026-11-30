@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { Ban, Check, Cpu, HardDrive, MemoryStick, Pencil, Plus, Trash2, UserPlus, Users } from 'lucide-react';
+import { Ban, Check, Cpu, Crown, HardDrive, MemoryStick, Pencil, Plus, Trash2, UserPlus, Users } from 'lucide-react';
 import { post, type App, type Developer, type Limits } from '../api';
+import { useSession } from '../App';
 import { ago, useData } from '../data';
 import { usePresence } from '../presence';
 import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
 
 const ERR: Record<string, string> = {
   login: "GitHub login noto'g'ri", github_user: 'Bunday GitHub foydalanuvchi topilmadi', github: "GitHub javob bermadi, keyinroq urinib ko'ring",
+  admins_full: "Super adminlar soni to'lgan (ko'pi bilan 5 ta)", owner_only: 'Super adminni faqat server egasi tayinlaydi',
   owner: "Bu siz — server egasi, dasturchi qilib qo'shib bo'lmaydi", limit_cpu_pct: 'CPU: 10–400%', limit_mem_mb: 'RAM: 128–16384 MB', limit_disk_gb: 'Disk: 1–200 GB',
 };
 const errText = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return ERR[m] || m; };
@@ -96,6 +98,7 @@ export default function AdminUsers() {
   const [editing, setEditing] = useState<Developer | null>(null);
   const [msg, setMsg] = useState('');
   const list = devs.data?.developers || [];
+  const owner = useSession().user.owner;
   const pr = usePresence();
   const isOn = (d: Developer) => (pr.live ? pr.online.has(d.gh_id) : d.online);
   const lastSeen = (d: Developer) => pr.seen[d.gh_id] || d.last_login;
@@ -106,6 +109,10 @@ export default function AdminUsers() {
   async function remove(d: Developer) {
     if (!confirm(`@${d.login} butunlay o'chirilsinmi? Uning sessiyalari yopiladi va loyihalarga ruxsati olinadi.`)) return;
     try { await post(`/api/admin/users/${d.gh_id}/delete`); devs.reload(); } catch (e) { setMsg(errText(e)); }
+  }
+  async function promote(d: Developer) {
+    if (!confirm(`@${d.login} super admin qilinsinmi? U dasturchilar ro'yxatidan chiqadi, barcha loyihalar va server bo'limlarini ko'radi. Qayta kirgach yangi huquq ishlaydi.`)) return;
+    try { await post(`/api/admin/users/${d.gh_id}/promote`); setMsg(''); devs.reload(); } catch (e) { setMsg(errText(e)); }
   }
 
   return (
@@ -130,6 +137,7 @@ export default function AdminUsers() {
             <span className="chip chip-mute num"><MemoryStick size={13} />{d.mem_mb} MB</span>
             <span className="chip chip-mute num"><HardDrive size={13} />{d.disk_gb} GB</span>
             <button className="btn btn-sm" onClick={() => setEditing(d)}><Pencil size={14} />Sozlash</button>
+            {owner && <button className="btn btn-sm" onClick={() => promote(d)}><Crown size={14} />Super admin qilish</button>}
             <button className="btn btn-sm" onClick={() => toggle(d)}>{d.disabled ? <><Check size={14} />Faollashtirish</> : <><Ban size={14} />Bloklash</>}</button>
             <button className="btn btn-sm btn-danger" onClick={() => remove(d)} aria-label={`@${d.login} ni o'chirish`}><Trash2 size={14} /></button>
           </div>

@@ -8,7 +8,7 @@ import { Card, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
 
 const ERR: Record<string, string> = {
   login: "GitHub login noto'g'ri", github_user: 'Bunday GitHub foydalanuvchi topilmadi', github: "GitHub javob bermadi, keyinroq urinib ko'ring",
-  admins_full: "Super adminlar soni to'lgan (ko'pi bilan 2 ta)", already_admin: 'Bu foydalanuvchi allaqachon super admin', owner_only: "Adminlarni faqat server egasi boshqaradi",
+  admins_full: "Super adminlar soni to'lgan (ko'pi bilan 5 ta)", already_admin: 'Bu foydalanuvchi allaqachon super admin', owner_only: "Adminlarni faqat server egasi boshqaradi",
 };
 const errText = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return ERR[m] || m; };
 
