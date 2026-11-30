@@ -21,6 +21,7 @@ from aiohttp import ClientSession, ClientTimeout, UnixConnector, web
 
 from . import config as cfgmod
 from .guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
+from .groups import DEV_MAX_GROUPS, Groups, clean_name
 from .people import LEVELS, MEMBER_ROLES, PERMS, People, clean_perms
 from .bot import Bot, Links
 from .presence import Presence
@@ -45,6 +46,7 @@ CSP = (
 K_CFG = web.AppKey("cfg", cfgmod.Config)
 K_SESSIONS = web.AppKey("sessions", SessionStore)
 K_PEOPLE = web.AppKey("people", People)
+K_GROUPS = web.AppKey("groups", Groups)
 K_PRESENCE = web.AppKey("presence", Presence)
 K_SITES = web.AppKey("sites", Sites)
 K_HANDOFF = web.AppKey("handoff", dict)
@@ -82,7 +84,7 @@ DEVENV = "/usr/local/sbin/itc-devenv"
 APPSHELL = "/usr/local/sbin/itc-appshell"
 # the only paths a developer reaches outside /api/v1/apps; everything else is the owner's
 DEV_PATHS = ("/api/session", "/auth/logout", "/api/terminal", "/api/presence")
-DEV_PREFIXES = ("/api/v1/apps", "/api/me/", "/api/apps/")
+DEV_PREFIXES = ("/api/v1/apps", "/api/me/", "/api/apps/", "/api/projects")
 
 
 def client_ip(req: web.Request) -> str:
@@ -139,7 +141,7 @@ def bot_role(app: web.Application, gh_id: int) -> str | None:
 # what a limited admin needs for a path: a perm, "" = any staff, None = owner / super admins only
 STAFF_ANY = ("/api/session", "/auth/logout", "/api/presence", "/api/me/")
 PERM_PATHS = (
-    ("/api/v1/apps", "projects"), ("/api/v1/databases", "projects"), ("/api/apps/", "projects"),
+    ("/api/v1/apps", "projects"), ("/api/v1/databases", "projects"), ("/api/apps/", "projects"), ("/api/projects", "projects"),
     ("/api/v1/history", "monitoring"), ("/api/v1/events", "monitoring"), ("/api/logs", "monitoring"),
     ("/api/v1/tunnel", "domains"), ("/api/terminal", "terminal"), ("/api/fs/", "files"),
     ("/api/admin/users", "developers"), ("/api/admin/share", "developers"), ("/api/admin/members", "developers"),
@@ -570,6 +572,7 @@ async def api_agent(req: web.Request) -> web.Response:
         parts = tail.split("/")
         if len(parts) == 3 and parts[0] == "apps" and parts[2] == "delete" and status < 400:
             req.app[K_PEOPLE].forget_app(parts[1])
+            req.app[K_GROUPS].forget_app(parts[1])
     if dev and req.method == "GET" and status == 200 and tail.count("/") == 1:  # one project: say what they may do
         try:
             doc = json.loads(data)
@@ -940,6 +943,137 @@ async def admin_audit(req: web.Request) -> web.Response:
     return web.json_response({"audit": req.app[K_PEOPLE].audit(n, req.query.get("login", "")[:64])})
 
 
+# ---------------------------------------------------------------- projects (groups of services)
+
+def _project_view(req: web.Request, p: dict) -> dict | None:
+    """Admins see every project. A developer sees their own projects, and others' only where a
+    service is shared with them — and then only those services. None = not visible."""
+    if req[K_ROLE] == "admin":
+        return {**p, "can_manage": True}
+    gh_id = req[K_SESS].gh_id
+    mine = req.app[K_PEOPLE].projects_of(gh_id)
+    envs = [{**e, "apps": [a for a in e["apps"] if a in mine]} for e in p["envs"]]
+    own = p["created_by"] == gh_id
+    if not own and not any(e["apps"] for e in envs):
+        return None
+    return {**p, "envs": envs, "can_manage": own}
+
+
+def _project(req: web.Request, manage: bool = False) -> dict:
+    p = req.app[K_GROUPS].get(int(req.match_info["pid"]))
+    view = _project_view(req, p) if p else None
+    if not view:
+        raise jerr(web.HTTPNotFound, "project")
+    if manage and not view["can_manage"]:
+        raise jerr(web.HTTPForbidden, "project")
+    return view
+
+
+def _name(doc: dict, key: str = "name", default: str | None = None) -> str:
+    name = clean_name(doc.get(key) or default)
+    if not name:
+        raise jerr(web.HTTPBadRequest, key)
+    return name
+
+
+async def projects_list(req: web.Request) -> web.Response:
+    views = (_project_view(req, p) for p in req.app[K_GROUPS].all())
+    return web.json_response({"projects": [v for v in views if v]})
+
+
+async def projects_create(req: web.Request) -> web.Response:
+    doc = await _json(req)
+    name, env = _name(doc), _name(doc, "env", "Production")
+    s: Session = req[K_SESS]
+    if req[K_ROLE] != "admin" and req.app[K_GROUPS].created_by(s.gh_id) >= DEV_MAX_GROUPS:
+        raise jerr(web.HTTPForbidden, "too_many_groups")
+    pid = req.app[K_GROUPS].create(name, env, s.gh_id, s.login)
+    audit(req, "project.create", name, env)
+    return web.json_response({"ok": True, "project": _project_view(req, req.app[K_GROUPS].get(pid))})
+
+
+async def project_get(req: web.Request) -> web.Response:
+    return web.json_response(_project(req))
+
+
+async def project_rename(req: web.Request) -> web.Response:
+    p = _project(req, manage=True)
+    name = _name(await _json(req))
+    req.app[K_GROUPS].rename(p["id"], name)
+    audit(req, "project.rename", p["name"], name)
+    return web.json_response({"ok": True})
+
+
+async def project_delete(req: web.Request) -> web.Response:
+    p = _project(req, manage=True)
+    req.app[K_GROUPS].delete(p["id"])
+    audit(req, "project.delete", p["name"])
+    return web.json_response({"ok": True})
+
+
+async def project_env_add(req: web.Request) -> web.Response:
+    p = _project(req, manage=True)
+    name = _name(await _json(req))
+    eid = req.app[K_GROUPS].add_env(p["id"], name)
+    if eid is None:
+        raise jerr(web.HTTPBadRequest, "too_many_envs")
+    audit(req, "project.env.add", p["name"], name)
+    return web.json_response({"ok": True, "id": eid})
+
+
+def _env_of(req: web.Request, p: dict) -> dict:
+    eid = int(req.match_info["eid"])
+    env = next((e for e in p["envs"] if e["id"] == eid), None)
+    if not env:
+        raise jerr(web.HTTPNotFound, "env")
+    return env
+
+
+async def project_env_rename(req: web.Request) -> web.Response:
+    p = _project(req, manage=True)
+    env, name = _env_of(req, p), _name(await _json(req))
+    req.app[K_GROUPS].rename_env(env["id"], name)
+    audit(req, "project.env.rename", p["name"], f"{env['name']} -> {name}")
+    return web.json_response({"ok": True})
+
+
+async def project_env_delete(req: web.Request) -> web.Response:
+    p = _project(req, manage=True)
+    env = _env_of(req, p)
+    if not req.app[K_GROUPS].delete_env(env["id"]):
+        raise jerr(web.HTTPBadRequest, "last_env")
+    audit(req, "project.env.delete", p["name"], env["name"])
+    return web.json_response({"ok": True})
+
+
+async def projects_place(req: web.Request) -> web.Response:
+    """Move a service into an environment (env = id) or out of every project (env = null).
+    A developer moves only services they own, and only into their own projects."""
+    doc = await _json(req)
+    app_name = str(doc.get("app", ""))
+    if not APP_NAME.match(app_name):
+        raise jerr(web.HTTPBadRequest, "app")
+    s: Session = req[K_SESS]
+    dev = req[K_ROLE] != "admin"
+    if dev and req.app[K_PEOPLE].role_in(app_name, s.gh_id) != "owner":
+        raise jerr(web.HTTPForbidden, "project")
+    groups = req.app[K_GROUPS]
+    eid = doc.get("env")
+    target = "—"
+    if eid is not None:
+        try:
+            found = groups.env(int(eid))
+        except (TypeError, ValueError):
+            found = None
+        p = groups.get(found[0]) if found else None
+        if not p or (dev and p["created_by"] != s.gh_id):
+            raise jerr(web.HTTPNotFound, "env")
+        eid, target = int(eid), f"{p['name']} / {found[1]}"
+    groups.place(app_name, eid)
+    audit(req, "project.place", app_name, target)
+    return web.json_response({"ok": True})
+
+
 # ---------------------------------------------------------------- journal logs
 
 # journalctl -p N alone means "N and more important", so every level is an explicit range
@@ -1097,6 +1231,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_CFG] = cfg
     app[K_SESSIONS] = SessionStore(cfg.state_dir / "sessions.db", cfg.idle_timeout, cfg.max_age)
     app[K_PEOPLE] = People(cfg.state_dir / "people.db")
+    app[K_GROUPS] = Groups(app[K_PEOPLE].db)
     app[K_PRESENCE] = Presence()
     app[K_SITES] = Sites(cfg.origin, cfg.state_dir / "sites.json")
     app[K_HANDOFF] = {}
@@ -1159,6 +1294,15 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/admin/members", admin_members)
     r.add_get("/api/admin/audit", admin_audit)
     r.add_get("/api/presence", api_presence)
+    r.add_get("/api/projects", projects_list)
+    r.add_post("/api/projects", projects_create)
+    r.add_post("/api/projects/place", projects_place)
+    r.add_get("/api/projects/{pid:[0-9]+}", project_get)
+    r.add_post("/api/projects/{pid:[0-9]+}", project_rename)
+    r.add_post("/api/projects/{pid:[0-9]+}/delete", project_delete)
+    r.add_post("/api/projects/{pid:[0-9]+}/envs", project_env_add)
+    r.add_post("/api/projects/{pid:[0-9]+}/envs/{eid:[0-9]+}", project_env_rename)
+    r.add_post("/api/projects/{pid:[0-9]+}/envs/{eid:[0-9]+}/delete", project_env_delete)
     r.add_get("/api/me/usage", api_me_usage)
     r.add_get("/api/me/telegram", api_me_telegram)
     r.add_post("/api/me/telegram/link", api_me_telegram_link)

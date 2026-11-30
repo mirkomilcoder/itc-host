@@ -1,74 +1,98 @@
 import { useState } from 'react';
-import { ExternalLink, Folder, GitBranch, Plus } from 'lucide-react';
-import type { App } from '../api';
-import { ago, useData } from '../data';
-import { Empty, ErrorBox, navigate, PageHead, Skel, StateChip } from '../ui';
+import { Boxes, FolderPlus, Layers, Plus, Search } from 'lucide-react';
+import type { App, Group } from '../api';
+import { useData } from '../data';
+import { Empty, ErrorBox, navigate, Skel, SkelRows } from '../ui';
 import { useSession } from '../App';
-import NewProject from './NewProject';
+import { appState, CreateProjectDialog, MoveDialog, ServiceTable } from './groups';
 
-export function appState(a: App): string {
-  if (a.last_deploy?.state === 'running') return 'building';
-  if (a.stats) return 'running';
-  if (a.last_deploy?.state === 'failed' || a.last_deploy?.state === 'error') return 'failed';
-  return 'stopped';
-}
+export { appState } from './groups';
 
 const FILTERS: [string, string][] = [['all', 'Barchasi'], ['running', 'Ishlayapti'], ['stopped', "To'xtagan"], ['failed', 'Xato']];
+
+function ProjectCard({ g, apps }: { g: Group; apps: App[] }) {
+  const names = g.envs.flatMap((e) => e.apps);
+  const mine = apps.filter((a) => names.includes(a.name));
+  const live = mine.filter((a) => appState(a) === 'running').length;
+  const bad = mine.filter((a) => appState(a) === 'failed').length;
+  return (
+    <button className="card proj-card" onClick={() => navigate(`/project/${g.id}`)}>
+      <span className="proj-title"><Boxes size={19} strokeWidth={1.9} /><b className="truncate">{g.name}</b></span>
+      <span className="dim" style={{ fontSize: 13.5 }}>{g.envs.length === 1 ? g.envs[0].name : `${g.envs.length} ta muhit`}</span>
+      <span className="proj-status">
+        {mine.length === 0 ? <span className="chip chip-mute">Faol servis yo'q</span> : <>
+          <span className="chip chip-mute">{mine.length} ta servis</span>
+          {live > 0 && <span className="chip chip-ok">{live} ishlayapti</span>}
+          {bad > 0 && <span className="chip chip-bad">{bad} xato</span>}
+        </>}
+      </span>
+    </button>
+  );
+}
 
 export default function Projects() {
   const admin = useSession().user.role === 'admin';
   const apps = useData<{ apps: App[]; domain: string }>('/api/v1/apps', undefined, 20000);
+  const groups = useData<{ projects: Group[] }>('/api/projects', undefined, 30000);
   const [filter, setFilter] = useState('all');
+  const [q, setQ] = useState(() => new URLSearchParams(location.search).get('q')?.toLowerCase() || '');
   const [creating, setCreating] = useState(false);
-  const q = new URLSearchParams(location.search).get('q')?.toLowerCase() || '';
-  const list = (apps.data?.apps || []).filter((a) => (filter === 'all' || appState(a) === filter) && (!q || a.name.includes(q)));
-  const count = (f: string) => (apps.data?.apps || []).filter((a) => f === 'all' || appState(a) === f).length;
+  const [moving, setMoving] = useState<App | null>(null);
+
+  const all = apps.data?.apps || [];
+  const projects = groups.data?.projects || [];
+  const grouped = new Set(projects.flatMap((g) => g.envs.flatMap((e) => e.apps)));
+  const loose = all.filter((a) => !grouped.has(a.name));
+  const list = loose.filter((a) => (filter === 'all' || appState(a) === filter) && (!q || a.name.includes(q)));
+  const count = (f: string) => loose.filter((a) => f === 'all' || appState(a) === f).length;
+  const reload = () => { apps.reload(); groups.reload(); };
 
   return (
     <>
-      <PageHead icon={Folder} title={admin ? 'Loyihalar' : 'Mening loyihalarim'} sub={admin ? "Saytlar va API'lar — GitHub'dan avtomatik deploy" : "O'zingiz yaratgan va sizga ulashilgan loyihalar"}>
-        <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={18} />Yangi loyiha</button>
-      </PageHead>
-      {!admin && apps.data && apps.data.apps.length === 0 && <Empty icon={Folder} title="Hali loyiha yo'q"><button className="btn btn-primary btn-sm" onClick={() => setCreating(true)}><Plus size={16} />Birinchi loyihani yaratish</button></Empty>}
-      <div className="seg" role="group" aria-label="Holat bo'yicha filtr" style={{ alignSelf: 'flex-start' }}>
-        {FILTERS.map(([k, l]) => <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} <span style={{ opacity: 0.7 }} className="num">{apps.data ? count(k) : ''}</span></button>)}
+      <div className="page-head">
+        <div className="grow"><h1>{admin ? "Umumiy ko'rinish" : 'Mening loyihalarim'}</h1><p>Loyihalar servislarni muhitlar bo'yicha guruhlaydi — sayt, API, bot bir joyda.</p></div>
+        <button className="btn" onClick={() => setCreating(true)}><FolderPlus size={18} />Yangi loyiha</button>
+        <button className="btn btn-primary" onClick={() => navigate('/new')}><Plus size={18} />Yangi servis</button>
       </div>
-      {apps.error && <ErrorBox error={apps.error} onRetry={apps.reload} />}
-      <div className="grid g3">
-        {!apps.data && !apps.error && [0, 1, 2].map((i) => <Skel key={i} h={210} r={16} />)}
-        {list.map((a) => (
-          <article key={a.name} className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <span className="stat-icon" style={{ width: 46, height: 46, fontWeight: 700, fontSize: 16 }}>{a.name.slice(0, 2)}</span>
-              <div className="grow">
-                <h3 className="truncate" style={{ fontSize: 16 }}>{a.name}</h3>
-                {a.url ? <a className="truncate" style={{ display: 'block', fontSize: 13 }} href={a.url} target="_blank" rel="noopener noreferrer">{a.url.replace(/^https?:\/\//, '')}</a>
-                  : <span className="dim" style={{ fontSize: 13 }}>Domen yo'q (bot yoki ichki servis)</span>}
-              </div>
-              <StateChip state={appState(a)} />
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              <span className="chip chip-mute">{a.current?.type || a.type || 'auto'}</span>
-              <span className="chip chip-mute"><GitBranch size={13} />{a.branch}</span>
-              {a.my_role && <span className="chip chip-info">{{ owner: 'Egasi', deploy: 'Deploy huquqi', view: "Faqat ko'rish" }[a.my_role]}</span>}
-              {a.stats?.cpu && <span className="chip chip-mute num">CPU {a.stats.cpu}</span>}
-              {a.stats?.mem && <span className="chip chip-mute num">RAM {a.stats.mem.split('/')[0].trim()}</span>}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--muted)', fontSize: 13, marginTop: 'auto' }}>
-              <span className="grow truncate">{a.last_deploy ? `Deploy: ${ago(a.last_deploy.started)}` : 'Hali deploy qilinmagan'}</span>
-              {a.url && <a className="btn btn-sm" href={a.url} target="_blank" rel="noopener noreferrer" aria-label={`${a.name} saytini ochish`}><ExternalLink size={15} /></a>}
-              <button className="btn btn-sm" onClick={() => navigate(`/projects/${a.name}`)}>Ochish →</button>
-            </div>
-          </article>
-        ))}
-        {apps.data && (admin || list.length > 0) && (
-          <button onClick={() => setCreating(true)} style={{ minHeight: 210, border: '2px dashed #362C60', borderRadius: 16, background: 'transparent', color: 'var(--muted)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-            <Plus size={30} color="#8B5CF6" /><b style={{ color: 'var(--text)' }}>Yangi loyiha</b><span style={{ fontSize: 13 }}>GitHub repozitoriydan</span>
-          </button>
-        )}
-      </div>
-      {apps.data && list.length === 0 && filter !== 'all' && <Empty title="Bu holatda loyiha yo'q" />}
-      {creating && <NewProject onClose={() => setCreating(false)} onCreated={(n) => { setCreating(false); apps.reload(); navigate(`/projects/${n}`); }} />}
+
+      <section className="sec">
+        <h2 className="sec-title">Loyihalar</h2>
+        {groups.error && <ErrorBox error={groups.error} onRetry={groups.reload} />}
+        <div className="proj-grid">
+          {!groups.data && !groups.error && [0, 1, 2].map((i) => <Skel key={i} h={132} r={16} />)}
+          {projects.map((g) => <ProjectCard key={g.id} g={g} apps={all} />)}
+          {groups.data && (
+            <button className="proj-card proj-new" onClick={() => setCreating(true)}>
+              <Plus size={22} color="#8B5CF6" /><b>Yangi loyiha yaratish</b><span className="dim" style={{ fontSize: 13 }}>Servislarni muhitlarga ajrating</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      <section className="sec">
+        <h2 className="sec-title">Guruhlanmagan servislar</h2>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+          <div className="seg" role="group" aria-label="Holat bo'yicha filtr">
+            {FILTERS.map(([k, l]) => <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} <span style={{ opacity: 0.7 }} className="num">{apps.data ? `(${count(k)})` : ''}</span></button>)}
+          </div>
+        </div>
+        <label className="search-box">
+          <Search size={18} aria-hidden="true" />
+          <span className="sr-only">Servislarni qidirish</span>
+          <input placeholder="Servislarni qidirish" value={q} onChange={(e) => setQ(e.target.value.toLowerCase())} />
+        </label>
+        {apps.error && <ErrorBox error={apps.error} onRetry={apps.reload} />}
+        <div className="card">
+          {!apps.data && !apps.error ? <SkelRows n={3} />
+            : list.length ? <ServiceTable apps={list} onMove={groups.data ? setMoving : undefined} />
+            : all.length === 0
+              ? <Empty icon={Layers} title="Hali servis yo'q"><span>GitHub'dagi repozitoriyni bir necha bosishda ishga tushiring.</span><button className="btn btn-primary btn-sm" onClick={() => navigate('/new')}><Plus size={16} />Birinchi servisni yaratish</button></Empty>
+              : <Empty title={loose.length ? "Bu filtr bo'yicha servis yo'q" : 'Barcha servislar loyihalarga joylangan'} />}
+        </div>
+      </section>
+
+      {creating && <CreateProjectDialog onClose={() => setCreating(false)} onCreated={(g) => { setCreating(false); groups.reload(); navigate(`/project/${g.id}`); }} />}
+      {moving && <MoveDialog app={moving.name} groups={projects} current={null} onClose={() => setMoving(null)} onMoved={() => { setMoving(null); reload(); }} />}
     </>
   );
 }

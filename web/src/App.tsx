@@ -12,6 +12,8 @@ import Login from './pages/Login';
 const Home_ = lazy(() => import('./pages/Home'));
 const Projects = lazy(() => import('./pages/Projects'));
 const Project = lazy(() => import('./pages/Project'));
+const ProjectGroup = lazy(() => import('./pages/ProjectGroup'));
+const NewService = lazy(() => import('./pages/NewService'));
 const Servers = lazy(() => import('./pages/Servers'));
 const Databases = lazy(() => import('./pages/Databases'));
 const Domains = lazy(() => import('./pages/Domains'));
@@ -67,7 +69,7 @@ const TAILNET_PAGES = ['/files', '/logs', '/terminal'];
 export const roleName = (u: { owner?: boolean; level?: string; role: string }) =>
   u.owner ? 'Server egasi' : u.level === 'super' ? 'Super admin' : u.role === 'admin' ? 'Admin' : 'Dasturchi';
 /** Pages that are not menu items but belong to one. */
-const EXTRA_NEEDS: [string, Need][] = [['/projects/', 'projects']];
+const EXTRA_NEEDS: [string, Need][] = [['/projects/', 'projects'], ['/project/', 'projects'], ['/new', 'projects'], ['/new/', 'projects']];
 
 export function useCan(): (need: Need) => boolean {
   const u = useSession().user;
@@ -89,6 +91,8 @@ function route(path: string, admin: boolean, can: (need: Need) => boolean): Reac
   if (path === '/profile') return <Profile />;
   if (admin && !can(needOf(path)) && path !== '/') return NO_ACCESS;
   if (path.startsWith('/projects/')) return <Project name={decodeURIComponent(path.slice(10))} />;
+  if (path.startsWith('/project/')) return <ProjectGroup id={path.slice(9).replace(/\D/g, '')} />;
+  if (path === '/new' || path.startsWith('/new/')) return <NewService kind={path.slice(5)} />;
   if (!admin) {
     switch (path) {
       case '/': return <DevHome />;
@@ -147,7 +151,8 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
     .filter(([, items]) => items.length > 0);
   const status = useData<Status>(admin ? '/api/v1/status' : null, undefined, 15000);
   const bad = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit').length ?? 0;
-  const active = path === '/' ? '/' : path.startsWith('/admin/') ? path : '/' + path.split('/')[1];
+  // a project, a service and the new-service flow all live under "Loyihalar"
+  const active = path === '/' ? '/' : path.startsWith('/admin/') ? path : /^\/(project|new)(\/|$)/.test(path) ? '/projects' : '/' + path.split('/')[1];
   const navBtn = ([to, label, Icon]: NavItem) => (
     <button key={to} className="nav-item" aria-current={active === to ? 'page' : undefined} onClick={() => navigate(to)}>
       <Icon size={22} strokeWidth={1.9} /><span className="truncate">{label}</span>

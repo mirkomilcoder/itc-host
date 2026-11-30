@@ -98,7 +98,7 @@ export interface GEvent { id: number; ts: number; kind: string; severity: string
 export interface Deploy { id: string; app: string; by: string; state: string; step: string; started: number; finished?: number; commit?: string; message?: string; error?: string }
 export interface App {
   name: string; repo: string; branch: string; type: string | null; port: number; mem_mb: number; cpus: number; autodeploy?: number;
-  created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null; my_role?: MemberRole;
+  created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null; my_role?: MemberRole; public?: number | null;
   current: { type?: string; web?: boolean; container?: string; commit?: string } ; last_deploy: Deploy | null;
   stats: { cpu?: string; mem?: string; mem_pct?: string } | null;
 }
@@ -107,3 +107,7 @@ export interface AppDetail extends App { deploys: Deploy[]; env: EnvKey[]; root_
 export interface Database { name: string; kind: string; image: string; mem_mb: number; created_by: string; created_at: number; attached: string[]; state: string; host: string; port: number }
 export interface LogRow { ts: number; pri: number; src: string; unit: string; msg: string }
 export interface FsItem { name: string; dir: boolean; link: boolean; size: number; mtime: number; mode: string }
+
+// ---- projects: Render-style groups of services, split into environments (gateway /api/projects) ----
+export interface GroupEnv { id: number; name: string; created_at: number; apps: string[] }
+export interface Group { id: number; name: string; created_by: number; created_login: string; created_at: number; can_manage: boolean; envs: GroupEnv[] }

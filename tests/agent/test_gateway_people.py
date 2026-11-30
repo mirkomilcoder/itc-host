@@ -322,3 +322,55 @@ def test_project_terminal_only_for_deployers(tmp_path):
         finally:
             gw.APPSHELL = old
     run(tmp_path, s)
+
+
+def test_projects_group_services(tmp_path):
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        r = await c.post("/api/projects", cookies=ck, headers=h, json={"name": "  Kafe   sayti ", "env": ""})
+        p = (await r.json())["project"]
+        assert p["name"] == "Kafe sayti" and [e["name"] for e in p["envs"]] == ["Production"]
+        pid, prod = p["id"], p["envs"][0]["id"]
+        r = await c.post(f"/api/projects/{pid}/envs", cookies=ck, headers=h, json={"name": "Staging"})
+        stg = (await r.json())["id"]
+        for app_name, env in (("shop", prod), ("admin-ui", stg)):
+            r = await c.post("/api/projects/place", cookies=ck, headers=h, json={"app": app_name, "env": env})
+            assert r.status == 200
+        r = await c.get(f"/api/projects/{pid}", cookies=ck)
+        assert [e["apps"] for e in (await r.json())["envs"]] == [["shop"], ["admin-ui"]]
+        r = await c.post("/api/projects", cookies=ck, headers=h, json={"name": ""})
+        assert r.status == 400
+
+        # a developer sees another's project only through a shared service, and can't change it
+        dtok, dcsrf = as_dev(app, {"shop": "view"})
+        dck, dh = {gw.COOKIE: dtok}, {"Origin": ORIGIN, gw.CSRF_HEADER: dcsrf}
+        r = await c.get("/api/projects", cookies=dck)
+        [seen] = (await r.json())["projects"]
+        assert [e["apps"] for e in seen["envs"]] == [["shop"], []] and not seen["can_manage"]
+        for path, body in ((f"/api/projects/{pid}", {"name": "x"}), (f"/api/projects/{pid}/delete", None),
+                           ("/api/projects/place", {"app": "shop", "env": None})):
+            r = await c.post(path, cookies=dck, headers=dh, json=body)
+            assert r.status == 403, path
+        # their own project: only their own services go in
+        r = await c.post("/api/projects", cookies=dck, headers=dh, json={"name": "Mine"})
+        mine = (await r.json())["project"]
+        assert mine["can_manage"]
+        r = await c.post("/api/projects/place", cookies=dck, headers=dh, json={"app": "shop", "env": mine["envs"][0]["id"]})
+        assert r.status == 403
+        app[gw.K_PEOPLE].share("blog", DEV, "owner")
+        r = await c.post("/api/projects/place", cookies=dck, headers=dh, json={"app": "blog", "env": stg})
+        assert r.status == 404  # not their project
+        r = await c.post("/api/projects/place", cookies=dck, headers=dh, json={"app": "blog", "env": mine["envs"][0]["id"]})
+        assert r.status == 200
+
+        # the last environment stays; deleting a project only ungroups its services
+        r = await c.post(f"/api/projects/{pid}/envs/{stg}/delete", cookies=ck, headers=h)
+        assert r.status == 200
+        r = await c.post(f"/api/projects/{pid}/envs/{prod}/delete", cookies=ck, headers=h)
+        assert r.status == 400
+        r = await c.post(f"/api/projects/{pid}/delete", cookies=ck, headers=h)
+        assert r.status == 200
+        r = await c.get("/api/projects", cookies=ck)
+        assert [p["name"] for p in (await r.json())["projects"]] == ["Mine"]
+    run(tmp_path, s)
