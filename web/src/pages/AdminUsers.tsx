@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Ban, Check, Cpu, Crown, HardDrive, MemoryStick, Pencil, Plus, Trash2, UserPlus, Users } from 'lucide-react';
-import { post, type App, type Developer, type Limits } from '../api';
+import { post, type App, type Developer, type Limits, type Perm } from '../api';
 import { useSession } from '../App';
 import { ago, useData } from '../data';
 import { usePresence } from '../presence';
 import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
+import { DEFAULT_PERMS, LevelPerms, errText as staffErr, type StaffLevel } from './AdminAdmins';
 
 const ERR: Record<string, string> = {
   login: "GitHub login noto'g'ri", github_user: 'Bunday GitHub foydalanuvchi topilmadi', github: "GitHub javob bermadi, keyinroq urinib ko'ring",
-  admins_full: "Super adminlar soni to'lgan (ko'pi bilan 5 ta)", owner_only: 'Super adminni faqat server egasi tayinlaydi',
   owner: "Bu siz — server egasi, dasturchi qilib qo'shib bo'lmaydi", limit_cpu_pct: 'CPU: 10–400%', limit_mem_mb: 'RAM: 128–16384 MB', limit_disk_gb: 'Disk: 1–200 GB',
 };
 const errText = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return ERR[m] || m; };
@@ -91,6 +91,28 @@ function EditDev({ d, apps, onClose, onDone }: { d: Developer; apps: App[]; onCl
   );
 }
 
+function Promote({ d, canSuper, onClose, onDone }: { d: Developer; canSuper: boolean; onClose: () => void; onDone: () => void }) {
+  const [level, setLevel] = useState<StaffLevel>('admin');
+  const [perms, setPerms] = useState<Perm[]>(DEFAULT_PERMS);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function save() {
+    setBusy(true); setErr('');
+    try { await post(`/api/admin/users/${d.gh_id}/promote`, { level, perms }); onDone(); }
+    catch (e) { setErr(staffErr(e)); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title={`@${d.login} — adminga o'tkazish`} onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Bekor qilish</button>
+      <button className="btn btn-primary" disabled={busy} onClick={save}><Crown size={17} />{busy ? 'Saqlanmoqda…' : "O'tkazish"}</button>
+    </>}>
+      <span className="muted">U dasturchilar ro'yxatidan chiqadi va shaxsiy muhiti qulflanadi. Qayta kirganda yangi huquqlar bilan kiradi.</span>
+      <LevelPerms level={level} setLevel={setLevel} perms={perms} setPerms={setPerms} canSuper={canSuper} />
+      {err && <div className="notice notice-bad" role="alert">{err}</div>}
+    </Modal>
+  );
+}
+
 export default function AdminUsers() {
   const devs = useData<{ developers: Developer[] }>('/api/admin/users', undefined, 30000);
   const apps = useData<{ apps: App[] }>('/api/v1/apps', undefined, 60000);
@@ -98,7 +120,9 @@ export default function AdminUsers() {
   const [editing, setEditing] = useState<Developer | null>(null);
   const [msg, setMsg] = useState('');
   const list = devs.data?.developers || [];
-  const owner = useSession().user.owner;
+  const level = useSession().user.level;
+  const canPromote = level === 'owner' || level === 'super';
+  const [promoting, setPromoting] = useState<Developer | null>(null);
   const pr = usePresence();
   const isOn = (d: Developer) => (pr.live ? pr.online.has(d.gh_id) : d.online);
   const lastSeen = (d: Developer) => pr.seen[d.gh_id] || d.last_login;
@@ -110,17 +134,13 @@ export default function AdminUsers() {
     if (!confirm(`@${d.login} butunlay o'chirilsinmi? Uning sessiyalari yopiladi va loyihalarga ruxsati olinadi.`)) return;
     try { await post(`/api/admin/users/${d.gh_id}/delete`); devs.reload(); } catch (e) { setMsg(errText(e)); }
   }
-  async function promote(d: Developer) {
-    if (!confirm(`@${d.login} super admin qilinsinmi? U dasturchilar ro'yxatidan chiqadi, barcha loyihalar va server bo'limlarini ko'radi. Qayta kirgach yangi huquq ishlaydi.`)) return;
-    try { await post(`/api/admin/users/${d.gh_id}/promote`); setMsg(''); devs.reload(); } catch (e) { setMsg(errText(e)); }
-  }
 
   return (
     <>
       <PageHead icon={Users} title="Dasturchilar" sub="Kim panelga kira oladi, qancha resurs oladi va qaysi loyihalarni ko'radi">
         <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={18} />Dasturchi qo'shish</button>
       </PageHead>
-      <div className="notice notice-warn">Dasturchilar faqat o'zlariga ulashilgan loyihalarni ko'radi. Terminal, fayllar, server loglari, sozlamalar va bu bo'lim — faqat sizga (server egasi).</div>
+      <div className="notice notice-warn">Dasturchilar faqat o'zlariga ulashilgan loyihalarni ko'radi. Terminal, fayllar, server loglari va sozlamalar ularga yopiq.</div>
       {msg && <div className="notice notice-bad" role="alert">{msg}</div>}
       {devs.error && <ErrorBox error={devs.error} onRetry={devs.reload} />}
       <Card title={`Dasturchilar${devs.data ? ` · ${list.length}` : ''}`}>
@@ -137,12 +157,13 @@ export default function AdminUsers() {
             <span className="chip chip-mute num"><MemoryStick size={13} />{d.mem_mb} MB</span>
             <span className="chip chip-mute num"><HardDrive size={13} />{d.disk_gb} GB</span>
             <button className="btn btn-sm" onClick={() => setEditing(d)}><Pencil size={14} />Sozlash</button>
-            {owner && <button className="btn btn-sm" onClick={() => promote(d)}><Crown size={14} />Super admin qilish</button>}
+            {canPromote && <button className="btn btn-sm" onClick={() => setPromoting(d)}><Crown size={14} />Adminga o'tkazish</button>}
             <button className="btn btn-sm" onClick={() => toggle(d)}>{d.disabled ? <><Check size={14} />Faollashtirish</> : <><Ban size={14} />Bloklash</>}</button>
             <button className="btn btn-sm btn-danger" onClick={() => remove(d)} aria-label={`@${d.login} ni o'chirish`}><Trash2 size={14} /></button>
           </div>
         ))}
       </Card>
+      {promoting && <Promote d={promoting} canSuper={level === 'owner'} onClose={() => setPromoting(null)} onDone={() => { setPromoting(null); setMsg(''); devs.reload(); }} />}
       {adding && <AddDev onClose={() => setAdding(false)} onDone={() => { setAdding(false); devs.reload(); }} />}
       {editing && <EditDev d={editing} apps={apps.data?.apps || []} onClose={() => { setEditing(null); devs.reload(); }} onDone={() => { setEditing(null); devs.reload(); }} />}
     </>

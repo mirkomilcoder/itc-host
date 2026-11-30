@@ -21,7 +21,7 @@ from aiohttp import ClientSession, ClientTimeout, UnixConnector, web
 
 from . import config as cfgmod
 from .guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
-from .people import MEMBER_ROLES, People
+from .people import LEVELS, MEMBER_ROLES, PERMS, People, clean_perms
 from .bot import Bot, Links
 from .presence import Presence
 from .sites import Site, Sites
@@ -57,6 +57,7 @@ K_HTTP = web.AppKey("http", ClientSession)
 # per-request session (RequestKey exists in aiohttp >= 3.12; plain str key before that)
 K_SESS = web.RequestKey("session", Session) if hasattr(web, "RequestKey") else "session"
 K_ROLE = web.RequestKey("role", str) if hasattr(web, "RequestKey") else "role"
+K_LEVEL = web.RequestKey("level", str) if hasattr(web, "RequestKey") else "level"
 K_SITE = web.RequestKey("site", Site) if hasattr(web, "RequestKey") else "site"
 PRE_COOKIE = "__Host-itc_pre"
 HANDOFF_TTL = 60
@@ -109,13 +110,52 @@ def current(req: web.Request) -> Session | None:
 
 
 def role_of(app: web.Application, gh_id: int) -> str | None:
-    """admin = the owner (ITC_ALLOWED_GITHUB_IDS) or the super admin the owner added,
-    developer = added by an admin, else nobody."""
+    """admin = panel staff (the owner, a super admin or an admin), developer = added by staff, else nobody."""
     if gh_id in app[K_CFG].allowed_ids or app[K_PEOPLE].is_admin(gh_id):
         return "admin"
     if app[K_PEOPLE].is_developer(gh_id):
         return "developer"
     return None
+
+
+def staff_of(app: web.Application, gh_id: int) -> tuple[str, frozenset[str]] | None:
+    """(level, perms): owner and super admins hold every perm; an admin only the ones it was given."""
+    if gh_id in app[K_CFG].allowed_ids:
+        return "owner", frozenset(PERMS)
+    return app[K_PEOPLE].staff(gh_id)
+
+
+def bot_role(app: web.Application, gh_id: int) -> str | None:
+    """The bot shows server-wide info, so an admin counts as staff there only with projects + monitoring."""
+    role = role_of(app, gh_id)
+    if role == "admin":
+        st = staff_of(app, gh_id)
+        if st is None or not {"projects", "monitoring"} <= st[1]:
+            return None
+    return role
+
+
+# what a limited admin needs for a path: a perm, "" = any staff, None = owner / super admins only
+STAFF_ANY = ("/api/session", "/auth/logout", "/api/presence", "/api/me/")
+PERM_PATHS = (
+    ("/api/v1/apps", "projects"), ("/api/v1/databases", "projects"), ("/api/apps/", "projects"),
+    ("/api/v1/history", "monitoring"), ("/api/v1/events", "monitoring"), ("/api/logs", "monitoring"),
+    ("/api/v1/tunnel", "domains"), ("/api/terminal", "terminal"), ("/api/fs/", "files"),
+    ("/api/admin/users", "developers"), ("/api/admin/share", "developers"), ("/api/admin/members", "developers"),
+    ("/api/admin/bot", "bot"), ("/api/admin/audit", "audit"), ("/api/sessions", "sessions"),
+    ("/api/v1/users", "sessions"),
+)
+
+
+def admin_may(method: str, path: str, perms: frozenset[str]) -> bool:
+    if path in STAFF_ANY or path.startswith("/api/me/") or (method == "GET" and path == "/api/v1/status"):
+        return True
+    if method == "GET" and path == "/api/v1/apps" and "developers" in perms:
+        return True  # the developers page lists projects to share
+    for prefix, perm in PERM_PATHS:
+        if path == prefix or path.startswith(prefix if prefix.endswith("/") else prefix + "/"):
+            return perm in perms
+    return False
 
 
 def audit(req: web.Request, action: str, target: str = "", detail: str = "", ok: bool = True) -> None:
@@ -147,6 +187,13 @@ async def security(req: web.Request, handler):
             raise web.HTTPUnauthorized(text='{"error":"login"}', content_type="application/json")
         if role != "admin" and path not in DEV_PATHS and not path.startswith(DEV_PREFIXES):
             raise web.HTTPForbidden(text='{"error":"admin"}', content_type="application/json")
+        level = ""
+        if role == "admin":
+            st = staff_of(req.app, sess.gh_id)
+            level = st[0] if st else "admin"
+            if level == "admin" and not admin_may(req.method, path, st[1] if st else frozenset()):
+                raise web.HTTPForbidden(text='{"error":"perm"}', content_type="application/json")
+        req[K_LEVEL] = level
         if role == "admin" and site.page == "developer" and path not in ("/api/session", "/auth/logout", "/api/presence"):
             raise web.HTTPForbidden(text='{"error":"developer_portal"}', content_type="application/json")
         if site.public and (path.startswith(TAILNET_ONLY) or (path == "/api/terminal" and role == "admin")):
@@ -340,6 +387,9 @@ async def api_session(req: web.Request) -> web.Response:
     site: Site = req[K_SITE]
     me: dict = {"role": req[K_ROLE], "owner": s.gh_id in req.app[K_CFG].allowed_ids,
                 "site": {"page": site.page, "public": site.public}}
+    if me["role"] == "admin":
+        st = staff_of(req.app, s.gh_id)
+        me.update(level=st[0] if st else "admin", perms=sorted(st[1]) if st else [])
     if me["role"] == "developer":
         d = next((d for d in req.app[K_PEOPLE].developers() if d["gh_id"] == s.gh_id), {})
         me.update(limits={k: d.get(k) for k in ("cpu_pct", "mem_mb", "disk_gb")}, projects=d.get("projects", {}))
@@ -623,7 +673,8 @@ async def github_user(req: web.Request, login: str) -> dict:
     return gh
 
 
-MAX_ADMINS = 5  # the owner + four more
+MAX_SUPERS = 5  # the owner + four super admins
+MAX_STAFF_ADMINS = 30
 
 
 def owner_only(req: web.Request) -> None:
@@ -631,22 +682,50 @@ def owner_only(req: web.Request) -> None:
         raise jerr(web.HTTPForbidden, "owner_only")
 
 
+def may_manage(req: web.Request, level: str) -> None:
+    """Only the owner touches super admins; the owner and super admins manage admins."""
+    if level == "super":
+        owner_only(req)
+    elif req[K_LEVEL] not in ("owner", "super"):
+        raise jerr(web.HTTPForbidden, "super_only")
+
+
+def room_for(req: web.Request, level: str) -> None:
+    cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
+    if level == "super" and len(cfg.allowed_ids) + len(people.admins("super")) >= MAX_SUPERS:
+        raise jerr(web.HTTPConflict, "admins_full")
+    if level == "admin" and len(people.admins("admin")) >= MAX_STAFF_ADMINS:
+        raise jerr(web.HTTPConflict, "staff_full")
+
+
+def wanted_level(doc: dict) -> str:
+    level = doc.get("level", "admin")
+    if level not in LEVELS:
+        raise jerr(web.HTTPBadRequest, "level")
+    return level
+
+
 async def admin_admins(req: web.Request) -> web.Response:
     cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
+    if req[K_LEVEL] not in ("owner", "super"):
+        raise jerr(web.HTTPForbidden, "super_only")
     online = set(req.app[K_PRESENCE].online())
     extra = people.admins()
     for a in extra:
         a["online"] = a["gh_id"] in online
-    return web.json_response({"owner_ids": sorted(cfg.allowed_ids), "admins": extra,
-                              "max": MAX_ADMINS, "can_manage": req[K_SESS].gh_id in cfg.allowed_ids})
+    owner = req[K_LEVEL] == "owner"
+    return web.json_response({"owner_ids": sorted(cfg.allowed_ids), "admins": extra, "max": MAX_SUPERS,
+                              "perms": list(PERMS), "can_manage": owner, "can_manage_supers": owner,
+                              "can_manage_admins": True})
 
 
 async def admin_add_admin(req: web.Request) -> web.Response:
-    owner_only(req)
     cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
-    if len(cfg.allowed_ids) + len(people.admins()) >= MAX_ADMINS:
-        raise jerr(web.HTTPConflict, "admins_full")
-    login = str((await _json(req)).get("login", "")).strip().lstrip("@")
+    doc = await _json(req)
+    level = wanted_level(doc)
+    may_manage(req, level)
+    room_for(req, level)
+    login = str(doc.get("login", "")).strip().lstrip("@")
     if not GH_LOGIN.match(login):
         raise jerr(web.HTTPBadRequest, "login")
     gh = await github_user(req, login)
@@ -654,35 +733,62 @@ async def admin_add_admin(req: web.Request) -> web.Response:
         raise jerr(web.HTTPConflict, "already_admin")
     was_dev = people.is_developer(gh["id"])
     people.add_admin(gh["id"], str(gh["login"])[:64], str(gh.get("name") or gh["login"])[:80],
-                     str(gh.get("avatar_url", ""))[:300], req[K_SESS].login)
+                     str(gh.get("avatar_url", ""))[:300], req[K_SESS].login, level, doc.get("perms"))
     req.app[K_SESSIONS].delete_user(gh["id"])  # re-login picks up the new role
+    req.app[K_BOT].admins_changed()
     if was_dev:
         await devenv("lock", gh["id"])
-    audit(req, "admin.add", "@" + str(gh["login"]))
+    audit(req, "admin.add", "@" + str(gh["login"]), level)
     return web.json_response({"ok": True, "gh_id": gh["id"], "login": gh["login"]})
 
 
+async def admin_update_admin(req: web.Request) -> web.Response:
+    """Change an admin's perms, or (owner only) move someone between admin and super admin."""
+    people = req.app[K_PEOPLE]
+    gh_id = int(req.match_info["gh_id"])
+    st = people.staff(gh_id)
+    if st is None:
+        raise jerr(web.HTTPNotFound, "user")
+    doc = await _json(req)
+    level = doc.get("level", st[0])
+    if level not in LEVELS:
+        raise jerr(web.HTTPBadRequest, "level")
+    may_manage(req, st[0])
+    may_manage(req, level)
+    if level != st[0]:
+        room_for(req, level)
+    perms = doc.get("perms")
+    people.set_admin(gh_id, level, clean_perms(perms) if perms is not None else None)
+    req.app[K_BOT].admins_changed()
+    audit(req, "admin.update", str(gh_id), json.dumps({"level": level, "perms": perms})[:300])
+    return web.json_response({"ok": True})
+
+
 async def admin_promote_user(req: web.Request) -> web.Response:
-    """Owner turns an existing developer into a super admin (no GitHub lookup: the row already has it)."""
-    owner_only(req)
-    cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
+    """Turn an existing developer into an admin or super admin (no GitHub lookup: the row already has it)."""
+    people = req.app[K_PEOPLE]
+    doc = await _json(req) if req.can_read_body else {}
+    level = wanted_level({"level": "super", **doc})
+    may_manage(req, level)
     gh_id = int(req.match_info["gh_id"])
     d = people.get(gh_id)
     if d is None:
         raise jerr(web.HTTPNotFound, "user")
-    if len(cfg.allowed_ids) + len(people.admins()) >= MAX_ADMINS:
-        raise jerr(web.HTTPConflict, "admins_full")
-    people.add_admin(gh_id, d["login"], d["name"], d["avatar"], req[K_SESS].login)
+    room_for(req, level)
+    people.add_admin(gh_id, d["login"], d["name"], d["avatar"], req[K_SESS].login, level, doc.get("perms"))
     req.app[K_SESSIONS].delete_user(gh_id)  # re-login picks up the new role
     req.app[K_BOT].admins_changed()
     await devenv("lock", gh_id)
-    audit(req, "admin.promote", "@" + d["login"])
+    audit(req, "admin.promote", "@" + d["login"], level)
     return web.json_response({"ok": True})
 
 
 async def admin_remove_admin(req: web.Request) -> web.Response:
-    owner_only(req)
     gh_id = int(req.match_info["gh_id"])
+    st = req.app[K_PEOPLE].staff(gh_id)
+    if st is None:
+        raise jerr(web.HTTPNotFound, "user")
+    may_manage(req, st[0])
     if not req.app[K_PEOPLE].remove_admin(gh_id):
         raise jerr(web.HTTPNotFound, "user")
     req.app[K_SESSIONS].delete_user(gh_id)
@@ -978,7 +1084,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
             return None
 
     app[K_BOT] = Bot(cfg.state_dir, app[K_PEOPLE], Links(app[K_PEOPLE].db), agent_get,
-                     lambda gh_id: role_of(app, gh_id), lambda: app[K_SITES].login_origin)
+                     lambda gh_id: bot_role(app, gh_id), lambda: app[K_SITES].login_origin)
     watch_tasks: set[asyncio.Task] = set()
 
     def admins_changed() -> None:
@@ -1017,6 +1123,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_route("POST", "/api/v1/{tail:.+}", api_agent)
     r.add_get("/api/admin/admins", admin_admins)
     r.add_post("/api/admin/admins", admin_add_admin)
+    r.add_post("/api/admin/admins/{gh_id:[0-9]+}", admin_update_admin)
     r.add_post("/api/admin/admins/{gh_id:[0-9]+}/delete", admin_remove_admin)
     r.add_get("/api/admin/users", admin_users)
     r.add_post("/api/admin/users", admin_add_user)

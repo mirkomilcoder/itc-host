@@ -19,9 +19,9 @@ export default function Team() {
     <>
       <PageHead icon={Users} title="Sessiyalar" sub="Kim hozir panelga kirgan va server foydalanuvchilari" />
       <div className="grid g3">
-        {[['Super admin', 'chip-info', "Hamma narsa: barcha foydalanuvchilar, loyihalar, domenlar, loglar. Faqat server egasi (@mirkomilcoder)."],
-          ['Dasturchi', 'chip-ok', "Faqat o'z muhiti: o'z loyihalari, o'z CPU/RAM ulushi, hamkor qilingan loyihalar. Admin qismiga kira olmaydi."],
-          ['Kuzatuvchi', 'chip-mute', "Faqat ko'rish: holat va monitoring."]].map(([n, c, d]) => (
+        {[['Super admin', 'chip-info', "Hamma narsa: loyihalar, server, dasturchilar, adminlar. Faqat super adminlarni server egasi boshqaradi."],
+          ['Admin', 'chip-warn', "Faqat super admin bergan huquqlar: masalan loyihalar va monitoring."],
+          ['Dasturchi', 'chip-ok', "Faqat o'z muhiti: o'z loyihalari, o'z CPU/RAM ulushi, hamkor qilingan loyihalar."]].map(([n, c, d]) => (
           <div key={n} className="card card-pad"><span className={`chip ${c}`}>{n}</span><p className="muted" style={{ margin: '10px 0 0', fontSize: 13.5 }}>{d}</p></div>
         ))}
       </div>

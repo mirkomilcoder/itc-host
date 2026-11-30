@@ -1,9 +1,9 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  Activity, Bell, BookOpen, Bot, Cpu, Crown, Database, FileText, Folder, FolderOpen, Globe, Home, LockKeyhole, LogOut, Menu, MonitorSmartphone,
+  Activity, Bell, BookOpen, Bot, Cpu, Database, FileText, Folder, FolderOpen, Globe, Home, LogOut, Menu, MonitorSmartphone,
   Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, UserCog, type LucideIcon,
 } from 'lucide-react';
-import { onSessionLost, post, probeSession, setCsrf, type SessionInfo, type Status } from './api';
+import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo, type Status } from './api';
 import { useBusy, useData } from './data';
 import { startPresence, stopPresence } from './presence';
 import { Link, Logo, navigate, Skel, usePath } from './ui';
@@ -44,25 +44,52 @@ function hideSplash() {
 export const useSession = () => useContext(SessionCtx)!;
 
 type NavItem = [string, string, LucideIcon];
-const NAV: NavItem[] = [
-  ['/', 'Bosh sahifa', Home], ['/projects', 'Loyihalar', Folder], ['/servers', 'Serverlar', Server],
-  ['/databases', "Ma'lumotlar bazalari", Database], ['/domains', 'Domenlar', Globe], ['/ssl', 'SSL Sertifikatlar', LockKeyhole],
-  ['/monitoring', 'Monitoring', Activity], ['/logs', 'Loglar', FileText], ['/files', 'Fayllar', FolderOpen],
-  ['/terminal', 'Terminal', SquareTerminal],
+/** What a staff page needs: a permission, or 'super' = owner and super admins only. */
+type Need = Perm | 'super' | null;
+type StaffItem = [string, string, LucideIcon, Need];
+const STAFF_NAV: [string | null, StaffItem[]][] = [
+  [null, [['/', 'Bosh sahifa', Home, null]]],
+  ['Ishlar', [
+    ['/projects', 'Loyihalar', Folder, 'projects'], ['/databases', "Ma'lumotlar bazalari", Database, 'projects'],
+    ['/domains', 'Domenlar va SSL', Globe, 'domains'],
+  ]],
+  ['Server', [
+    ['/monitoring', 'Monitoring', Activity, 'monitoring'], ['/servers', 'Serverlar', Server, 'monitoring'],
+    ['/logs', 'Loglar', FileText, 'monitoring'], ['/files', 'Fayllar', FolderOpen, 'files'], ['/terminal', 'Terminal', SquareTerminal, 'terminal'],
+  ]],
+  ['Boshqaruv', [
+    ['/admin/admins', 'Adminlar', ShieldCheck, 'super'], ['/admin/users', 'Dasturchilar', UserCog, 'developers'],
+    ['/admin/audit', 'Faoliyat jurnali', ScrollText, 'audit'], ['/team', 'Sessiyalar', MonitorSmartphone, 'sessions'],
+    ['/admin/bot', 'Telegram bot', Bot, 'bot'], ['/settings', 'Sozlamalar', Settings, 'super'],
+  ]],
 ];
-/** Owner-only section, shown under its own heading. */
-const ADMIN_NAV: NavItem[] = [
-  ['/admin/admins', 'Adminlar', ShieldCheck], ['/admin/users', 'Dasturchilar', UserCog], ['/admin/audit', 'Faoliyat jurnali', ScrollText], ['/admin/bot', 'Telegram bot', Bot],
-  ['/team', 'Sessiyalar', MonitorSmartphone], ['/settings', 'Sozlamalar', Settings],
-];
+const STAFF_ITEMS = STAFF_NAV.flatMap(([, items]) => items);
+const TAILNET_PAGES = ['/files', '/logs', '/terminal'];
+export const roleName = (u: { owner?: boolean; level?: string; role: string }) =>
+  u.owner ? 'Server egasi' : u.level === 'super' ? 'Super admin' : u.role === 'admin' ? 'Admin' : 'Dasturchi';
+/** Pages that are not menu items but belong to one. */
+const EXTRA_NEEDS: [string, Need][] = [['/projects/', 'projects'], ['/ssl', 'domains']];
+
+export function useCan(): (need: Need) => boolean {
+  const u = useSession().user;
+  const full = u.level === 'owner' || u.level === 'super';
+  return (need) => need === null || full || (need !== 'super' && !!u.perms?.includes(need));
+}
+function needOf(path: string): Need {
+  const hit = STAFF_ITEMS.find(([to]) => to === path) ?? EXTRA_NEEDS.find(([p]) => path === p || (p.endsWith('/') && path.startsWith(p)));
+  return hit ? hit[hit.length - 1] as Need : 'super';
+}
 const DEV_NAV: NavItem[] = [
   ['/', 'Bosh sahifa', Home], ['/projects', 'Loyihalarim', Folder], ['/deploys', 'Deploylar', Rocket], ['/logs', 'Loglar', FileText],
   ['/usage', 'Resurslar', Cpu], ['/terminal', 'Terminal', SquareTerminal], ['/guide', "Qo'llanma", BookOpen],
 ];
 
-function route(path: string, admin: boolean): ReactNode {
-  if (path.startsWith('/projects/')) return <Project name={decodeURIComponent(path.slice(10))} />;
+const NO_ACCESS = <div className="empty"><b>Bu bo'limga ruxsatingiz yo'q</b><span>Kerak bo'lsa super admindan huquq so'rang.</span><Link to="/">Bosh sahifaga</Link></div>;
+
+function route(path: string, admin: boolean, can: (need: Need) => boolean): ReactNode {
   if (path === '/profile') return <Profile />;
+  if (admin && !can(needOf(path)) && path !== '/') return NO_ACCESS;
+  if (path.startsWith('/projects/')) return <Project name={decodeURIComponent(path.slice(10))} />;
   if (!admin) {
     switch (path) {
       case '/': return <DevHome />;
@@ -80,7 +107,9 @@ function route(path: string, admin: boolean): ReactNode {
     case '/admin/audit': return <AdminAudit />;
     case '/admin/admins': return <AdminAdmins />;
     case '/admin/bot': return <AdminBot />;
-    case '/': return <Home_ />;
+    case '/': return can('monitoring') ? <Home_ /> : can('projects') ? <Projects /> : (
+      <div className="empty"><b>Xush kelibsiz!</b><span>Chap menyuda sizga ochilgan bo'limlar turibdi.</span></div>
+    );
     case '/projects': return <Projects />;
     case '/servers': return <Servers />;
     case '/databases': return <Databases />;
@@ -113,8 +142,11 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
   const u = session.user;
   const admin = u.role === 'admin';
   const pub = !!u.site?.public;
-  // public (Cloudflare) domains: owner tools stay on Tailscale only
-  const nav = pub ? NAV.filter(([to]) => !['/files', '/logs', '/terminal'].includes(to)) : NAV;
+  const can = useCan();
+  // public (Cloudflare) domains: server tools stay on Tailscale only
+  const groups = STAFF_NAV
+    .map(([title, items]) => [title, items.filter(([to, , , need]) => can(need) && !(pub && TAILNET_PAGES.includes(to)))] as const)
+    .filter(([, items]) => items.length > 0);
   const status = useData<Status>(admin ? '/api/v1/status' : null, undefined, 15000);
   const bad = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit').length ?? 0;
   const active = path === '/' ? '/' : path.startsWith('/admin/') ? path : '/' + path.split('/')[1];
@@ -134,7 +166,12 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
       <nav className={`side ${open ? 'open' : ''}`} aria-label="Asosiy menyu">
         <Link to="/" className="brand"><Logo size={50} /><b>ITC-<span>HOST</span></b></Link>
         <div className="side-scroll">
-          {(admin ? nav : DEV_NAV).map(navBtn)}
+          {admin ? groups.map(([title, items]) => (
+            <div key={title || 'top'} className="nav-group">
+              {title && <div className="nav-sec">{title}</div>}
+              {items.map(([to, label, Icon]) => navBtn([to, label, Icon]))}
+            </div>
+          )) : DEV_NAV.map(navBtn)}
           {!admin && u.limits && (
             <button className="side-status" style={{ borderColor: '#2A2350', background: '#120E24', textAlign: 'left', color: 'inherit', width: '100%' }} onClick={() => navigate('/usage')}>
               <b style={{ fontSize: 13 }}>Sizning ulushingiz</b>
@@ -151,11 +188,10 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           </div>}
         </div>
         <div className="side-pin">
-          {admin && <><div className="nav-sec"><Crown size={13} />Super admin</div>{ADMIN_NAV.map(navBtn)}</>}
           <div className="side-user">
             <button className="avatar" style={{ border: 0, padding: 0, color: 'inherit' }} onClick={() => navigate('/profile')} aria-label="Profil">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</button>
             <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
-              <b className="truncate">{u.name}</b><span className="dim truncate" style={{ fontSize: 12 }}>@{u.login} · {u.owner ? 'Server egasi' : admin ? 'Super admin' : 'Dasturchi'}</span>
+              <b className="truncate">{u.name}</b><span className="dim truncate" style={{ fontSize: 12 }}>@{u.login} · {roleName(u)}</span>
             </span>
             <button className="icon-btn" style={{ width: 38, height: 38 }} onClick={onLogout} aria-label="Chiqish" title="Chiqish"><LogOut size={18} /></button>
           </div>
@@ -169,7 +205,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           <form className="search" role="search" onSubmit={(e) => {
             e.preventDefault();
             const q = String(new FormData(e.currentTarget).get('q') || '').trim().toLowerCase();
-            const hit = (admin ? [...NAV, ...ADMIN_NAV] : DEV_NAV).find(([, l]) => l.toLowerCase().includes(q));
+            const hit = (admin ? groups.flatMap(([, items]) => items) : DEV_NAV).find(([, l]) => l.toLowerCase().includes(q));
             if (hit) navigate(hit[0]); else if (q) navigate(`/projects?q=${encodeURIComponent(q)}`);
           }}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
@@ -177,16 +213,16 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
             <input id="gq" name="q" placeholder="Qidiruv… (loyiha, bo'lim)" autoComplete="off" />
           </form>
           <span className="grow" />
-          {admin && <button className="icon-btn" aria-label="Hodisalar" onClick={() => navigate('/monitoring')}><Bell size={20} />{bad > 0 && <span className="dot-red" />}</button>}
+          {admin && can('monitoring') && <button className="icon-btn" aria-label="Hodisalar" onClick={() => navigate('/monitoring')}><Bell size={20} />{bad > 0 && <span className="dot-red" />}</button>}
           <button className="user-pill" onClick={() => navigate('/profile')} aria-label="Profil">
             <span className="avatar">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</span>
             <span className="user-name truncate" style={{ maxWidth: 160 }}>{u.name}</span>
           </button>
         </header>
         <Suspense fallback={<PageFallback />}>
-          <div className="content" key={path}>{pub && admin && ['/files', '/logs', '/terminal'].includes(path)
+          <div className="content" key={path}>{pub && admin && TAILNET_PAGES.includes(path)
             ? <div className="empty"><b>Xavfsizlik uchun bu bo'lim faqat Tailscale orqali ochiladi</b><span>Terminal, fayllar va server loglari internetdagi domendan yopiq.</span></div>
-            : route(path, admin)}</div>
+            : route(path, admin, can)}</div>
         </Suspense>
       </div>
     </div>

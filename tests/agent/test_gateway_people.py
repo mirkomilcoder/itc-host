@@ -145,15 +145,15 @@ def test_second_super_admin(tmp_path):
         assert me["role"] == "admin" and me["owner"] is False
         r = await c.get("/api/admin/users", cookies=ck)
         assert r.status == 200  # a full super admin...
-        r = await c.post("/api/admin/admins", cookies=ck, headers=h, json={"login": "third"})
-        assert r.status == 403  # ...but cannot add admins
-        r = await c.post("/api/admin/admins/42/delete", cookies=ck, headers=h)
-        assert r.status == 403  # nor remove anyone
+        r = await c.post("/api/admin/admins", cookies=ck, headers=h, json={"login": "third", "level": "super"})
+        assert r.status == 403  # ...but cannot add super admins
+        r = await c.post("/api/admin/admins/56/delete", cookies=ck, headers=h)
+        assert r.status == 403  # nor remove one
         otok, ocsrf = login(app)
         ock, oh = {gw.COOKIE: otok}, {"Origin": ORIGIN, gw.CSRF_HEADER: ocsrf}
         body = await (await c.get("/api/admin/admins", cookies=ock)).json()
         assert body["can_manage"] and len(body["admins"]) == 4 and body["max"] == 5
-        r = await c.post("/api/admin/admins", cookies=ock, headers=oh, json={"login": "sixth"})
+        r = await c.post("/api/admin/admins", cookies=ock, headers=oh, json={"login": "sixth", "level": "super"})
         assert r.status == 409  # owner + 4 = full, before even asking GitHub
         r = await c.post("/api/admin/admins/55/delete", cookies=ock, headers=oh)
         assert r.status == 200
@@ -188,6 +188,70 @@ def test_promote_developer_to_super_admin(tmp_path):
         r = await c.post("/api/admin/users/78/promote", cookies=ock, headers=oh)
         assert r.status == 409 and people.is_developer(78)  # owner + 4 = full
     run(tmp_path, s)
+
+
+def test_admin_levels_and_perms(tmp_path):
+    """Super admin manages admins (not super admins); an admin reaches only its perms."""
+    async def s(app, c):
+        people = app[gw.K_PEOPLE]
+        people.add_admin(55, "boss", "Boss", "", "mirkomilcoder")  # super by default
+        people.add_admin(60, "ops", "Ops", "", "boss", "admin", None)  # default perms
+        people.add(77, "dev", "Dev", "", "mirkomilcoder")
+        stok, scsrf = login(app, gh_id=55)
+        sk, sh = {gw.COOKIE: stok}, {"Origin": ORIGIN, gw.CSRF_HEADER: scsrf}
+        atok, _ = login(app, gh_id=60)
+        ak = {gw.COOKIE: atok}
+
+        me = (await (await c.get("/api/session", cookies=ak)).json())["user"]
+        assert me["role"] == "admin" and me["level"] == "admin" and me["perms"] == ["monitoring", "projects"]
+        sme = (await (await c.get("/api/session", cookies=sk)).json())["user"]
+        assert sme["level"] == "super" and len(sme["perms"]) == len(gw.PERMS)
+        # the admin: projects + monitoring only
+        for path in ("/api/fs/list", "/api/terminal", "/api/admin/users", "/api/admin/audit", "/api/admin/bot",
+                     "/api/v1/tunnel", "/api/sessions", "/api/admin/admins", "/api/v1/settings"):
+            assert (await c.get(path, cookies=ak)).status == 403, path
+        assert gw.admin_may("GET", "/api/v1/apps/shop", frozenset({"projects"}))
+        assert gw.admin_may("GET", "/api/v1/history", frozenset({"monitoring"}))
+        assert not gw.admin_may("GET", "/api/v1/appsx", frozenset({"projects"}))
+        assert gw.admin_may("GET", "/api/v1/status", frozenset())
+
+        # super admin: give the admin the developers page, then promote a developer to admin
+        r = await c.post("/api/admin/admins/60", cookies=sk, headers=sh, json={"perms": ["projects", "developers", "bogus"]})
+        assert r.status == 200 and people.staff(60) == ("admin", frozenset({"projects", "developers"}))
+        assert (await c.get("/api/admin/users", cookies=ak)).status == 200
+        r = await c.post("/api/admin/users/77/promote", cookies=sk, headers=sh, json={"level": "admin", "perms": ["files"]})
+        assert r.status == 200 and people.staff(77) == ("admin", frozenset({"files"}))
+        # ...but cannot make super admins, change one, or turn an admin into one
+        r = await c.post("/api/admin/admins/60", cookies=sk, headers=sh, json={"level": "super"})
+        assert r.status == 403
+        r = await c.post("/api/admin/admins/55", cookies=sk, headers=sh, json={"perms": []})
+        assert r.status == 403
+        r = await c.post("/api/admin/admins/77/delete", cookies=sk, headers=sh)
+        assert r.status == 200 and people.staff(77) is None
+        # a limited admin manages nobody, even with the developers perm
+        atok, acsrf = login(app, gh_id=60)
+        r = await c.post("/api/admin/users/77/promote", cookies={gw.COOKIE: atok},
+                         headers={"Origin": ORIGIN, gw.CSRF_HEADER: acsrf}, json={"level": "admin"})
+        assert r.status in (403, 404)
+        # owner moves the admin up to super
+        otok, ocsrf = login(app)
+        r = await c.post("/api/admin/admins/60", cookies={gw.COOKIE: otok},
+                         headers={"Origin": ORIGIN, gw.CSRF_HEADER: ocsrf}, json={"level": "super"})
+        assert r.status == 200 and people.staff(60)[0] == "super"
+        assert gw.bot_role(app, 60) == "admin"
+    run(tmp_path, s)
+
+
+def test_old_admin_rows_become_super(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(str(tmp_path / "p.db"))
+    db.execute("CREATE TABLE admins (gh_id INTEGER PRIMARY KEY, login TEXT, name TEXT, avatar TEXT,"
+               " added_by TEXT, added_at INTEGER, last_login INTEGER)")
+    db.execute("INSERT INTO admins (gh_id, login) VALUES (5, 'old')")
+    db.commit()
+    db.close()
+    p = People(tmp_path / "p.db")
+    assert p.staff(5)[0] == "super" and p.admins()[0]["level"] == "super"
 
 
 def test_presence_online_until_last_tab_closes():

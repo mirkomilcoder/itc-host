@@ -14,6 +14,16 @@ from pathlib import Path
 MEMBER_ROLES = ("view", "deploy", "owner")  # ordered: each includes the ones before
 LIMITS = {"cpu_pct": (10, 400), "mem_mb": (128, 16384), "disk_gb": (1, 200)}
 DEFAULT_LIMITS = {"cpu_pct": 100, "mem_mb": 1024, "disk_gb": 5}
+# panel staff: a super admin can do everything except manage super admins; an admin only what perms allow
+LEVELS = ("super", "admin")
+PERMS = ("projects", "monitoring", "developers", "domains", "terminal", "files", "bot", "audit", "sessions")
+DEFAULT_ADMIN_PERMS = ("projects", "monitoring")
+
+
+def clean_perms(raw) -> list[str]:
+    if not isinstance(raw, (list, tuple)):
+        return list(DEFAULT_ADMIN_PERMS)
+    return [p for p in PERMS if p in raw]
 
 
 class People:
@@ -34,28 +44,59 @@ class People:
             "CREATE TABLE IF NOT EXISTS admins (gh_id INTEGER PRIMARY KEY, login TEXT, name TEXT, avatar TEXT,"
             " added_by TEXT, added_at INTEGER, last_login INTEGER);"
         )
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(admins)")}
+        if "level" not in cols:  # rows from before admin levels were super admins
+            self.db.execute("ALTER TABLE admins ADD COLUMN level TEXT DEFAULT 'super'")
+        if "perms" not in cols:
+            self.db.execute("ALTER TABLE admins ADD COLUMN perms TEXT DEFAULT ''")
         try:
             path.chmod(0o600)
         except OSError:
             pass
 
-    # ---- extra super admins (the owner adds them; the owner itself lives in gateway.env)
+    # ---- panel staff: super admins and admins (the owner itself lives in gateway.env)
 
     def is_admin(self, gh_id: int) -> bool:
         return self.db.execute("SELECT 1 FROM admins WHERE gh_id=?", (gh_id,)).fetchone() is not None
 
-    def add_admin(self, gh_id: int, login: str, name: str, avatar: str, by: str) -> None:
+    def staff(self, gh_id: int) -> tuple[str, frozenset[str]] | None:
+        """(level, perms) of a super admin / admin, else None."""
+        r = self.db.execute("SELECT level, perms FROM admins WHERE gh_id=?", (gh_id,)).fetchone()
+        if r is None:
+            return None
+        level = r[0] if r[0] in LEVELS else "super"
+        return level, frozenset(PERMS) if level == "super" else frozenset(p for p in (r[1] or "").split(",") if p in PERMS)
+
+    def add_admin(self, gh_id: int, login: str, name: str, avatar: str, by: str,
+                  level: str = "super", perms=None) -> None:
+        level = level if level in LEVELS else "super"
         self.db.execute("DELETE FROM developers WHERE gh_id=?", (gh_id,))  # promoted: no longer a developer
-        self.db.execute("INSERT OR REPLACE INTO admins (gh_id, login, name, avatar, added_by, added_at)"
-                        " VALUES (?,?,?,?,?,?)", (gh_id, login, name, avatar, by, int(self.now())))
+        self.db.execute("INSERT OR REPLACE INTO admins (gh_id, login, name, avatar, added_by, added_at, level, perms)"
+                        " VALUES (?,?,?,?,?,?,?,?)", (gh_id, login, name, avatar, by, int(self.now()), level,
+                                                       ",".join(clean_perms(perms)) if level == "admin" else ""))
+
+    def set_admin(self, gh_id: int, level: str | None = None, perms=None) -> bool:
+        if not self.is_admin(gh_id):
+            return False
+        if level in LEVELS:
+            self.db.execute("UPDATE admins SET level=? WHERE gh_id=?", (level, gh_id))
+        if perms is not None:
+            self.db.execute("UPDATE admins SET perms=? WHERE gh_id=?", (",".join(clean_perms(perms)), gh_id))
+        return True
 
     def remove_admin(self, gh_id: int) -> bool:
         return self.db.execute("DELETE FROM admins WHERE gh_id=?", (gh_id,)).rowcount > 0
 
-    def admins(self) -> list[dict]:
-        cols = ("gh_id", "login", "name", "avatar", "added_by", "added_at", "last_login")
-        return [dict(zip(cols, r)) for r in
-                self.db.execute(f"SELECT {', '.join(cols)} FROM admins ORDER BY added_at").fetchall()]
+    def admins(self, level: str | None = None) -> list[dict]:
+        cols = ("gh_id", "login", "name", "avatar", "added_by", "added_at", "last_login", "level", "perms")
+        out = []
+        for r in self.db.execute(f"SELECT {', '.join(cols)} FROM admins ORDER BY added_at").fetchall():
+            d = dict(zip(cols, r))
+            d["level"] = d["level"] if d["level"] in LEVELS else "super"
+            d["perms"] = list(PERMS) if d["level"] == "super" else [p for p in (d["perms"] or "").split(",") if p in PERMS]
+            if level is None or d["level"] == level:
+                out.append(d)
+        return out
 
     def admin_seen(self, gh_id: int, login: str, name: str, avatar: str) -> None:
         self.db.execute("UPDATE admins SET login=?, name=?, avatar=?, last_login=? WHERE gh_id=?",
