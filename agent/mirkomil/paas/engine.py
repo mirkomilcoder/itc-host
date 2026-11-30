@@ -241,7 +241,8 @@ class Job:
         self.dir = ensure_dir(app_dir(spec["app"]) / "deploys" / spec["deploy_id"])
         self.log_path = self.dir / "log"
         self.status: dict[str, Any] = {"id": spec["deploy_id"], "app": spec["app"], "by": spec["by"],
-                                       "state": "running", "step": "start", "started": int(time.time())}
+                                       "state": "running", "step": "start", "started": int(time.time()),
+                                       "branch": spec.get("branch", ""), "rollback": bool(spec.get("image"))}
         write_shared(self.log_path, "")
         self.save()
 
