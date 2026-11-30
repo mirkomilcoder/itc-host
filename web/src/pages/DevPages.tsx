@@ -1,0 +1,188 @@
+import { useEffect, useState } from 'react';
+import {
+  BookOpen, Box, Cpu, FileText, GitBranch, GitCommitHorizontal, HardDrive, KeyRound, MemoryStick, Pause, Play, Rocket,
+  Send, SquareTerminal, Zap,
+} from 'lucide-react';
+import { get, type App, type AppDetail, type Deploy, type Usage } from '../api';
+import { useSession } from '../App';
+import { ago, bytes, useData } from '../data';
+import { Card, Empty, ErrorBox, navigate, PageHead, SkelRows, StateChip } from '../ui';
+
+const DSTATE = (d: Deploy) => (d.state === 'running' ? 'building' : d.state);
+
+function useMyApps() {
+  return useData<{ apps: App[] }>('/api/v1/apps', undefined, 20000);
+}
+
+/** Every deploy of every project the developer can see, newest first. */
+export function DevDeploys() {
+  const apps = useMyApps();
+  const [rows, setRows] = useState<Deploy[] | null>(null);
+  const [err, setErr] = useState('');
+  const [filter, setFilter] = useState<'all' | 'failed' | 'success'>('all');
+  const names = (apps.data?.apps || []).map((a) => a.name).join(',');
+
+  useEffect(() => {
+    if (!apps.data) return;
+    let alive = true;
+    const load = () => Promise.all(apps.data!.apps.map((a) => get<AppDetail>(`/api/v1/apps/${a.name}`).then((d) => d.deploys.map((x) => ({ ...x, app: a.name }))).catch(() => [])))
+      .then((all) => { if (alive) setRows(all.flat().sort((a, b) => b.started - a.started).slice(0, 100)); })
+      .catch((e) => alive && setErr(String(e)));
+    load();
+    const t = setInterval(load, 15000);
+    return () => { alive = false; clearInterval(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [names]);
+
+  const shown = (rows || []).filter((d) => filter === 'all' || (filter === 'failed' ? ['failed', 'error'].includes(d.state) : d.state === 'success'));
+  const ok = (rows || []).filter((d) => d.state === 'success').length;
+  const bad = (rows || []).filter((d) => ['failed', 'error'].includes(d.state)).length;
+  return (
+    <>
+      <PageHead icon={Rocket} title="Deploylar" sub="Barcha loyihalaringizdagi deploylar tarixi — har 15 soniyada yangilanadi.">
+        <div className="seg" role="tablist">
+          {([['all', 'Hammasi'], ['success', `Muvaffaqiyatli · ${ok}`], ['failed', `Xato · ${bad}`]] as const).map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}>{l}</button>
+          ))}
+        </div>
+      </PageHead>
+      {err && <ErrorBox error={err} />}
+      <Card>
+        {!rows ? <SkelRows n={5} h={56} /> : shown.length === 0 ? <Empty icon={Rocket} title="Deploy topilmadi"><span>Loyihada <b>Deploy</b> tugmasini bosing yoki GitHub'ga push qiling — avto-deploy o'zi ishga tushadi.</span></Empty>
+          : shown.map((d) => (
+            <button key={`${d.app}/${d.id}`} className="row-line list-btn" onClick={() => navigate(`/projects/${d.app}`)}>
+              <StateChip state={DSTATE(d)} />
+              <span className="grow" style={{ minWidth: 0 }}>
+                <b className="truncate" style={{ display: 'block' }}>{d.app}</b>
+                <span className="dim truncate" style={{ display: 'block', fontSize: 13 }}>
+                  {d.commit && <><GitCommitHorizontal size={13} style={{ verticalAlign: -2 }} /> <span className="mono">{d.commit.slice(0, 7)}</span> · </>}
+                  {d.by === 'autodeploy' ? 'avto-deploy' : d.by} · {d.step}{d.error ? ` · ${d.error}` : ''}
+                </span>
+              </span>
+              <span className="dim" style={{ whiteSpace: 'nowrap' }}>{ago(d.started)}</span>
+            </button>
+          ))}
+      </Card>
+    </>
+  );
+}
+
+/** Live logs of one project, picked from a list. */
+export function DevLogs() {
+  const apps = useMyApps();
+  const list = apps.data?.apps || [];
+  const [pick, setPick] = useState('');
+  const [paused, setPaused] = useState(false);
+  const [q, setQ] = useState('');
+  const name = pick || list[0]?.name || '';
+  const logs = useData<{ text: string }>(name ? `/api/v1/apps/${name}/logs` : null, { lines: 400 }, paused ? 0 : 4000);
+  const lines = (logs.data?.text || '').split('\n').filter((l) => !q || l.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <>
+      <PageHead icon={FileText} title="Loglar" sub="Loyiha konteyneridan jonli loglar (oxirgi 400 qator).">
+        {list.length > 0 && <select className="input" style={{ width: 220 }} aria-label="Loyiha" value={name} onChange={(e) => setPick(e.target.value)}>
+          {list.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
+        </select>}
+        <button className="btn" onClick={() => setPaused((p) => !p)}>{paused ? <><Play size={17} />Davom etish</> : <><Pause size={17} />To'xtatish</>}</button>
+      </PageHead>
+      {!apps.data ? <Card><SkelRows n={6} h={18} /></Card> : list.length === 0 ? <Card><Empty icon={FileText} title="Loyiha yo'q" /></Card> : (
+        <Card title={name} action={<input className="input" style={{ width: 220, height: 40 }} placeholder="Filtr…" value={q} onChange={(e) => setQ(e.target.value)} />}>
+          {logs.error ? <div style={{ padding: 20 }}><ErrorBox error={logs.error} /></div>
+            : !logs.data ? <SkelRows n={6} h={18} />
+              : <pre className="code" style={{ maxHeight: '65vh' }}>{lines.join('\n') || "Log bo'sh"}</pre>}
+        </Card>
+      )}
+    </>
+  );
+}
+
+function Meter({ label, icon: Icon, used, total, fmt }: { label: string; icon: typeof Cpu; used: number; total: number; fmt: (n: number) => string }) {
+  const pct = total ? Math.min(100, (used / total) * 100) : 0;
+  return (
+    <div className="card stat" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <span className="stat-icon"><Icon size={24} strokeWidth={1.8} /></span>
+        <span className="grow"><span className="muted">{label}</span><span className="stat-value num" style={{ display: 'block', fontSize: 22 }}>{fmt(used)} / {fmt(total)}</span></span>
+      </span>
+      <div className="meter"><i style={{ width: `${pct}%`, background: pct >= 90 ? 'var(--bad)' : pct >= 75 ? 'var(--warn)' : undefined }} /></div>
+    </div>
+  );
+}
+
+/** Quota vs. what the developer's own projects reserve, plus live use per project. */
+export function DevUsage() {
+  const { user } = useSession();
+  const lim = user.limits;
+  const usage = useData<Usage>('/api/me/usage', undefined, 60000);
+  const apps = useMyApps();
+  const mine = (apps.data?.apps || []).filter((a) => a.my_role === 'owner');
+  const mem = mine.reduce((s, a) => s + a.mem_mb, 0);
+  const cpu = mine.reduce((s, a) => s + a.cpus, 0);
+  const mb = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${n} MB`);
+  return (
+    <>
+      <PageHead icon={Cpu} title="Resurslar" sub="Ulushingiz va loyihalaringiz qancha band qilgani. Limitni server egasi belgilaydi." />
+      {!lim ? <Card><SkelRows n={3} /></Card> : (
+        <div className="grid g4">
+          <Meter label="RAM (loyihalarga ajratilgan)" icon={MemoryStick} used={mem} total={lim.mem_mb} fmt={mb} />
+          <Meter label="CPU (yadro)" icon={Cpu} used={cpu} total={lim.cpu_pct / 100} fmt={(n) => n.toFixed(2).replace(/\.?0+$/, '')} />
+          <Meter label="Disk" icon={HardDrive} used={usage.data?.used ?? 0} total={lim.disk_gb * 1024 ** 3} fmt={(n) => bytes(n)} />
+          <Meter label="Loyihalar" icon={Box} used={usage.data?.projects_owned ?? mine.length} total={usage.data?.projects_max ?? 10} fmt={String} />
+        </div>
+      )}
+      <Card title="Loyihalar bo'yicha (jonli)">
+        {!apps.data ? <SkelRows n={3} /> : !apps.data.apps.length ? <Empty title="Loyiha yo'q" /> : (
+          <div className="scroll-x">
+            <table className="tbl" style={{ minWidth: 620 }}>
+              <thead><tr><th>Loyiha</th><th>Holat</th><th>CPU hozir</th><th>RAM hozir</th><th>Limit</th><th>Avto-deploy</th></tr></thead>
+              <tbody>{apps.data.apps.map((a) => (
+                <tr key={a.name} onClick={() => navigate(`/projects/${a.name}`)} style={{ cursor: 'pointer' }}>
+                  <td><b>{a.name}</b></td>
+                  <td><StateChip state={a.stats ? 'running' : a.last_deploy?.state === 'failed' ? 'failed' : 'stopped'} /></td>
+                  <td className="num">{a.stats?.cpu || '—'}</td>
+                  <td className="num">{a.stats?.mem?.split('/')[0].trim() || '—'}</td>
+                  <td className="num dim">{mb(a.mem_mb)} · {a.cpus} CPU</td>
+                  <td>{a.autodeploy ? <span className="chip chip-ok">Yoqiq</span> : <span className="chip chip-mute">O'chiq</span>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </>
+  );
+}
+
+const GUIDE: { icon: typeof Cpu; title: string; body: React.ReactNode }[] = [
+  { icon: Rocket, title: '1. Loyiha yaratish', body: <>Bosh sahifada <b>Yangi loyiha</b> → GitHub repo havolasi va branch. ITC-HOST turini o'zi aniqlaydi: Node.js, Python (Django, Flask, FastAPI), PHP, statik sayt yoki <span className="mono">Dockerfile</span>. Monorepo bo'lsa — <b>loyiha papkasi</b>ni kiriting.</> },
+  { icon: GitBranch, title: '2. Avto-deploy', body: <>Yangi loyihalarda yoqilgan: branchga push qilsangiz, bir daqiqa ichida o'zi tortib olib qayta deploy qiladi. Xato bo'lsa eski versiya ishlashda davom etadi. <b>Sozlamalar</b> tabida o'chirish mumkin.</> },
+  { icon: KeyRound, title: '3. Env o\'zgaruvchilari', body: <>Loyiha → <b>Env</b>: kalitlarni qo'shing yoki butun <span className="mono">.env</span> faylni joylang. Qiymatlar yashirin saqlanadi. <span className="mono">PORT</span> avtomatik beriladi — ilovangiz shu portni tinglasin. Saqlagach qayta deploy qiling.</> },
+  { icon: SquareTerminal, title: '4. Terminal', body: <>Chap menyudagi <b>Terminal</b> — shaxsiy Linux muhitingiz. Loyiha ichidagi <b>Terminal</b> tabi esa ishlayotgan konteyner ichida ochiladi: <span className="mono">python manage.py migrate</span>, <span className="mono">npm run seed</span> va h.k.</> },
+  { icon: Zap, title: '5. Resurslar', body: <>Har loyihaga RAM va CPU ajratasiz; jami ulushingizdan oshmaydi. Kichik sayt uchun 256–512 MB yetarli. Disk — shaxsiy papkangiz va loyihalar uchun.</> },
+  { icon: Send, title: '6. Telegram', body: <><b>Profil → Telegramni ulash</b>: deploy natijalari, xatolar va kirishlar haqida xabar keladi; botda loyihalaringiz va loglarni ko'rish mumkin.</> },
+];
+
+export function DevGuide() {
+  return (
+    <>
+      <PageHead icon={BookOpen} title="Qo'llanma" sub="ITC-HOST'da loyihani ishga tushirish — qisqa va aniq." />
+      <div className="grid g3">
+        {GUIDE.map((g) => (
+          <div key={g.title} className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}><span className="stat-icon" style={{ width: 44, height: 44 }}><g.icon size={22} /></span><b style={{ fontSize: 17 }}>{g.title}</b></span>
+            <span className="muted" style={{ lineHeight: 1.6 }}>{g.body}</span>
+          </div>
+        ))}
+      </div>
+      <Card title="Tez-tez uchraydigan xatolar" pad>
+        <ul className="checks">
+          <li><b>"Ilova ishga tushmadi"</b> — ilova <span className="mono">PORT</span> o'zgaruvchisidagi portni va <span className="mono">0.0.0.0</span> manzilni tinglayotganini tekshiring.</li>
+          <li><b>Build xatosi</b> — Deploylar → log: yetishmayotgan paket yoki noto'g'ri Node/Python versiyasi.</li>
+          <li><b>Xotira tugadi (OOM)</b> — Sozlamalar tabida RAM ni oshiring.</li>
+          <li><b>Repo topilmadi</b> — private repo bo'lsa server egasidan kirish kalitini so'rang.</li>
+        </ul>
+      </Card>
+    </>
+  );
+}
+

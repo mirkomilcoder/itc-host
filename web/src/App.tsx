@@ -1,7 +1,7 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  Activity, Bell, Bot, Crown, Database, FileText, Folder, FolderOpen, Globe, Home, LockKeyhole, LogOut, Menu, MonitorSmartphone,
-  ScrollText, Server, Settings, ShieldCheck, SquareTerminal, UserCog, type LucideIcon,
+  Activity, Bell, BookOpen, Bot, Cpu, Crown, Database, FileText, Folder, FolderOpen, Globe, Home, LockKeyhole, LogOut, Menu, MonitorSmartphone,
+  Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, UserCog, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type SessionInfo, type Status } from './api';
 import { useBusy, useData } from './data';
@@ -28,6 +28,10 @@ const AdminAdmins = lazy(() => import('./pages/AdminAdmins'));
 const DevHome = lazy(() => import('./pages/DevHome'));
 const Profile = lazy(() => import('./pages/Profile'));
 const AdminBot = lazy(() => import('./pages/AdminBot'));
+const DevDeploys = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevDeploys })));
+const DevLogs = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevLogs })));
+const DevUsage = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevUsage })));
+const DevGuide = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevGuide })));
 
 export const SessionCtx = createContext<SessionInfo | null>(null);
 
@@ -51,7 +55,10 @@ const ADMIN_NAV: NavItem[] = [
   ['/admin/admins', 'Adminlar', ShieldCheck], ['/admin/users', 'Dasturchilar', UserCog], ['/admin/audit', 'Faoliyat jurnali', ScrollText], ['/admin/bot', 'Telegram bot', Bot],
   ['/team', 'Sessiyalar', MonitorSmartphone], ['/settings', 'Sozlamalar', Settings],
 ];
-const DEV_NAV: NavItem[] = [['/', 'Bosh sahifa', Home], ['/projects', 'Loyihalarim', Folder], ['/terminal', 'Terminal', SquareTerminal]];
+const DEV_NAV: NavItem[] = [
+  ['/', 'Bosh sahifa', Home], ['/projects', 'Loyihalarim', Folder], ['/deploys', 'Deploylar', Rocket], ['/logs', 'Loglar', FileText],
+  ['/usage', 'Resurslar', Cpu], ['/terminal', 'Terminal', SquareTerminal], ['/guide', "Qo'llanma", BookOpen],
+];
 
 function route(path: string, admin: boolean): ReactNode {
   if (path.startsWith('/projects/')) return <Project name={decodeURIComponent(path.slice(10))} />;
@@ -61,6 +68,10 @@ function route(path: string, admin: boolean): ReactNode {
       case '/': return <DevHome />;
       case '/projects': return <Projects />;
       case '/terminal': return <Terminal />;
+      case '/deploys': return <DevDeploys />;
+      case '/logs': return <DevLogs />;
+      case '/usage': return <DevUsage />;
+      case '/guide': return <DevGuide />;
       default: return <div className="empty"><b>Bu bo'lim faqat super admin uchun</b><Link to="/">Bosh sahifaga</Link></div>;
     }
   }
@@ -122,28 +133,32 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
       {busy && <div className="topline" aria-hidden="true" />}
       <nav className={`side ${open ? 'open' : ''}`} aria-label="Asosiy menyu">
         <Link to="/" className="brand"><Logo size={50} /><b>ITC-<span>HOST</span></b></Link>
-        {(admin ? nav : DEV_NAV).map(navBtn)}
-        {admin && <><div className="nav-sec"><Crown size={13} />Super admin</div>{ADMIN_NAV.map(navBtn)}</>}
-        {!admin && u.limits && (
-          <div className="side-status" style={{ borderColor: '#2A2350', background: '#120E24' }}>
-            <b style={{ fontSize: 13 }}>Sizning ulushingiz</b>
-            <div style={{ color: '#B5B0D0', fontSize: 12.5, marginTop: 4 }}>CPU {u.limits.cpu_pct}% · RAM {u.limits.mem_mb} MB · Disk {u.limits.disk_gb} GB</div>
+        <div className="side-scroll">
+          {(admin ? nav : DEV_NAV).map(navBtn)}
+          {!admin && u.limits && (
+            <button className="side-status" style={{ borderColor: '#2A2350', background: '#120E24', textAlign: 'left', color: 'inherit', width: '100%' }} onClick={() => navigate('/usage')}>
+              <b style={{ fontSize: 13 }}>Sizning ulushingiz</b>
+              <div style={{ color: '#B5B0D0', fontSize: 12.5, marginTop: 4 }}>CPU {u.limits.cpu_pct}% · RAM {u.limits.mem_mb} MB · Disk {u.limits.disk_gb} GB</div>
+            </button>
+          )}
+          {admin && <div className="side-status">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
+              <span className="dot" style={{ background: bad ? 'var(--warn)' : 'var(--ok)', boxShadow: `0 0 8px ${bad ? 'var(--warn)' : 'var(--ok)'}` }} />Tizim holati
+            </div>
+            <div style={{ color: '#B5C7BD', fontSize: 12.5, marginTop: 4 }}>
+              {status.data ? (bad ? `${bad} ta ogohlantirish` : 'Barcha tizimlar normal ishlamoqda') : 'Tekshirilmoqda…'}
+            </div>
+          </div>}
+        </div>
+        <div className="side-pin">
+          {admin && <><div className="nav-sec"><Crown size={13} />Super admin</div>{ADMIN_NAV.map(navBtn)}</>}
+          <div className="side-user">
+            <button className="avatar" style={{ border: 0, padding: 0, color: 'inherit' }} onClick={() => navigate('/profile')} aria-label="Profil">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</button>
+            <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
+              <b className="truncate">{u.name}</b><span className="dim truncate" style={{ fontSize: 12 }}>@{u.login} · {u.owner ? 'Server egasi' : admin ? 'Super admin' : 'Dasturchi'}</span>
+            </span>
+            <button className="icon-btn" style={{ width: 38, height: 38 }} onClick={onLogout} aria-label="Chiqish" title="Chiqish"><LogOut size={18} /></button>
           </div>
-        )}
-        {admin && <div className="side-status">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
-            <span className="dot" style={{ background: bad ? 'var(--warn)' : 'var(--ok)', boxShadow: `0 0 8px ${bad ? 'var(--warn)' : 'var(--ok)'}` }} />Tizim holati
-          </div>
-          <div style={{ color: '#B5C7BD', fontSize: 12.5, marginTop: 4 }}>
-            {status.data ? (bad ? `${bad} ta ogohlantirish` : 'Barcha tizimlar normal ishlamoqda') : 'Tekshirilmoqda…'}
-          </div>
-        </div>}
-        <div className="side-user">
-          <button className="avatar" style={{ border: 0, padding: 0, color: 'inherit' }} onClick={() => navigate('/profile')} aria-label="Profil">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</button>
-          <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
-            <b className="truncate">{u.name}</b><span className="dim truncate" style={{ fontSize: 12 }}>@{u.login} · {u.owner ? 'Server egasi' : admin ? 'Super admin' : 'Dasturchi'}</span>
-          </span>
-          <button className="icon-btn" style={{ width: 38, height: 38 }} onClick={onLogout} aria-label="Chiqish" title="Chiqish"><LogOut size={18} /></button>
         </div>
       </nav>
       <div className={`scrim ${open ? 'on' : ''}`} onClick={() => setOpen(false)} aria-hidden="true" />
