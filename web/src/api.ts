@@ -80,12 +80,17 @@ export interface Status {
 export type Series = [number, number][];
 export interface History { range: string; series: Record<string, Series> }
 export interface GEvent { id: number; ts: number; kind: string; severity: string; title: string; detail: string; actor: string }
-export interface Deploy { id: string; app: string; by: string; state: string; step: string; started: number; finished?: number; commit?: string; message?: string; error?: string }
+export interface Deploy {
+  id: string; app: string; by: string; state: string; step: string; started: number; finished?: number; commit?: string; message?: string; error?: string;
+  /** written by the deploy job: full sha, detected type, site flag, image tag, public URL */
+  commit_sha?: string; type?: string; web?: boolean; port?: number; image?: string; url?: string; root_dir?: string; site_reason?: string;
+  branch?: string; rollback?: boolean; // newer deploys only
+}
 export interface App {
   name: string; repo: string; branch: string; type: string | null; port: number; mem_mb: number; cpus: number; autodeploy?: number;
   created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null; my_role?: MemberRole;
-  current: { type?: string; web?: boolean; container?: string; commit?: string } ; last_deploy: Deploy | null;
-  stats: { cpu?: string; mem?: string; mem_pct?: string } | null;
+  current: { deploy_id?: string; type?: string; web?: boolean; container?: string; image?: string; port?: number; commit?: string }; last_deploy: Deploy | null;
+  stats: { cpu?: string; mem?: string; memPerc?: string } | null;
 }
 export interface EnvKey { key: string; length: number }
 export interface AppDetail extends App { deploys: Deploy[]; env: EnvKey[]; root_dir?: string; public?: number | null }
