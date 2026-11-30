@@ -92,6 +92,10 @@ def _validate_settings(b: dict[str, Any], partial: bool = False) -> dict[str, An
 AUTODEPLOY_EVERY_S = 60  # git ls-remote per app: cheap; a push shows up within a minute
 
 
+NO_EDIT_AUTODEPLOY = ("GitHub'dan avto-deploy yoqilgan: keyingi push tahrirni o'chirib yuboradi. "
+                      "Tahrirlash uchun Sozlamalarda avto-deployni o'chiring yoki o'zgarishni GitHub'ga push qiling.")
+
+
 def autodeploy_tick(state: Any) -> list[str]:
     """
     Auto-deploy (runs in Guardian's loop, blocking → executor): for each app
@@ -181,10 +185,11 @@ def register(api: Any, state: Any) -> None:
             raise HttpError(404, "ilova topilmadi")
         return dict(row)
 
-    async def start_deploy(app: dict[str, Any], by: str, image: str | None = None) -> Any:
+    async def start_deploy(app: dict[str, Any], by: str, image: str | None = None, local: bool = False) -> Any:
         res = await h("app.deploy", {**{k: app.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir")},
-                                     "app": app["name"], "domain": state.cfg.domain, "by": by, "image": image})
-        title = f"Deploy boshlandi: {app['name']}" if not image else f"Rollback boshlandi: {app['name']}"
+                                     "app": app["name"], "domain": state.cfg.domain, "by": by, "image": image, "local": local})
+        title = (f"Rollback boshlandi: {app['name']}" if image else f"Deploy (tahrirlangan kod): {app['name']}" if local
+                 else f"Deploy boshlandi: {app['name']}")
         db.add_event("action", "info", title, res.get("deploy_id", ""), check_id=f"app:{app['name']}", actor=by)
         return res
 
@@ -254,8 +259,36 @@ def register(api: Any, state: Any) -> None:
         return out
 
     @api.route("POST", "/v1/apps/{name}/deploy", role="developer")
-    async def redeploy(p: Peer, q: dict[str, str], _b: Any) -> Any:
-        return await start_deploy(get_app(q["name"], p), p.user)
+    async def redeploy(p: Peer, q: dict[str, str], b: Any) -> Any:
+        a = get_app(q["name"], p)
+        local = bool((b or {}).get("local")) if isinstance(b, dict) else False
+        if local and a.get("autodeploy"):
+            raise HttpError(409, NO_EDIT_AUTODEPLOY)
+        return await start_deploy(a, p.user, local=local)
+
+    # ---- the project's code, edited in the panel (only while auto-deploy from GitHub is off)
+
+    @api.route("GET", "/v1/apps/{name}/files")
+    async def files_list(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        a = get_app(q["name"], p)
+        res = await h("app.files", {"app": a["name"], "op": "list", "path": q.get("path", "")})
+        return {**res, "editable": not a.get("autodeploy")}
+
+    @api.route("GET", "/v1/apps/{name}/file")
+    async def file_read(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        a = get_app(q["name"], p)
+        return await h("app.files", {"app": a["name"], "op": "read", "path": q.get("path", "")})
+
+    @api.route("POST", "/v1/apps/{name}/files", role="developer")
+    async def file_write(p: Peer, q: dict[str, str], b: Any) -> Any:
+        a = get_app(q["name"], p)
+        if a.get("autodeploy"):
+            raise HttpError(409, NO_EDIT_AUTODEPLOY)
+        if not isinstance(b, dict) or not isinstance(b.get("path"), str) or not isinstance(b.get("content"), str):
+            raise HttpError(400, "path va content kerak")
+        res = await h("app.files.write", {"app": a["name"], "path": b["path"], "content": b["content"]})
+        db.add_event("action", "info", f"Fayl tahrirlandi: {a['name']}/{res.get('path', '')}", check_id=f"app:{a['name']}", actor=p.user)
+        return res
 
     @api.route("POST", "/v1/apps/{name}/rollback", role="developer")
     async def rollback(p: Peer, q: dict[str, str], b: Any) -> Any:

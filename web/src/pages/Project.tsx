@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { ArrowLeft, ExternalLink, GitBranch, Play, RotateCcw, Rocket, Save, Square } from 'lucide-react';
+import { ArrowLeft, ExternalLink, GitBranch, Play, RotateCcw, Rocket, Save, Square, Trash2 } from 'lucide-react';
 import { get, post, type AppDetail, type Deploy } from '../api';
 import { ago, useData } from '../data';
 import { Card, Empty, ErrorBox, navigate, Skel, SkelRows, StateChip } from '../ui';
@@ -7,8 +7,31 @@ import { useSession } from '../App';
 import EnvEditor from './EnvEditor';
 
 const ProjectTerminal = lazy(() => import('./ProjectTerminal'));
+const ProjectFiles = lazy(() => import('./ProjectFiles'));
 
-const TABS: [string, string][] = [['overview', 'Umumiy'], ['deploys', 'Deploylar'], ['logs', 'Loglar'], ['terminal', 'Terminal'], ['env', 'Env'], ['settings', 'Sozlamalar']];
+const TABS: [string, string][] = [['overview', 'Umumiy'], ['deploys', 'Deploylar'], ['logs', 'Loglar'], ['files', 'Fayllar'], ['terminal', 'Terminal'], ['env', 'Env'], ['settings', 'Sozlamalar']];
+
+function DeleteProject({ name }: { name: string }) {
+  const [confirmName, setConfirmName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function remove() {
+    setBusy(true); setErr('');
+    try { await post(`/api/v1/apps/${name}/delete`, { confirm: confirmName }); navigate('/projects'); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  }
+  return (
+    <Card className="wide danger-card" title="Loyihani o'chirish" icon={Trash2} pad>
+      <p className="muted" style={{ marginTop: 0 }}>Konteyner, sayt manzili, barcha deploylar, obrazlar, env va paneldagi tahrirlar butunlay o'chadi. GitHub'dagi repo o'zgarmaydi. Buni qaytarib bo'lmaydi.</p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+        <label className="field" style={{ flex: '1 1 240px' }}><span>Tasdiqlash uchun loyiha nomini yozing: <b className="mono">{name}</b></span>
+          <input className="input mono" value={confirmName} onChange={(e) => setConfirmName(e.target.value.trim())} autoComplete="off" /></label>
+        <button className="btn btn-danger" disabled={busy || confirmName !== name} onClick={remove}><Trash2 size={17} />{busy ? "O'chirilmoqda…" : "Butunlay o'chirish"}</button>
+      </div>
+      {err && <div className="notice notice-bad" role="alert" style={{ marginTop: 12 }}>{err}</div>}
+    </Card>
+  );
+}
 
 function Settings({ app, onSaved }: { app: AppDetail; onSaved: () => void }) {
   const [f, setF] = useState({ branch: app.branch, root_dir: app.root_dir || '', mem_mb: app.mem_mb, cpus: app.cpus });
@@ -43,6 +66,7 @@ function Settings({ app, onSaved }: { app: AppDetail; onSaved: () => void }) {
           onClick={() => save(f, 'Saqlandi — kuchga kirishi uchun qayta deploy qiling')}><Save size={17} />Saqlash</button>
       </Card>
       {msg && <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'} wide`} role="status">{msg.text}</div>}
+      <DeleteProject name={app.name} />
     </div>
   );
 }
@@ -71,7 +95,7 @@ export default function Project({ name }: { name: string }) {
   const app = useData<AppDetail>(`/api/v1/apps/${encodeURIComponent(name)}`, undefined, 10000);
   const myRole = admin ? 'owner' : app.data?.my_role;
   const canDeploy = myRole === 'owner' || myRole === 'deploy';
-  const tabs = TABS.filter(([k]) => (k === 'env' || k === 'settings' ? myRole === 'owner' : k === 'terminal' ? canDeploy : true));
+  const tabs = TABS.filter(([k]) => (k === 'env' || k === 'settings' ? myRole === 'owner' : k === 'terminal' || k === 'files' ? canDeploy : true));
   const back = '/projects';
   const [tab, setTab] = useState('overview');
   const [busy, setBusy] = useState<string | null>(null);
@@ -149,6 +173,12 @@ export default function Project({ name }: { name: string }) {
 
       {tab === 'terminal' && canDeploy && (
         <Suspense fallback={<Card><SkelRows n={4} /></Card>}><ProjectTerminal app={name} /></Suspense>
+      )}
+
+      {tab === 'files' && canDeploy && (
+        <Suspense fallback={<Card><SkelRows n={6} /></Card>}>
+          <ProjectFiles app={name} canEdit={myRole === 'owner'} onDeploy={() => { app.reload(); setTab('deploys'); }} />
+        </Suspense>
       )}
 
       {tab === 'settings' && a && <Settings app={a} onSaved={app.reload} />}

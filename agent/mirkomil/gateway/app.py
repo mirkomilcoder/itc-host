@@ -70,6 +70,7 @@ APP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 # what a developer may do inside a project shared with them: (method, sub-path) -> minimum member role
 DEV_APP_ACTIONS = {
     ("GET", ""): "view", ("GET", "logs"): "view", ("GET", "deploys/*"): "view",
+    ("GET", "files"): "deploy", ("GET", "file"): "deploy", ("POST", "files"): "owner",
     ("POST", "deploy"): "deploy", ("POST", "control"): "deploy", ("POST", "rollback"): "deploy",
     # their own projects: everything, like a GitHub repo owner
     ("POST", "settings"): "owner", ("POST", "env"): "owner", ("POST", "env/reveal"): "owner",
@@ -562,7 +563,7 @@ async def api_agent(req: web.Request) -> web.Response:
         status = r.status
     if req.method == "POST":
         detail = ""
-        if body and len(body) < 300 and b"secret" not in body.lower() and not tail.endswith("/env"):
+        if body and len(body) < 300 and b"secret" not in body.lower() and not tail.endswith(("/env", "/files")):
             detail = body.decode(errors="replace")
         audit(req, "api." + tail.split("/")[-1], tail, detail, ok=status < 400)
         parts = tail.split("/")

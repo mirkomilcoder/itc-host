@@ -355,3 +355,20 @@ button.side-status:hover { border-color: #3B3266; }
 .row-actions { display: flex; gap: 8px; margin-left: auto; }
 .nav-group { display: flex; flex-direction: column; gap: 4px; }
 .nav-group + .nav-group { margin-top: 6px; }
+
+/* ---- project files + danger zone */
+.notice-info { background: #120F2A; border: 1px solid #2E2560; color: #D6CCFF; }
+.files-split { display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch; }
+.files-tree { flex: 1 1 280px; max-width: 100%; }
+.files-editor { flex: 3 1 520px; min-width: 0; display: flex; flex-direction: column; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 14px; border-bottom: 1px solid #1D1835; }
+.crumbs button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-weight: 600; }
+.crumbs button:hover { background: #17122C; }
+.file-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 16px; border: 0; border-top: 1px solid #1D1835; background: transparent; color: var(--text); text-align: left; }
+.file-row:hover { background: #141026; }
+.file-row.on { background: #1E1640; }
+.file-row svg { color: var(--dim); flex: none; }
+.code-edit { flex: 1; width: 100%; min-height: 460px; margin: 0; padding: 16px 18px; border: 0; resize: vertical; outline: none;
+  font-family: var(--mono); font-size: 13.5px; line-height: 1.65; color: #DAD3F2; background: #0A0815; tab-size: 2; white-space: pre; }
+.code-edit[readonly] { color: #B5AEDB; }
+.danger-card { border-color: #4A1D1D !important; }
