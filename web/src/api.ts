@@ -89,7 +89,7 @@ export interface Check { id: string; severity: 'ok' | 'warn' | 'crit' | 'info'; 
 export interface Status {
   hostname: string; brand: string; domain: string; uptime: number; os: string; ip: string; tailscale_ip: string | null;
   score: number; status: string; telegram: boolean; mode?: string;
-  metrics: { cpu: number | null; mem: number | null; disk: number | null; load1: number | null; rx_bps: number | null; tx_bps: number | null; temp: number | null; cores: number; mem_total: number; mem_used: number; swap_used: number };
+  metrics: { cpu: number | null; mem: number | null; disk: number | null; load1: number | null; rx_bps: number | null; tx_bps: number | null; temp: number | null; cores: number; mem_total: number; mem_used: number; mem_installed?: number | null; swap_used: number };
   checks: Check[];
 }
 export type Series = [number, number][];
@@ -103,7 +103,7 @@ export interface App {
   stats: { cpu?: string; mem?: string; mem_pct?: string } | null;
 }
 export interface EnvKey { key: string; length: number }
-export interface AppDetail extends App { deploys: Deploy[]; env: EnvKey[]; root_dir?: string; public?: number | null }
+export interface AppDetail extends App { deploys: Deploy[]; env: EnvKey[]; root_dir?: string; public?: number | null; local_edits?: boolean }
 export interface Database { name: string; kind: string; image: string; mem_mb: number; created_by: string; created_at: number; attached: string[]; state: string; host: string; port: number }
 export interface LogRow { ts: number; pri: number; src: string; unit: string; msg: string }
 export interface FsItem { name: string; dir: boolean; link: boolean; size: number; mtime: number; mode: string }

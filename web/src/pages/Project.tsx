@@ -33,6 +33,11 @@ function DeleteProject({ name }: { name: string }) {
   );
 }
 
+const QUOTA_ERR: Record<string, string> = {
+  over_quota_mem: "RAM ulushingiz yetmaydi — boshqa loyihalaringiz bilan birga ulushdan oshib ketadi",
+  over_quota_cpu: "CPU ulushingiz yetmaydi — boshqa loyihalaringiz bilan birga ulushdan oshib ketadi",
+};
+
 function Settings({ app, onSaved }: { app: AppDetail; onSaved: () => void }) {
   const [f, setF] = useState({ branch: app.branch, root_dir: app.root_dir || '', mem_mb: app.mem_mb, cpus: app.cpus });
   const [busy, setBusy] = useState(false);
@@ -40,8 +45,11 @@ function Settings({ app, onSaved }: { app: AppDetail; onSaved: () => void }) {
   async function save(body: object, note: string) {
     setBusy(true); setMsg(null);
     try { await post(`/api/v1/apps/${app.name}/settings`, body); setMsg({ ok: true, text: note }); onSaved(); }
-    catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); } finally { setBusy(false); }
+    catch (e) { const m = e instanceof Error ? e.message : String(e); setMsg({ ok: false, text: QUOTA_ERR[m] || m }); } finally { setBusy(false); }
   }
+  const lim = useSession().user.limits; // a developer's project never gets more than the developer's own share
+  const maxMem = lim?.mem_mb ?? 8192;
+  const maxCpu = lim ? lim.cpu_pct / 100 : 4;
   const auto = !!app.autodeploy;
   const dirty = f.branch !== app.branch || f.root_dir !== (app.root_dir || '') || f.mem_mb !== app.mem_mb || f.cpus !== app.cpus;
   return (
@@ -59,9 +67,9 @@ function Settings({ app, onSaved }: { app: AppDetail; onSaved: () => void }) {
       <Card className="narrow" title="Build va resurslar" pad>
         <label className="field"><span>Branch</span><input className="input mono" value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value.trim() })} /></label>
         <label className="field"><span>Loyiha papkasi (ixtiyoriy)</span><input className="input mono" placeholder="masalan: backend" value={f.root_dir} onChange={(e) => setF({ ...f, root_dir: e.target.value.trim() })} /></label>
-        <label className="field"><span>RAM: {f.mem_mb} MB</span><input type="range" min={128} max={4096} step={64} value={f.mem_mb} onChange={(e) => setF({ ...f, mem_mb: +e.target.value })} /></label>
-        <label className="field"><span>CPU: {f.cpus}</span><input type="range" min={0.25} max={4} step={0.25} value={f.cpus} onChange={(e) => setF({ ...f, cpus: +e.target.value })} /></label>
-        <span className="hint">Dasturchilar uchun limit ulushingizdan oshmaydi. O'zgarishlar keyingi deploydan kuchga kiradi.</span>
+        <label className="field"><span>RAM: {f.mem_mb} MB{lim && <span className="dim"> / ulushingiz {maxMem} MB</span>}</span><input type="range" min={128} max={Math.max(maxMem, 128)} step={64} value={Math.min(f.mem_mb, maxMem)} onChange={(e) => setF({ ...f, mem_mb: +e.target.value })} /></label>
+        <label className="field"><span>CPU: {f.cpus}{lim && <span className="dim"> / ulushingiz {maxCpu}</span>}</span><input type="range" min={0.1} max={Math.max(maxCpu, 0.1)} step={0.1} value={Math.min(f.cpus, maxCpu)} onChange={(e) => setF({ ...f, cpus: +e.target.value })} /></label>
+        <span className="hint">O'zgarishlar keyingi deploydan kuchga kiradi.</span>
         <button className="btn btn-primary" style={{ marginTop: 14, width: '100%' }} disabled={busy || !dirty}
           onClick={() => save(f, 'Saqlandi — kuchga kirishi uchun qayta deploy qiling')}><Save size={17} />Saqlash</button>
       </Card>
@@ -125,7 +133,10 @@ export default function Project({ name }: { name: string }) {
         </div>
         {a?.url && <a className="btn" href={a.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={17} />Saytni ochish</a>}
         {canDeploy && <button className="btn" disabled={!!busy} onClick={() => act('Qayta ishga tushirish', `/api/v1/apps/${name}/control`, { op: 'restart' })}><RotateCcw size={17} />Qayta ishga tushirish</button>}
-        {canDeploy && <button className="btn btn-primary" disabled={!!busy || running} onClick={() => act('Deploy', `/api/v1/apps/${name}/deploy`)}><Play size={17} />{running ? 'Deploy ketmoqda…' : 'Deploy'}</button>}
+        {canDeploy && <button className="btn btn-primary" disabled={!!busy || running} onClick={() => {
+          if (a?.local_edits && !confirm("Paneldagi fayl tahrirlari bor. Bu deploy kodni GitHub'dan qayta yuklaydi va tahrirlar o'chadi. Davom etilsinmi?\n\n(Tahrirlarni saqlab deploy qilish: Fayllar → «Saqlash va deploy»)")) return;
+          act('Deploy', `/api/v1/apps/${name}/deploy`);
+        }}><Play size={17} />{running ? 'Deploy ketmoqda…' : a?.local_edits ? "GitHub'dan deploy" : 'Deploy'}</button>}
       </div>
       {msg && <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'}`} role="status">{msg.text}</div>}
 
@@ -169,7 +180,7 @@ export default function Project({ name }: { name: string }) {
       )}
 
       {tab === 'env' && (a ? <EnvEditor app={name} keys={a.env} canEdit={myRole === 'owner'} onSaved={app.reload}
-        onRedeploy={() => { setTab('deploys'); act('Deploy', `/api/v1/apps/${name}/deploy`); }} /> : <Card><SkelRows n={3} /></Card>)}
+        onRedeploy={() => { setTab('deploys'); act('Deploy', `/api/v1/apps/${name}/deploy`, { local: !!a.local_edits && !a.autodeploy }); }} /> : <Card><SkelRows n={3} /></Card>)}
 
       {tab === 'terminal' && canDeploy && (
         <Suspense fallback={<Card><SkelRows n={4} /></Card>}><ProjectTerminal app={name} /></Suspense>

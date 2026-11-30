@@ -42,3 +42,13 @@ def test_meminfo_used_is_total_minus_available():
 
 def test_net_bytes_skips_virtual_interfaces():
     assert c.net_bytes(NETDEV) == (1000 + 24, 300 + 76)
+
+
+def test_mem_installed_counts_online_blocks(tmp_path):
+    (tmp_path / "block_size_bytes").write_text("8000000\n")  # 128 MiB, hex like the kernel writes it
+    for i, state in enumerate(["1"] * 64 + ["0"]):
+        d = tmp_path / f"memory{i}"
+        d.mkdir()
+        (d / "online").write_text(state + "\n")
+    assert c.mem_installed(tmp_path) == 8 * 1024 ** 3
+    assert c.mem_installed(tmp_path / "missing") is None

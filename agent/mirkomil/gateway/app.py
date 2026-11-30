@@ -554,7 +554,8 @@ async def api_agent(req: web.Request) -> web.Response:
             raise web.HTTPRequestEntityTooLarge(max_size=MAX_BODY, actual_size=req.content_length or 0)
         body = await req.read()
         if dev and (tail == "apps" or tail.endswith("/settings")):
-            body = dev_capped(req, body, creating=tail == "apps")
+            body = dev_capped(req, body, creating=tail == "apps",
+                              taken=await dev_taken(req, None if tail == "apps" else tail.split("/")[1]))
     url = "http://agent/v1/" + tail
     async with req.app[K_AGENT].request(
         req.method, url, params=req.query, data=body, headers={"Content-Type": "application/json"} if body else None
@@ -584,8 +585,28 @@ async def api_agent(req: web.Request) -> web.Response:
     return web.Response(body=data, status=status, content_type="application/json")
 
 
-def dev_capped(req: web.Request, body: bytes, creating: bool) -> bytes:
-    """A developer's project never gets more CPU/RAM than the developer's own share."""
+async def dev_taken(req: web.Request, editing: str | None) -> tuple[int, float, int, float]:
+    """RAM/CPU already given to the developer's own other projects, plus what `editing` has now."""
+    mine = {n for n, r in req.app[K_PEOPLE].projects_of(req[K_SESS].gh_id).items() if r == "owner"}
+    try:
+        async with req.app[K_AGENT].get("http://agent/v1/apps") as r:
+            apps = (await r.json()).get("apps", []) if r.status == 200 else []
+    except Exception:  # noqa: BLE001  agent down: the request itself fails right after
+        apps = []
+    mem = cpu = cur_mem = cur_cpu = 0
+    for a in apps:
+        if a.get("name") not in mine:
+            continue
+        m, c = int(a.get("mem_mb") or 0), float(a.get("cpus") or 0)
+        if a["name"] == editing:
+            cur_mem, cur_cpu = m, c
+        else:
+            mem, cpu = mem + m, cpu + c
+    return mem, cpu, cur_mem, cur_cpu
+
+
+def dev_capped(req: web.Request, body: bytes, creating: bool, taken=(0, 0.0, 0, 0.0)) -> bytes:
+    """A developer's projects together never get more CPU/RAM than the developer's own share."""
     try:
         doc = json.loads(body or b"{}")
     except ValueError:
@@ -599,12 +620,15 @@ def dev_capped(req: web.Request, body: bytes, creating: bool) -> bytes:
             raise jerr(web.HTTPBadRequest, "name")
         if sum(1 for r in req.app[K_PEOPLE].projects_of(req[K_SESS].gh_id).values() if r == "owner") >= DEV_MAX_APPS:
             raise jerr(web.HTTPForbidden, "too_many_projects")
-        doc.setdefault("mem_mb", min(512, mem_cap))
-        doc.setdefault("cpus", min(1.0, cpu_cap))
+    used_mem, used_cpu, cur_mem, cur_cpu = taken
+    if creating:
+        doc.setdefault("mem_mb", max(128, min(512, mem_cap - used_mem)))
+        doc.setdefault("cpus", max(0.1, round(min(1.0, cpu_cap - used_cpu), 2)))
     try:
-        if doc.get("mem_mb") is not None and int(doc["mem_mb"]) > mem_cap:
+        # lowering a project is always fine; raising it must fit in what the other projects leave
+        if doc.get("mem_mb") is not None and int(doc["mem_mb"]) > cur_mem and used_mem + int(doc["mem_mb"]) > mem_cap:
             raise jerr(web.HTTPForbidden, "over_quota_mem")
-        if doc.get("cpus") is not None and float(doc["cpus"]) > cpu_cap:
+        if doc.get("cpus") is not None and float(doc["cpus"]) > cur_cpu and used_cpu + float(doc["cpus"]) > cpu_cap + 1e-9:
             raise jerr(web.HTTPForbidden, "over_quota_cpu")
     except (TypeError, ValueError):
         raise jerr(web.HTTPBadRequest, "json")

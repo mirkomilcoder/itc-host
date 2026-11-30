@@ -243,6 +243,7 @@ def register(api: Any, state: Any) -> None:
         cur = _read_json(APPS / a["name"] / "current.json") or {}
         a["hook"] = bool(a.pop("hook_secret", None))
         return {**a, "current": cur, "deploys": deploys_of(a["name"]), "env": keys,
+                "local_edits": (APPS / a["name"] / "local-edits").exists(),  # a plain deploy would drop them
                 "site_mode": site_mode(cur.get("type") or a.get("type")),
                 "url": f"http://{a['name']}.{state.cfg.domain}" if cur.get("web") else None}
 

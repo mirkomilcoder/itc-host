@@ -15,7 +15,6 @@ const Project = lazy(() => import('./pages/Project'));
 const Servers = lazy(() => import('./pages/Servers'));
 const Databases = lazy(() => import('./pages/Databases'));
 const Domains = lazy(() => import('./pages/Domains'));
-const Ssl = lazy(() => import('./pages/Ssl'));
 const Monitoring = lazy(() => import('./pages/Monitoring'));
 const Logs = lazy(() => import('./pages/Logs'));
 const Files = lazy(() => import('./pages/Files'));
@@ -68,7 +67,7 @@ const TAILNET_PAGES = ['/files', '/logs', '/terminal'];
 export const roleName = (u: { owner?: boolean; level?: string; role: string }) =>
   u.owner ? 'Server egasi' : u.level === 'super' ? 'Super admin' : u.role === 'admin' ? 'Admin' : 'Dasturchi';
 /** Pages that are not menu items but belong to one. */
-const EXTRA_NEEDS: [string, Need][] = [['/projects/', 'projects'], ['/ssl', 'domains']];
+const EXTRA_NEEDS: [string, Need][] = [['/projects/', 'projects']];
 
 export function useCan(): (need: Need) => boolean {
   const u = useSession().user;
@@ -114,7 +113,6 @@ function route(path: string, admin: boolean, can: (need: Need) => boolean): Reac
     case '/servers': return <Servers />;
     case '/databases': return <Databases />;
     case '/domains': return <Domains />;
-    case '/ssl': return <Ssl />;
     case '/monitoring': return <Monitoring />;
     case '/logs': return <Logs />;
     case '/files': return <Files />;

@@ -87,6 +87,29 @@ def test_developer_cannot_reach_admin_parts(tmp_path):
     run(tmp_path, s)
 
 
+def test_developer_share_is_for_all_projects_together(tmp_path):
+    """1024 MB share: 700 MB already used elsewhere leaves 324 MB; lowering a project is always allowed."""
+    class Req(dict):
+        app = {}
+    import json as _json
+    p = People(tmp_path / "p.db")
+    p.add(DEV, "dev1", "Dev", "", "boss")  # 1024 MB, 100% CPU
+    req = Req()
+    req.app = {gw.K_PEOPLE: p}
+    req[gw.K_SESS] = type("S", (), {"gh_id": DEV})()
+
+    def cap(doc, creating=False, taken=(700, 0.5, 0, 0.0)):
+        return _json.loads(gw.dev_capped(req, _json.dumps(doc).encode(), creating, taken))
+
+    assert cap({"mem_mb": 300})["mem_mb"] == 300
+    with pytest.raises(aiohttp.web.HTTPForbidden):
+        cap({"mem_mb": 400})
+    with pytest.raises(aiohttp.web.HTTPForbidden):
+        cap({"cpus": 0.6})
+    assert cap({"name": "new", "repo": "r"}, creating=True) == {"name": "new", "repo": "r", "mem_mb": 324, "cpus": 0.5}
+    assert cap({"mem_mb": 512}, taken=(900, 0.5, 900, 0.5))["mem_mb"] == 512  # lowering an over-share project
+
+
 def test_owner_role_covers_everything_in_own_project(tmp_path):
     from mirkomil.gateway.people import MEMBER_ROLES
     assert MEMBER_ROLES.index("owner") > MEMBER_ROLES.index("deploy") > MEMBER_ROLES.index("view")

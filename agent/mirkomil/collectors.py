@@ -6,6 +6,7 @@ root helper instead — see helper.py.
 
 from __future__ import annotations
 
+import functools
 import os
 import shutil
 import socket
@@ -66,6 +67,17 @@ def meminfo(text: str | None = None) -> dict[str, int]:
         "swap_total": kv.get("SwapTotal", 0),
         "swap_used": kv.get("SwapTotal", 0) - kv.get("SwapFree", 0),
     }
+
+
+@functools.lru_cache(maxsize=4)  # hardware does not change while we run
+def mem_installed(root: Path = Path("/sys/devices/system/memory")) -> int | None:
+    """Physical RAM in bytes (8 GB stick = 8 GB), unlike MemTotal which is less by what firmware/GPU keep."""
+    try:
+        block = int((root / "block_size_bytes").read_text().strip(), 16)
+        online = sum(1 for d in root.glob("memory[0-9]*") if (d / "online").read_text().strip() == "1")
+    except (OSError, ValueError):
+        return None
+    return block * online or None
 
 
 def loadavg() -> tuple[float, float, float]:

@@ -78,7 +78,7 @@ class GuardianState:
         s = self.sampler.sample()
         mem = c.meminfo()
         s.update({"cores": c.cpu_count(), "mem_total": mem["total"], "mem_used": mem["used"],
-                  "swap_used": mem["swap_used"]})
+                  "mem_installed": c.mem_installed(), "swap_used": mem["swap_used"]})
         return s
 
     def collect_slow(self) -> dict[str, Any]:
