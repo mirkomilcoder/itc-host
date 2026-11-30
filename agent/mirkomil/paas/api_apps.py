@@ -483,6 +483,20 @@ def register(api: Any, state: Any) -> None:
                      ", ".join(f"{s['host']}→{s['page']}" for s in res.get("sites", [])), actor=p.user)
         return res
 
+    @api.route("GET", "/v1/tunnel/watch", role="admin")
+    async def tunnel_watch_get(p: Peer, _q: dict[str, str], _b: Any) -> Any:
+        return await h("tunnel.watch", {}, timeout=15)
+
+    @api.route("POST", "/v1/tunnel/watch", role="admin")
+    async def tunnel_watch_set(p: Peer, _q: dict[str, str], b: Any) -> Any:
+        """Outage alert Worker (called by the panel gateway, which adds the bot token and chat ids)."""
+        b = b if isinstance(b, dict) else {}
+        on = bool(b.get("enabled"))
+        res = await h("tunnel.watch", {"enabled": on, "bot_token": str(b.get("bot_token") or ""),
+                                       "chats": b.get("chats") or [], "name": str(b.get("name") or "ITC-HOST")}, timeout=120)
+        db.add_event("action", "info", "Uzilish ogohlantirishi " + ("yoqildi" if on else "o'chirildi"), "", actor=p.user)
+        return res
+
     @api.route("POST", "/v1/tunnel/access", role="admin")
     async def tunnel_access(p: Peer, _q: dict[str, str], b: Any) -> Any:
         """Cloudflare Access step in front of the panel on/off (panel setting "2FA")."""

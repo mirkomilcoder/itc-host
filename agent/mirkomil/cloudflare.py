@@ -14,6 +14,8 @@ Token permissions needed. Either kind of token works:
     Account · Access: Apps and Policies · Edit
     Account · Access: Organizations, Identity Providers, and Groups · Read
     Zone · DNS · Edit   and   Zone · Zone · Read   (for the hosting domain)
+    Optional, for the outage alert (a Worker that watches the panel from outside):
+    Account · Workers Scripts · Edit   and   Account · Workers KV Storage · Edit
 
 Layout:
     /var/lib/mirkomil/tunnel/state.json          root:mirkomil 0640 — ids, hosts, emails (no secrets)
@@ -27,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -41,6 +44,7 @@ TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{30,200}$")
 SESSION = "168h"  # 7 days between Access logins
 
 Requester = Callable[[str, str, Any], Any]
+Uploader = Callable[[str, str, dict[str, Any]], Any]  # (account, script, metadata) -> upload the watch Worker
 
 
 class CFError(Exception):
@@ -69,11 +73,40 @@ def _urllib_request(token: str) -> Requester:
     return req
 
 
+def _urllib_upload(token: str) -> Uploader:
+    """Workers script upload is multipart (metadata + module), not JSON."""
+    def up(acc: str, script: str, metadata: dict[str, Any]) -> Any:
+        b = "itc" + os.urandom(12).hex()
+        body = (f"--{b}\r\nContent-Disposition: form-data; name=\"metadata\"\r\nContent-Type: application/json\r\n\r\n"
+                + json.dumps(metadata)
+                + f"\r\n--{b}\r\nContent-Disposition: form-data; name=\"worker.js\"; filename=\"worker.js\"\r\n"
+                  "Content-Type: application/javascript+module\r\n\r\n"
+                + WATCH_JS + f"\r\n--{b}--\r\n").encode()
+        r = urllib.request.Request(f"{API}/accounts/{acc}/workers/scripts/{script}", data=body, method="PUT",
+                                   headers={"Authorization": f"Bearer {token}", "Content-Type": f"multipart/form-data; boundary={b}"})
+        try:
+            with urllib.request.urlopen(r, timeout=60) as resp:
+                payload = json.loads(resp.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            try:
+                payload = json.loads(e.read() or b"{}")
+            except ValueError:
+                raise CFError(f"Cloudflare {e.code}")
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise CFError(f"Cloudflare'ga ulanib bo'lmadi: {type(e).__name__}")
+        if not payload.get("success", False):
+            msgs = "; ".join(f"{m.get('code')}: {m.get('message')}" for m in payload.get("errors", [])) or "noma'lum xato"
+            raise CFError(f"Cloudflare: {msgs}")
+        return payload.get("result")
+    return up
+
+
 class CF:
-    def __init__(self, token: str, requester: Requester | None = None):
+    def __init__(self, token: str, requester: Requester | None = None, uploader: Uploader | None = None):
         if not TOKEN_RE.match(token or ""):
             raise CFError("API token formati noto'g'ri")
         self.req = requester or _urllib_request(token)
+        self.upload = uploader or _urllib_upload(token)
 
     # ---- discovery ----
     def verify(self, acc: str) -> None:
@@ -391,6 +424,137 @@ def set_panel_access(enabled: bool, requester: Requester | None = None) -> dict[
             if app.get("domain") == host:
                 cf.req("DELETE", f"/accounts/{acc}/access/apps/{app['id']}", None)
     return {**out, "panel_access": enabled}
+
+
+# ---------------------------------------------------------------- outage alert (Cloudflare Worker)
+#
+# A dead server cannot say it is dead. This Worker runs on Cloudflare's side: every minute it asks the
+# panel's /healthz through the tunnel; two misses in a row → "aloqa uzildi" to the admins' Telegram
+# chats via the panel's own bot, and "aloqa tiklandi" with the outage length when it answers again.
+# KV is written only on state changes (free plan: 1000 writes/day).
+
+WATCH_SCRIPT = "itc-host-watch"
+BOT_TOKEN_RE = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,60}$")
+WATCH_JS = r"""
+const hm = (ms) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit" });
+const dur = (ms) => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} daqiqa` : `${Math.floor(m / 60)} soat ${m % 60} daqiqa`; };
+
+async function tg(env, text) {
+  const chats = String(env.CHATS || "").split(",").filter(Boolean);
+  await Promise.all(chats.map((c) => fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: Number(c), text, parse_mode: "HTML", disable_web_page_preview: true }),
+  }).catch(() => null)));
+}
+
+async function up(url) {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetch(`${url}?t=${Date.now()}`, { redirect: "manual", signal: AbortSignal.timeout(10000) });
+      if (r.status === 200) return true;
+    } catch (e) { /* timeout / network */ }
+  }
+  return false;
+}
+
+async function check(env) {
+  const st = JSON.parse((await env.KV.get("s")) || '{"f":0,"down":false,"since":0}');
+  const now = Date.now();
+  if (await up(env.URL)) {
+    if (st.down) await tg(env, `🟢 <b>${env.NAME}</b> bilan aloqa tiklandi (${hm(now)}).\nUzilish davomiyligi: <b>${dur(now - st.since)}</b>`);
+    if (st.f || st.down) await env.KV.put("s", JSON.stringify({ f: 0, down: false, since: 0 }));
+    return;
+  }
+  if (st.down) return;
+  if (!st.f) { await env.KV.put("s", JSON.stringify({ f: 1, down: false, since: now })); return; }
+  await tg(env, `🔴 <b>${env.NAME}</b> bilan aloqa uzildi!\n${hm(st.since)} dan beri server javob bermayapti.\n\n` +
+    `Sabab: elektr o'chgan, internet uzilgan yoki server qotib qolgan bo'lishi mumkin. Aloqa tiklanganda yana xabar beraman.`);
+  await env.KV.put("s", JSON.stringify({ f: 2, down: true, since: st.since }));
+}
+
+export default {
+  async scheduled(_event, env, ctx) { ctx.waitUntil(check(env)); },
+  async fetch() { return new Response("ITC-HOST watch", { status: 200 }); },
+};
+"""
+
+
+def _workers_error(e: CFError) -> CFError:
+    t = str(e)
+    if any(c in t for c in ("10000", "9109", "Authentication error", "Unauthorized", "10042")):
+        return CFError("Tokenda Workers ruxsati yo'q: Cloudflare → API tokens → tokenni tahrirlang va "
+                       "«Account · Workers Scripts · Edit» hamda «Account · Workers KV Storage · Edit» qo'shing")
+    return e
+
+
+def watch_url(st: dict[str, Any]) -> str:
+    """The panel's public /healthz the Worker probes: the login domain, else the first panel domain."""
+    hosts = [x["host"] for x in st.get("sites") or [] if x.get("page") == "panel"]
+    host = st.get("login_host") or (hosts[0] if hosts else "") or (st.get("sites") or [{}])[0].get("host", "")
+    if not host:
+        raise CFError("avval Domenlar sahifasida kamida bitta domen qo'shing — kuzatuvchi shu domen orqali tekshiradi")
+    return f"https://{host}/healthz"
+
+
+def set_watch(enabled: bool, bot_token: str = "", chats: Any = None, name: str = "ITC-HOST",
+              requester: Requester | None = None, uploader: Uploader | None = None) -> dict[str, Any]:
+    """Outage alert on/off. The bot token goes to Cloudflare as an encrypted Worker secret, never to state.json."""
+    st = load_state()
+    if not st.get("tunnel_id"):
+        raise CFError("avval Cloudflare'ni ulang (Domenlar sahifasi)")
+    cf = CF(_read_secret("api_token"), requester, uploader)
+    acc = st["account_id"]
+    if not enabled:
+        try:
+            cf.req("DELETE", f"/accounts/{acc}/workers/scripts/{WATCH_SCRIPT}?force=true", None)
+        except CFError as e:
+            if "10007" not in str(e) and "not found" not in str(e).lower():  # already gone is fine
+                raise _workers_error(e)
+        st["watch"] = {"enabled": False}
+        save_state(st)
+        return st["watch"]
+    if not BOT_TOKEN_RE.match(bot_token or ""):
+        raise CFError("Telegram bot ulanmagan — avval bot tokenini kiriting")
+    ids = sorted({int(c) for c in (chats or []) if isinstance(c, int) or str(c).lstrip("-").isdigit()})
+    if not ids:
+        raise CFError("hech bir super admin Telegramni ulamagan — Profil → Telegramni ulash")
+    url = watch_url(st)
+    name = re.sub(r"[<>&\"]", "", str(name or "ITC-HOST"))[:40] or "ITC-HOST"
+    try:
+        spaces = cf.req("GET", f"/accounts/{acc}/storage/kv/namespaces?per_page=100", None) or []
+        ns = next((x["id"] for x in spaces if x.get("title") == WATCH_SCRIPT), None)
+        if ns is None:
+            ns = cf.req("POST", f"/accounts/{acc}/storage/kv/namespaces", {"title": WATCH_SCRIPT})["id"]
+        cf.upload(acc, WATCH_SCRIPT, {
+            "main_module": "worker.js", "compatibility_date": "2024-09-23",
+            "bindings": [
+                {"type": "kv_namespace", "name": "KV", "namespace_id": ns},
+                {"type": "secret_text", "name": "BOT_TOKEN", "text": bot_token},
+                {"type": "plain_text", "name": "CHATS", "text": ",".join(map(str, ids))},
+                {"type": "plain_text", "name": "URL", "text": url},
+                {"type": "plain_text", "name": "NAME", "text": name},
+            ]})
+        cf.req("PUT", f"/accounts/{acc}/workers/scripts/{WATCH_SCRIPT}/schedules", [{"cron": "* * * * *"}])
+    except CFError as e:
+        raise _workers_error(e)
+    try:  # no public workers.dev URL needed: it only runs on its schedule
+        cf.req("POST", f"/accounts/{acc}/workers/scripts/{WATCH_SCRIPT}/subdomain", {"enabled": False})
+    except CFError:
+        pass
+    st["watch"] = {"enabled": True, "url": url, "chats": len(ids), "at": int(time.time())}
+    save_state(st)
+    return st["watch"]
+
+
+def watch_status() -> dict[str, Any]:
+    st = load_state()
+    w = dict(st.get("watch") or {"enabled": False})
+    w["configured"] = bool(st.get("tunnel_id"))
+    try:
+        w["target"] = watch_url(st) if w["configured"] else ""
+    except CFError:
+        w["target"] = ""
+    return w
 
 
 def status(requester: Requester | None = None) -> dict[str, Any]:

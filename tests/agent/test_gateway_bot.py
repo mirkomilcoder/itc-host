@@ -165,3 +165,18 @@ def test_chart_png_is_a_valid_png():
     i = png.index(b"IDAT")
     n = struct.unpack(">I", png[i - 4:i])[0]
     assert len(zlib.decompress(png[i + 4:i + 4 + n])) == h * (1 + w * 3)
+
+
+def test_admin_link_refreshes_outage_watch(tmp_path):
+    async def go():
+        b = FakeBot(tmp_path)
+        hits = []
+        b.admins_changed = lambda: hits.append(1)
+        url = b.link_url(OWNER, "boss", "Boss")
+        await b.command(910, f"/start {url.split('start=')[1]}", {"username": "boss"})
+        assert hits == [1]
+        await b.command(911, f"/start {b.link_url(DEV, 'dev1', 'Dev').split('start=')[1]}", {})
+        assert hits == [1]  # developers are not on the outage alert list
+        await b.command(910, "/stop", {})
+        assert hits == [1, 1]
+    asyncio.run(go())

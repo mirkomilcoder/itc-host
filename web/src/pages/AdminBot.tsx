@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, ExternalLink, KeyRound, Power, Send, Trash2 } from 'lucide-react';
+import { Bot, ExternalLink, KeyRound, Power, RefreshCw, Send, Trash2, Unplug } from 'lucide-react';
 import { post } from '../api';
 import { useData } from '../data';
 import { Card, ErrorBox, PageHead, Skel } from '../ui';
@@ -15,6 +15,8 @@ const NOTIFY: [keyof BotInfo['notify'], string, string][] = [
   ['power', "Tok o'chishi / qayta yoqilish", 'Server qayta yoqilganda adminlarga darhol xabar'],
   ['logins', 'Yangi kirishlar', "Har bir foydalanuvchiga o'z hisobiga kirilganda xabar (xavfsizlik)"],
 ];
+interface Watch { enabled: boolean; configured: boolean; target?: string; url?: string; chats?: number; at?: number; error?: string }
+
 const ERR: Record<string, string> = { token: "Token formati noto'g'ri (masalan 123456789:AA…)", token_rejected: 'Telegram bu tokenni qabul qilmadi' };
 
 export default function AdminBot() {
@@ -23,10 +25,12 @@ export default function AdminBot() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const b = bot.data;
+  const watch = useData<Watch>('/api/admin/bot/watch', undefined, 60000);
+  const w = watch.data;
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     setBusy(true); setMsg(null);
-    try { await fn(); setMsg({ ok: true, text: ok }); bot.reload(); }
+    try { await fn(); setMsg({ ok: true, text: ok }); bot.reload(); watch.reload(); }
     catch (e) { const m = e instanceof Error ? e.message : String(e); setMsg({ ok: false, text: ERR[m] || m }); }
     finally { setBusy(false); }
   }
@@ -78,6 +82,31 @@ export default function AdminBot() {
               <button className="switch" role="switch" aria-checked={b.notify[k]} aria-label={t} disabled={busy} onClick={() => toggle({ notify: { [k]: !b.notify[k] } })} />
             </div>
           ))}
+        </Card>
+      )}
+
+      {b?.configured && (
+        <Card title="Server bilan aloqa uzilsa" icon={Unplug} pad>
+          <div className="setting-row" style={{ borderTop: 0, paddingTop: 0 }}>
+            <span className="grow" style={{ flex: '1 1 300px' }}>
+              <b style={{ display: 'block', fontSize: 16 }}>Uzilish ogohlantirishi</b>
+              <span className="muted">O'chgan server o'zi xabar bera olmaydi — shuning uchun Cloudflare'dagi kichik kuzatuvchi (Worker) har daqiqada panelni
+                tashqaridan tekshiradi. 2 daqiqa javob bo'lmasa super adminlarga <b>«🔴 aloqa uzildi»</b>, qaytganda <b>«🟢 tiklandi»</b> va uzilish davomiyligini yuboradi.</span>
+            </span>
+            <button className="switch" role="switch" aria-checked={!!w?.enabled} aria-label="Uzilish ogohlantirishi" disabled={busy || !w?.configured}
+              onClick={() => run(() => post('/api/admin/bot/watch', { enabled: !w?.enabled }), w?.enabled ? "Uzilish ogohlantirishi o'chirildi" : 'Kuzatuvchi ishga tushdi — har daqiqada tekshiradi')} />
+          </div>
+          {!w ? <Skel h={18} w={260} /> : !w.configured ? (
+            <div className="notice notice-warn">Avval <b>Domenlar</b> sahifasida Cloudflare'ni ulang va panel domenini qo'shing — kuzatuvchi shu domen orqali tekshiradi.</div>
+          ) : w.enabled ? (
+            <div className="hint" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+              <span className="grow">Tekshiriladi: <span className="mono">{w.url}</span> · {w.chats} ta admin chatiga yuboriladi</span>
+              <button className="btn btn-sm" disabled={busy} onClick={() => run(() => post('/api/admin/bot/watch', { enabled: true }), 'Yangilandi')}><RefreshCw size={15} />Yangilash</button>
+            </div>
+          ) : (
+            <span className="hint">Kerak: Cloudflare tokenida <b>Account · Workers Scripts · Edit</b> va <b>Account · Workers KV Storage · Edit</b> ruxsatlari (bepul reja yetarli).
+              {w.target && <> Tekshiriladigan manzil: <span className="mono">{w.target}</span></>}</span>
+          )}
         </Card>
       )}
 

@@ -235,3 +235,76 @@ def test_set_sites_validates_and_login_host(env):
     assert out["sites"] == [{"host": "panel.example.uz", "page": "panel"}] and out["login_host"] == "panel.example.uz"
     cfm.set_sites([], requester=api)
     assert "panel.example.uz" not in api.dns  # our own record is cleaned up when the domain is removed
+
+
+class WatchAPI(FakeAPI):
+    """FakeAPI + the Workers/KV endpoints the outage alert uses."""
+
+    def __init__(self, workers=True, **kw):
+        super().__init__(access=False, **kw)
+        self.workers, self.kv, self.uploads, self.cron = workers, [], [], None
+
+    def __call__(self, method, path, body):
+        if "/workers/" in path or "/storage/kv/" in path:
+            self.calls.append((method, path))
+            if not self.workers:
+                raise CFError("Cloudflare: 10000: Authentication error")
+            if path.startswith("/accounts/A/storage/kv/namespaces"):
+                if method == "POST":
+                    self.kv.append({"id": "KV1", "title": body["title"]})
+                    return self.kv[-1]
+                return self.kv
+            if path.endswith("/schedules"):
+                self.cron = body
+                return {}
+            if path.endswith("/subdomain") or method == "DELETE":
+                return {}
+        return super().__call__(method, path, body)
+
+    def upload(self, acc, script, metadata):
+        self.uploads.append((acc, script, metadata))
+        return {}
+
+
+BOT = "123456:" + "A" * 35
+
+
+def test_outage_watch_worker(env):
+    api = WatchAPI()
+    cfm.setup(TOKEN, "example.uz", [], sites=[{"host": "panel.example.uz", "page": "panel"}], requester=api)
+    cfm.set_sites([{"host": "panel.example.uz", "page": "panel"}], "panel.example.uz", requester=api)
+    with pytest.raises(CFError, match="bot"):
+        cfm.set_watch(True, "nope", [1], requester=api, uploader=api.upload)
+    with pytest.raises(CFError, match="Telegram"):
+        cfm.set_watch(True, BOT, [], requester=api, uploader=api.upload)
+    out = cfm.set_watch(True, BOT, [55, "66", "x"], name="My<b>srv", requester=api, uploader=api.upload)
+    assert out["enabled"] and out["url"] == "https://panel.example.uz/healthz" and out["chats"] == 2
+    acc, script, meta = api.uploads[-1]
+    b = {x["name"]: x for x in meta["bindings"]}
+    assert (acc, script) == ("A", "itc-host-watch") and b["KV"]["namespace_id"] == "KV1"
+    assert b["BOT_TOKEN"] == {"type": "secret_text", "name": "BOT_TOKEN", "text": BOT}  # encrypted on Cloudflare's side
+    assert b["CHATS"]["text"] == "55,66" and b["URL"]["text"] == out["url"] and b["NAME"]["text"] == "Mybsrv"
+    assert api.cron == [{"cron": "* * * * *"}]
+    raw = (env / "tunnel" / "state.json").read_text()
+    assert BOT not in raw and "AAAA" not in raw  # the bot token is never written to our state
+    cfm.set_watch(True, BOT, [55], requester=api, uploader=api.upload)
+    assert len(api.kv) == 1  # namespace reused
+    assert cfm.watch_status()["enabled"] and cfm.watch_status()["target"] == out["url"]
+    assert cfm.set_watch(False, requester=api, uploader=api.upload) == {"enabled": False}
+    assert ("DELETE", "/accounts/A/workers/scripts/itc-host-watch?force=true") in api.calls
+
+
+def test_outage_watch_needs_workers_permission_and_a_domain(env):
+    api = WatchAPI(workers=False)
+    cfm.setup(TOKEN, "example.uz", [], sites=[], requester=api)
+    with pytest.raises(CFError, match="domen"):
+        cfm.set_watch(True, BOT, [1], requester=api, uploader=api.upload)
+    cfm.set_sites([{"host": "dev.example.uz", "page": "developer"}], requester=api)
+    with pytest.raises(CFError, match="Workers Scripts"):
+        cfm.set_watch(True, BOT, [1], requester=api, uploader=api.upload)
+
+
+def test_outage_watch_script_shape():
+    js = cfm.WATCH_JS
+    assert "async scheduled(" in js and "env.KV.put" in js and "env.BOT_TOKEN" in js
+    assert js.count("env.KV.put") == 3  # writes only on state changes (free KV: 1000 writes/day)

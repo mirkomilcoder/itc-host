@@ -14,6 +14,7 @@ import ssl
 import stat
 import time
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode
 
 from aiohttp import ClientSession, ClientTimeout, UnixConnector, web
@@ -398,6 +399,7 @@ async def api_me_telegram_unlink(req: web.Request) -> web.Response:
     link = bot.links.of_user(req[K_SESS].gh_id)
     if link:
         bot.links.unlink(gh_id=req[K_SESS].gh_id)
+        bot.admins_changed()
         audit(req, "telegram.unlink", "@" + (link["username"] or str(link["chat_id"])))
         await bot.send(link["chat_id"], "🔌 Telegram paneldan uzildi. Qayta ulash: <b>Profil → Telegramni ulash</b>.")
     return web.json_response({"ok": True})
@@ -414,6 +416,7 @@ async def admin_bot_token(req: web.Request) -> web.Response:
     except ValueError as ex:
         raise jerr(web.HTTPBadRequest, str(ex))
     audit(req, "bot.token", "@" + pub["username"])
+    req.app[K_BOT].admins_changed()
     return web.json_response(pub)
 
 
@@ -422,6 +425,42 @@ async def admin_bot_settings(req: web.Request) -> web.Response:
     pub = req.app[K_BOT].update_settings(doc.get("enabled"), doc.get("notify"))
     audit(req, "bot.settings", "", json.dumps({k: doc.get(k) for k in ("enabled", "notify")})[:300])
     return web.json_response(pub)
+
+
+async def push_watch(app: web.Application, on: bool) -> tuple[int, Any]:
+    """Outage alert Worker on Cloudflare: the gateway adds the bot token and the admins' chats."""
+    bot = app[K_BOT]
+    body: dict[str, Any] = {"enabled": on}
+    if on:
+        body.update(bot_token=bot.conf.get("token", ""), chats=bot._admin_chats(), name="ITC-HOST")
+    async with app[K_AGENT].post("http://agent/v1/tunnel/watch", json=body, timeout=ClientTimeout(total=150)) as r:
+        return r.status, await r.json(content_type=None)
+
+
+async def rewatch(app: web.Application) -> None:
+    """An admin linked/unlinked Telegram or the bot token changed: keep the Worker's chat list current."""
+    try:
+        async with app[K_AGENT].get("http://agent/v1/tunnel/watch") as r:
+            st = await r.json(content_type=None) if r.status == 200 else {}
+        if st.get("enabled"):
+            code, res = await push_watch(app, True)
+            if code != 200:
+                log.warning("outage alert refresh failed: %s", str(res)[:200])
+    except Exception as e:  # noqa: BLE001 — best effort; the owner can re-save on the bot page
+        log.warning("outage alert refresh failed: %s", type(e).__name__)
+
+
+async def admin_watch(req: web.Request) -> web.Response:
+    async with req.app[K_AGENT].get("http://agent/v1/tunnel/watch") as r:
+        return web.json_response(await r.json(content_type=None), status=r.status)
+
+
+async def admin_watch_set(req: web.Request) -> web.Response:
+    on = bool((await _json(req)).get("enabled"))
+    code, res = await push_watch(req.app, on)
+    if code == 200:
+        audit(req, "bot.watch", "on" if on else "off")
+    return web.json_response(res, status=code)
 
 
 async def admin_bot_delete(req: web.Request) -> web.Response:
@@ -630,6 +669,7 @@ async def admin_remove_admin(req: web.Request) -> web.Response:
         raise jerr(web.HTTPNotFound, "user")
     req.app[K_SESSIONS].delete_user(gh_id)
     req.app[K_BOT].links.unlink(gh_id=gh_id)
+    req.app[K_BOT].admins_changed()
     audit(req, "admin.remove", str(gh_id))
     return web.json_response({"ok": True})
 
@@ -674,6 +714,7 @@ async def admin_delete_user(req: web.Request) -> web.Response:
         raise jerr(web.HTTPNotFound, "user")
     req.app[K_SESSIONS].delete_user(gh_id)
     req.app[K_BOT].links.unlink(gh_id=gh_id)
+    req.app[K_BOT].admins_changed()
     await devenv("lock", gh_id)
     audit(req, "dev.remove", str(gh_id))
     return web.json_response({"ok": True})
@@ -920,6 +961,13 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
 
     app[K_BOT] = Bot(cfg.state_dir, app[K_PEOPLE], Links(app[K_PEOPLE].db), agent_get,
                      lambda gh_id: role_of(app, gh_id), lambda: app[K_SITES].login_origin)
+    watch_tasks: set[asyncio.Task] = set()
+
+    def admins_changed() -> None:
+        t = asyncio.get_running_loop().create_task(rewatch(app))
+        watch_tasks.add(t)
+        t.add_done_callback(watch_tasks.discard)
+    app[K_BOT].admins_changed = admins_changed
     app[K_STATES] = OAuthStates()
     app[K_LIMIT] = RateLimiter(limit=20, window=60)
 
@@ -968,6 +1016,8 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/admin/bot/token", admin_bot_token)
     r.add_post("/api/admin/bot/settings", admin_bot_settings)
     r.add_post("/api/admin/bot/delete", admin_bot_delete)
+    r.add_get("/api/admin/bot/watch", admin_watch)
+    r.add_post("/api/admin/bot/watch", admin_watch_set)
     r.add_get("/api/me/sessions", api_me_sessions)
     r.add_post("/api/me/sessions/end-others", api_me_end_others)
     r.add_get("/api/me/activity", api_me_activity)

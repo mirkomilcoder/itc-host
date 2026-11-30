@@ -401,6 +401,15 @@ def v_tunnel_public(_a: dict[str, Any]) -> Any:
     return cloudflare.public_sites()
 
 
+def v_tunnel_watch(a: dict[str, Any]) -> Any:
+    """Outage alert Worker on/off; the panel gateway passes its bot token and the admins' chat ids."""
+    from . import cloudflare
+    if a.get("enabled") is None:
+        return cloudflare.watch_status()
+    return _cf_call(lambda: cloudflare.set_watch(bool(a.get("enabled")), str(a.get("bot_token") or ""),
+                                                 a.get("chats"), str(a.get("name") or "ITC-HOST")))
+
+
 def v_tunnel_access(a: dict[str, Any]) -> Any:
     from . import cloudflare
     return _cf_call(lambda: cloudflare.set_panel_access(bool(a.get("enabled"))))
@@ -492,6 +501,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "tunnel.status": v_tunnel_status,
     "tunnel.sites": v_tunnel_sites,
     "tunnel.public": v_tunnel_public,
+    "tunnel.watch": v_tunnel_watch,
     "app.deploykey": v_app_deploykey,
     "app.remote_head": v_app_remote_head,
     "db.create": v_db_create,

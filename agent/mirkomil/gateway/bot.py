@@ -240,6 +240,7 @@ class Bot:
         self.last_error = ""
         self.widget_retry_at = 0.0
         self.http: ClientSession | None = None
+        self.admins_changed: Callable[[], None] = lambda: None  # the gateway refreshes the outage alert Worker
         self._wake = asyncio.Event()
 
     # ---- settings (super admin)
@@ -438,6 +439,8 @@ class Bot:
             if self.role_of(gh_id) is None:
                 return
             self.links.link(gh_id, chat_id, str(frm.get("username") or ""), got[2], got[3])
+            if self.role_of(gh_id) == "admin":
+                self.admins_changed()
             self.people.log(gh_id, self._login(gh_id), "telegram.link", "@" + str(frm.get("username") or chat_id))
             await self.overview(chat_id, gh_id, hello=True)
             return
@@ -455,6 +458,8 @@ class Bot:
             await self.logs(chat_id, gh_id, arg if cmd == "/log" else cmd[2:])
         elif cmd == "/stop":
             self.links.unlink(chat_id=chat_id)
+            if self.role_of(gh_id) == "admin":
+                self.admins_changed()
             self.people.log(gh_id, self._login(gh_id), "telegram.unlink", "bot /stop")
             await self.send(chat_id, "🔌 Telegram paneldan uzildi. Qayta ulash: <b>Profil → Telegramni ulash</b>.")
         else:
