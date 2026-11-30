@@ -540,6 +540,22 @@ def register(api: Any, state: Any) -> None:
                      f"Panel himoyasi (Cloudflare 2FA) {'yoqildi' if on else 'o‘chirildi'}", actor=p.user)
         return res
 
+    @api.route("GET", "/v1/tunnel/zones", role="admin")
+    async def tunnel_zones(p: Peer, _q: dict[str, str], _b: Any) -> Any:
+        return await h("tunnel.zones", {"op": "list"}, timeout=40)
+
+    @api.route("POST", "/v1/tunnel/zones", role="admin")
+    async def tunnel_zone_add(p: Peer, _q: dict[str, str], b: Any) -> Any:
+        b = b if isinstance(b, dict) else {}
+        res = await h("tunnel.zones", {"op": "add", "name": str(b.get("name") or ""), "scan": b.get("scan", True) is not False}, timeout=60)
+        db.add_event("action", "info", f"Cloudflare'ga domen qo'shildi: {res.get('name')}",
+                     "nameserverlar: " + ", ".join(res.get("name_servers") or []), actor=p.user)
+        return res
+
+    @api.route("POST", "/v1/tunnel/zones/{id}/check", role="admin")
+    async def tunnel_zone_check(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        return await h("tunnel.zones", {"op": "check", "id": q["id"]}, timeout=40)
+
     @api.route("POST", "/v1/tunnel/sync", role="admin")
     async def tunnel_sync(p: Peer, _q: dict[str, str], _b: Any) -> Any:
         res = await h("tunnel.sync", timeout=120)

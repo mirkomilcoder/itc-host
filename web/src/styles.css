@@ -467,3 +467,13 @@ button.side-status:hover { border-color: #3B3266; }
   .deploy-row { grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 10px; }
   .deploy-row > :nth-child(2) { display: none; }
 }
+
+/* ---- Cloudflare domains: add a domain, nameservers */
+.ns-box { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--inset); }
+.ns-head { margin-top: 6px; font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.ns-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 10px; background: #0A0815; border: 1px solid var(--line); }
+.ns-line code { font-size: 15px; color: var(--text); overflow-wrap: anywhere; }
+.ns-old { color: var(--dim); text-decoration: line-through; padding: 0 14px; }
+.radio-card { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--inset); cursor: pointer; }
+.radio-card:has(input:checked) { border-color: var(--accent-2); background: var(--accent-soft); }
+.radio-card input { margin-top: 4px; accent-color: var(--accent-2); }

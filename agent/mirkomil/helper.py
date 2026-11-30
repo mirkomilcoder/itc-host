@@ -440,6 +440,17 @@ def v_tunnel_access(a: dict[str, Any]) -> Any:
     return _cf_call(lambda: cloudflare.set_panel_access(bool(a.get("enabled"))))
 
 
+def v_tunnel_zones(a: dict[str, Any]) -> Any:
+    """Domains in the Cloudflare account: list, add (Cloudflare's "Add a domain"), re-check nameservers."""
+    from . import cloudflare
+    op = a.get("op") or "list"
+    if op == "add":
+        return _cf_call(lambda: cloudflare.add_zone(str(a.get("name") or ""), bool(a.get("scan", True))))
+    if op == "check":
+        return _cf_call(lambda: cloudflare.check_zone(str(a.get("id") or "")))
+    return _cf_call(cloudflare.zones)
+
+
 def v_tunnel_sync(_a: dict[str, Any]) -> Any:
     from . import cloudflare
     return _cf_call(cloudflare.sync)
@@ -522,6 +533,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "user.groups": v_user_groups,
     "tunnel.setup": v_tunnel_setup,
     "tunnel.sync": v_tunnel_sync,
+    "tunnel.zones": v_tunnel_zones,
     "tunnel.access": v_tunnel_access,
     "tunnel.status": v_tunnel_status,
     "tunnel.sites": v_tunnel_sites,
