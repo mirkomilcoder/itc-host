@@ -116,17 +116,20 @@ export function MoveDialog({ app, groups, current, onClose, onMoved }: { app: st
 }
 
 /** Render's service table: name, status, runtime, branch, last update. */
-export function ServiceTable({ apps, onMove }: { apps: App[]; onMove?: (a: App) => void }) {
+export const ownerName = (a: App) => (a.owner?.login ? `@${a.owner.login}` : 'Server egasi');
+
+export function ServiceTable({ apps, onMove, owners }: { apps: App[]; onMove?: (a: App) => void; owners?: boolean }) {
   return (
     <div className="scroll-x">
       <table className="tbl svc-tbl" style={{ minWidth: 720 }}>
-        <thead><tr><th>SERVIS NOMI</th><th>HOLAT</th><th>RUNTIME</th><th>TARMOQ</th><th>YANGILANGAN</th>{onMove && <th aria-label="Amallar" />}</tr></thead>
+        <thead><tr><th>SERVIS NOMI</th>{owners && <th>EGASI</th>}<th>HOLAT</th><th>RUNTIME</th><th>TARMOQ</th><th>YANGILANGAN</th>{onMove && <th aria-label="Amallar" />}</tr></thead>
         <tbody>
           {apps.map((a) => {
             const K = KINDS[kindOf(a)];
             return (
               <tr key={a.name}>
                 <td><Link to={`/projects/${a.name}`} className="svc-name"><K.icon size={17} strokeWidth={1.9} /><span className="truncate">{a.name}</span></Link></td>
+                {owners && <td className="muted">{ownerName(a)}</td>}
                 <td><StateChip state={appState(a)} /></td>
                 <td><span className="chip chip-mute">{runtimeOf(a)}</span></td>
                 <td className="mono dim">{a.branch}</td>

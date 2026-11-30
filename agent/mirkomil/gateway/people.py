@@ -171,6 +171,12 @@ class People:
     def projects_of(self, gh_id: int) -> dict[str, str]:
         return dict(self.db.execute("SELECT app, role FROM members WHERE gh_id=? ORDER BY app", (gh_id,)).fetchall())
 
+    def app_owners(self) -> dict[str, tuple[int, str]]:
+        """Developer owners of services: {app: (gh_id, login)}."""
+        rows = self.db.execute("SELECT m.app, m.gh_id, d.login FROM members m LEFT JOIN developers d USING (gh_id)"
+                               " WHERE m.role='owner'").fetchall()
+        return {r[0]: (r[1], r[2] or "") for r in rows}
+
     def members_of(self, app: str) -> list[dict]:
         rows = self.db.execute(
             "SELECT m.gh_id, d.login, d.avatar, m.role FROM members m LEFT JOIN developers d USING (gh_id)"

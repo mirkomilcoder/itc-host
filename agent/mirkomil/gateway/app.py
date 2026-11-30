@@ -573,6 +573,11 @@ async def api_agent(req: web.Request) -> web.Response:
         if len(parts) == 3 and parts[0] == "apps" and parts[2] == "delete" and status < 400:
             req.app[K_PEOPLE].forget_app(parts[1])
             req.app[K_GROUPS].forget_app(parts[1])
+        if tail == "apps" and status < 400:
+            try:
+                req.app[K_GROUPS].set_creator(str(json.loads(body)["name"]), req[K_SESS].gh_id, req[K_SESS].login)
+            except (ValueError, TypeError, KeyError):
+                pass
     if dev and req.method == "GET" and status == 200 and tail.count("/") == 1:  # one project: say what they may do
         try:
             doc = json.loads(data)
@@ -580,6 +585,8 @@ async def api_agent(req: web.Request) -> web.Response:
             data = json.dumps(doc).encode()
         except (ValueError, TypeError):
             pass
+    if not dev and tail == "apps" and req.method == "GET" and status == 200:
+        data = mark_owners(req, data)
     if dev and tail == "apps" and status == 200:
         if req.method == "GET":
             data = only_shared(req, data)
@@ -606,6 +613,22 @@ async def dev_taken(req: web.Request, editing: str | None) -> tuple[int, float, 
         else:
             mem, cpu = mem + m, cpu + c
     return mem, cpu, cur_mem, cur_cpu
+
+
+def mark_owners(req: web.Request, data: bytes) -> bytes:
+    """Staff: whose each service is, so "Loyihalar" shows one's own and "Barcha loyihalar" everyone's.
+    Services made before creators were recorded belong to their developer owner, else to the server owner."""
+    known = {**req.app[K_PEOPLE].app_owners(), **req.app[K_GROUPS].creators()}
+    me, owner_level = req[K_SESS].gh_id, req[K_LEVEL] == "owner"
+    try:
+        doc = json.loads(data)
+        for a in doc.get("apps", []):
+            who = known.get(a.get("name"))
+            a["owner"] = {"gh_id": who[0], "login": who[1]} if who else {"gh_id": None, "login": None}
+            a["mine"] = who[0] == me if who else owner_level
+    except (ValueError, TypeError, AttributeError):
+        return data
+    return json.dumps(doc).encode()
 
 
 def dev_capped(req: web.Request, body: bytes, creating: bool, taken=(0, 0.0, 0, 0.0)) -> bytes:
@@ -977,7 +1000,15 @@ def _name(doc: dict, key: str = "name", default: str | None = None) -> str:
 
 
 async def projects_list(req: web.Request) -> web.Response:
-    views = (_project_view(req, p) for p in req.app[K_GROUPS].all())
+    """Staff see their own projects; ?scope=all (owner and super admins) shows everyone's."""
+    groups = req.app[K_GROUPS].all()
+    if req[K_ROLE] == "admin":
+        if req.query.get("scope") == "all":
+            if req[K_LEVEL] not in ("owner", "super"):
+                raise jerr(web.HTTPForbidden, "super")
+        else:
+            groups = [p for p in groups if p["created_by"] == req[K_SESS].gh_id]
+    views = (_project_view(req, p) for p in groups)
     return web.json_response({"projects": [v for v in views if v]})
 
 

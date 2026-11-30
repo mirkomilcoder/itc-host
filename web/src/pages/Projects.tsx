@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Boxes, FolderPlus, Layers, Plus, Search } from 'lucide-react';
 import type { App, Group } from '../api';
 import { useData } from '../data';
-import { Empty, ErrorBox, navigate, Skel, SkelRows } from '../ui';
+import { Empty, ErrorBox, Link, navigate, Skel, SkelRows } from '../ui';
 import { useSession } from '../App';
 import { appState, CreateProjectDialog, MoveDialog, ServiceTable } from './groups';
 
@@ -39,7 +39,8 @@ export default function Projects() {
   const [creating, setCreating] = useState(false);
   const [moving, setMoving] = useState<App | null>(null);
 
-  const all = apps.data?.apps || [];
+  // staff see only what they created here; everyone's is under Boshqaruv → Barcha loyihalar
+  const all = (apps.data?.apps || []).filter((a) => a.mine !== false);
   const projects = groups.data?.projects || [];
   const grouped = new Set(projects.flatMap((g) => g.envs.flatMap((e) => e.apps)));
   const loose = all.filter((a) => !grouped.has(a.name));
@@ -50,7 +51,9 @@ export default function Projects() {
   return (
     <>
       <div className="page-head">
-        <div className="grow"><h1>{admin ? "Umumiy ko'rinish" : 'Mening loyihalarim'}</h1><p>Loyihalar servislarni muhitlar bo'yicha guruhlaydi — sayt, API, bot bir joyda.</p></div>
+        <div className="grow"><h1>Mening loyihalarim</h1><p>{admin
+          ? <>Siz yaratgan loyiha va servislar. Boshqalarnikini <Link to="/admin/projects">Barcha loyihalar</Link> bo'limida ko'rasiz.</>
+          : "Loyihalar servislarni muhitlar bo'yicha guruhlaydi — sayt, API, bot bir joyda."}</p></div>
         <button className="btn" onClick={() => setCreating(true)}><FolderPlus size={18} />Yangi loyiha</button>
         <button className="btn btn-primary" onClick={() => navigate('/new')}><Plus size={18} />Yangi servis</button>
       </div>

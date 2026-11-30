@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  Activity, Bell, BookOpen, Bot, Cpu, Database, FileText, Folder, FolderOpen, Globe, Home, LogOut, Menu, MonitorSmartphone,
+  Activity, Bell, BookOpen, Bot, Cpu, Database, FileText, Folder, FolderKanban, FolderOpen, Globe, Home, LogOut, Menu, MonitorSmartphone,
   Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, UserCog, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo, type Status } from './api';
@@ -26,6 +26,7 @@ const SettingsPage = lazy(() => import('./pages/Settings'));
 const AdminUsers = lazy(() => import('./pages/AdminUsers'));
 const AdminAudit = lazy(() => import('./pages/AdminAudit'));
 const AdminAdmins = lazy(() => import('./pages/AdminAdmins'));
+const AdminProjects = lazy(() => import('./pages/AdminProjects'));
 const DevHome = lazy(() => import('./pages/DevHome'));
 const Profile = lazy(() => import('./pages/Profile'));
 const AdminBot = lazy(() => import('./pages/AdminBot'));
@@ -59,7 +60,8 @@ const STAFF_NAV: [string | null, StaffItem[]][] = [
     ['/logs', 'Loglar', FileText, 'monitoring'], ['/files', 'Fayllar', FolderOpen, 'files'], ['/terminal', 'Terminal', SquareTerminal, 'terminal'],
   ]],
   ['Boshqaruv', [
-    ['/admin/admins', 'Adminlar', ShieldCheck, 'super'], ['/admin/users', 'Dasturchilar', UserCog, 'developers'],
+    ['/admin/admins', 'Adminlar', ShieldCheck, 'super'], ['/admin/projects', 'Barcha loyihalar', FolderKanban, 'super'],
+    ['/admin/users', 'Dasturchilar', UserCog, 'developers'],
     ['/admin/audit', 'Faoliyat jurnali', ScrollText, 'audit'], ['/team', 'Sessiyalar', MonitorSmartphone, 'sessions'],
     ['/admin/bot', 'Telegram bot', Bot, 'bot'], ['/settings', 'Sozlamalar', Settings, 'super'],
   ]],
@@ -109,6 +111,7 @@ function route(path: string, admin: boolean, can: (need: Need) => boolean): Reac
     case '/admin/users': return <AdminUsers />;
     case '/admin/audit': return <AdminAudit />;
     case '/admin/admins': return <AdminAdmins />;
+    case '/admin/projects': return <AdminProjects />;
     case '/admin/bot': return <AdminBot />;
     case '/': return can('monitoring') ? <Home_ /> : can('projects') ? <Projects /> : (
       <div className="empty"><b>Xush kelibsiz!</b><span>Chap menyuda sizga ochilgan bo'limlar turibdi.</span></div>

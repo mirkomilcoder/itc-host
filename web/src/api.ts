@@ -99,6 +99,7 @@ export interface Deploy { id: string; app: string; by: string; state: string; st
 export interface App {
   name: string; repo: string; branch: string; type: string | null; port: number; mem_mb: number; cpus: number; autodeploy?: number;
   created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null; my_role?: MemberRole; public?: number | null;
+  owner?: { gh_id: number | null; login: string | null }; mine?: boolean; // staff only: who created it, and whether it was me
   current: { type?: string; web?: boolean; container?: string; commit?: string } ; last_deploy: Deploy | null;
   stats: { cpu?: string; mem?: string; mem_pct?: string } | null;
 }

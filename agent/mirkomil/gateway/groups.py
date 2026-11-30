@@ -33,6 +33,8 @@ class Groups:
             "CREATE TABLE IF NOT EXISTS project_envs (id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER NOT NULL,"
             " name TEXT NOT NULL, created_at INTEGER);"
             "CREATE TABLE IF NOT EXISTS project_apps (app TEXT PRIMARY KEY, env INTEGER NOT NULL);"
+            # who created each service (the agent only sees the gateway, not the GitHub user)
+            "CREATE TABLE IF NOT EXISTS app_creators (app TEXT PRIMARY KEY, gh_id INTEGER, login TEXT, created_at INTEGER);"
         )
 
     # ---- read
@@ -110,3 +112,12 @@ class Groups:
 
     def forget_app(self, app: str) -> None:
         self.place(app, None)
+        self.db.execute("DELETE FROM app_creators WHERE app=?", (app,))
+
+    # ---- who created a service
+
+    def set_creator(self, app: str, gh_id: int, login: str) -> None:
+        self.db.execute("INSERT OR REPLACE INTO app_creators VALUES (?,?,?,?)", (app, gh_id, login, int(self.now())))
+
+    def creators(self) -> dict[str, tuple[int, str]]:
+        return {r[0]: (r[1], r[2]) for r in self.db.execute("SELECT app, gh_id, login FROM app_creators")}

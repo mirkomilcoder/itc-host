@@ -1,5 +1,6 @@
 """Owner vs developer: what a developer can reach, and the owner's admin API."""
 import asyncio
+import json
 
 import pytest
 
@@ -371,6 +372,36 @@ def test_projects_group_services(tmp_path):
         assert r.status == 400
         r = await c.post(f"/api/projects/{pid}/delete", cookies=ck, headers=h)
         assert r.status == 200
+        # staff see their own projects; everyone's only with ?scope=all, for the owner and super admins
         r = await c.get("/api/projects", cookies=ck)
+        assert (await r.json())["projects"] == []
+        r = await c.get("/api/projects?scope=all", cookies=ck)
         assert [p["name"] for p in (await r.json())["projects"]] == ["Mine"]
+        app[gw.K_PEOPLE].add_admin(55, "adm", "A", "", "mirkomilcoder", "admin", ["projects"])
+        atok, _ = login(app, gh_id=55)
+        r = await c.get("/api/projects?scope=all", cookies={gw.COOKIE: atok})
+        assert r.status == 403
+    run(tmp_path, s)
+
+
+def test_staff_see_whose_each_service_is(tmp_path):
+    from types import SimpleNamespace
+
+    async def s(app, c):
+        app[gw.K_PEOPLE].add(DEV, "dev1", "Dev", "", "mirkomilcoder")
+        app[gw.K_PEOPLE].share("devapp", DEV, "owner")
+        app[gw.K_GROUPS].set_creator("mine", 42, "mirkomilcoder")
+        app[gw.K_GROUPS].set_creator("theirs", 55, "adm")
+        doc = {"apps": [{"name": n} for n in ("mine", "theirs", "devapp", "old")]}
+
+        class Req(dict):
+            pass
+        for level, me, mine in (("owner", 42, {"mine", "old"}), ("super", 55, {"theirs"})):
+            req = Req({gw.K_SESS: SimpleNamespace(gh_id=me), gw.K_LEVEL: level})
+            req.app = app
+            out = json.loads(gw.mark_owners(req, json.dumps(doc).encode()))["apps"]
+            assert {a["name"] for a in out if a["mine"]} == mine
+            assert {a["name"]: a["owner"]["login"] for a in out} == {"mine": "mirkomilcoder", "theirs": "adm", "devapp": "dev1", "old": None}
+        app[gw.K_GROUPS].forget_app("mine")
+        assert "mine" not in app[gw.K_GROUPS].creators()
     run(tmp_path, s)

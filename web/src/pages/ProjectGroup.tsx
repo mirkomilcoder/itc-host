@@ -133,7 +133,7 @@ export default function ProjectGroup({ id }: { id: string }) {
   const all = apps.data?.apps || [];
   const inEnv = env ? all.filter((a) => env.apps.includes(a.name)) : [];
   const shown = inEnv.filter((a) => !q || a.name.includes(q));
-  const movable = env ? all.filter((a) => !env.apps.includes(a.name) && (a.my_role ?? 'owner') === 'owner') : [];
+  const movable = env ? all.filter((a) => !env.apps.includes(a.name) && (a.my_role ?? 'owner') === 'owner' && a.mine !== false) : [];
 
   return (
     <SubLayout back="/projects" backLabel="Loyihalar" title={p?.name || '…'} icon={Boxes} active={section} onPick={setSection}
