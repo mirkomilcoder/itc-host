@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, Inbox, X, type LucideIcon } from 'lucide-react';
 
 // ---------- router (path based; the gateway serves index.html for every panel route) ----------
@@ -96,7 +97,8 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  return (
+  // portal: page sections keep a transform from their entry animation, which would trap a fixed overlay inside them
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section className="dialog" role="dialog" aria-modal="true" aria-label={title}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -106,7 +108,8 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
         {children}
         {footer && <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>{footer}</div>}
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
