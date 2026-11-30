@@ -4,7 +4,7 @@ import asyncio
 import json
 import stat
 
-from mirkomil.gateway.bot import Bot, Links, bar, chart_html, spark, widget_fits
+from mirkomil.gateway.bot import Bot, Links, bar, chart_html, chart_png, spark, widget_fits
 from mirkomil.gateway.people import People
 
 OWNER, DEV, OTHER = 42, 77, 99
@@ -40,7 +40,10 @@ class FakeBot(Bot):
 
     async def _call(self, method, payload=None, **k):
         self.calls.append((method, payload))
-        return None if method in self.fail else True
+        if method in self.fail:
+            self.last_error = "Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED"  # what production says since 2026-11-13
+            return None
+        return True
 
 
 def test_helpers():
@@ -131,7 +134,15 @@ def test_server_chart_is_an_html_widget_with_text_fallback(tmp_path):
         assert widget_fits(payload["html"]) and "CPU 12%" in payload["caption"]
         assert "<script" not in payload["html"] and "http" not in payload["html"]  # sandbox: no JS/network needed
         n = len(b.sent)
-        b.fail.add("sendWidget")  # old Bot API / unsupported → plain message with text sparklines
+        b.fail.add("sendWidget")  # widgets refused → PNG chart via sendPhoto
+        await b.command(900, "/server", {})
+        method, payload = b.calls[-1]
+        assert method == "sendPhoto" and "CPU" in payload["caption"] and len(b.sent) == n
+        assert b.widget_retry_at > 0  # back off instead of failing on every chart
+        k = len(b.calls)
+        await b.command(900, "/server", {})
+        assert [c[0] for c in b.calls[k:]] == ["sendPhoto"]
+        b.fail.add("sendPhoto")  # last resort: text with sparklines
         await b.command(900, "/server", {})
         assert len(b.sent) == n + 1 and "Protsessor" in b.sent[-1][1]
     asyncio.run(go())
@@ -142,3 +153,15 @@ def test_chart_html_escapes_and_stays_within_limits():
                                   ("mem", "#000", [], 3.0)], "foot&")
     assert "&lt;b&gt;x" in doc and "cpu&lt;" in doc and "foot&amp;" in doc
     assert widget_fits(doc) and not widget_fits("") and not widget_fits("a\x00b")
+
+
+def test_chart_png_is_a_valid_png():
+    import struct
+    import zlib
+    png = chart_png([((139, 92, 246), [5.0, 80.0, 40.0], "CPU 40%"), ((14, 165, 233), [], "RAM ?")], w=200, panel=60)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    w, h = struct.unpack(">II", png[16:24])
+    assert (w, h) == (200, 14 + 2 * 74)
+    i = png.index(b"IDAT")
+    n = struct.unpack(">I", png[i - 4:i])[0]
+    assert len(zlib.decompress(png[i + 4:i + 4 + n])) == h * (1 + w * 3)

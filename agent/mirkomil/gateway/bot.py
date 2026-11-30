@@ -21,12 +21,13 @@ import zlib
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from aiohttp import ClientSession, ClientTimeout
+from aiohttp import ClientSession, ClientTimeout, FormData
 
 log = logging.getLogger("itc.gateway.bot")
 
 TOKEN_RE = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,60}$")
 LINK_TTL = 15 * 60
+WIDGET_RETRY_S = 6 * 3600  # Telegram turned widgets off for ordinary bots on 2026-11-13; retry now and then
 SPARK = "▁▂▃▄▅▆▇█"
 STATE_ICON = {"running": "🟢", "building": "🟡", "failed": "🔴", "stopped": "⚪️"}
 SEV_ICON = {"crit": "🔴", "warn": "🟡", "info": "ℹ️", "ok": "🟢"}
@@ -83,6 +84,82 @@ def chart_html(title: str, charts: list[tuple[str, str, list[float], float | Non
 def widget_fits(doc: str) -> bool:
     raw = doc.encode()
     return 0 < len(raw) <= 32768 and b"\x00" not in raw and len(zlib.compress(raw, 9)) <= 4096
+
+
+FONT = {  # 5x7 bitmap glyphs for chart labels
+    "0": "01110 10001 10011 10101 11001 10001 01110", "1": "00100 01100 00100 00100 00100 00100 01110",
+    "2": "01110 10001 00001 00010 00100 01000 11111", "3": "11110 00001 00001 01110 00001 00001 11110",
+    "4": "00010 00110 01010 10010 11111 00010 00010", "5": "11111 10000 11110 00001 00001 10001 01110",
+    "6": "00110 01000 10000 11110 10001 10001 01110", "7": "11111 00001 00010 00100 01000 01000 01000",
+    "8": "01110 10001 10001 01110 10001 10001 01110", "9": "01110 10001 10001 01111 00001 00010 01100",
+    "%": "11000 11001 00010 00100 01000 10011 00011", ".": "00000 00000 00000 00000 00000 01100 01100",
+    "C": "01110 10001 10000 10000 10000 10001 01110", "P": "11110 10001 10001 11110 10000 10000 10000",
+    "U": "10001 10001 10001 10001 10001 10001 01110", "R": "11110 10001 10001 11110 10100 10010 10001",
+    "A": "01110 10001 10001 11111 10001 10001 10001", "M": "10001 11011 10101 10101 10001 10001 10001",
+    "?": "01110 10001 00001 00010 00100 00000 00100", " ": "00000 00000 00000 00000 00000 00000 00000",
+}
+
+
+def chart_png(series: list[tuple[tuple[int, int, int], list[float], str]], w: int = 720, panel: int = 170) -> bytes:
+    """Area charts (0-100 %) as a PNG, one labelled panel per series — no imaging library needed.
+    Sent with sendPhoto while Telegram does not let ordinary bots send widgets."""
+    bg, grid, gap = (16, 13, 32), (52, 45, 90), 14
+    h = gap + len(series) * (panel + gap)
+    px = bytearray(bytes(bg) * (w * h))
+
+    def put(x: int, y: int, c: tuple[int, int, int]) -> None:
+        if 0 <= x < w and 0 <= y < h:
+            i = (y * w + x) * 3
+            px[i:i + 3] = bytes(c)
+
+    pad = 16
+    def text(x: int, y: int, s: str, c: tuple[int, int, int], k: int = 3) -> None:
+        for ch in s.upper():
+            for r, row in enumerate(FONT.get(ch, FONT["?"]).split()):
+                for col, bit in enumerate(row):
+                    if bit == "1":
+                        for dy in range(k):
+                            for dx in range(k):
+                                put(x + col * k + dx, y + r * k + dy, c)
+            x += 6 * k
+
+    for n, (color, vals, label) in enumerate(series):
+        top = gap + n * (panel + gap)
+        for q in (0.25, 0.5, 0.75):  # dashed grid at 25/50/75 %
+            gy = top + round(panel * q)
+            for x in range(pad, w - pad):
+                if x % 8 < 4:
+                    put(x, gy, grid)
+        pts = _points(vals, 120) or [0.0]
+        if len(pts) == 1:
+            pts = pts * 2
+        span = w - 2 * pad
+        ys = []
+        for x in range(span):
+            f = x / (span - 1) * (len(pts) - 1)
+            i = min(int(f), len(pts) - 2)
+            v = pts[i] + (pts[i + 1] - pts[i]) * (f - i)
+            ys.append(top + panel - 1 - round(min(100.0, max(0.0, v)) / 100 * (panel - 1)))
+        fill = tuple(round(b + (c - b) * 0.28) for b, c in zip(bg, color))
+        for x, y in enumerate(ys):
+            for yy in range(y, top + panel):
+                put(pad + x, yy, fill)
+        for x, y in enumerate(ys):  # 3 px line, joined vertically so steep parts have no gaps
+            prev = ys[x - 1] if x else y
+            for yy in range(min(prev, y) - 1, max(prev, y) + 2):
+                put(pad + x, yy, color)
+        lx, ly = pad + span - 1, ys[-1]
+        for dx in range(-5, 6):  # "now" dot
+            for dy in range(-5, 6):
+                if dx * dx + dy * dy <= 25:
+                    put(lx + dx - 3, ly + dy, (255, 255, 255) if dx * dx + dy * dy <= 6 else color)
+        text(pad + 4, top + 8, label, (236, 232, 250))  # drawn last so the area never hides it
+    raw = b"".join(b"\x00" + bytes(px[y * w * 3:(y + 1) * w * 3]) for y in range(h))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", w.to_bytes(4, "big") + h.to_bytes(4, "big") + b"\x08\x02\x00\x00\x00")
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
 def bar(pct: float | None, width: int = 10) -> str:
@@ -160,6 +237,8 @@ class Bot:
         self.conf = self._load()
         self.me: dict = {}
         self.error = ""
+        self.last_error = ""
+        self.widget_retry_at = 0.0
         self.http: ClientSession | None = None
         self._wake = asyncio.Event()
 
@@ -240,18 +319,20 @@ class Bot:
 
     # ---- Telegram API
 
-    async def _call(self, method: str, payload: dict | None = None, token: str | None = None, timeout: float = 20) -> Any:
+    async def _call(self, method: str, payload: dict | None = None, token: str | None = None, timeout: float = 20,
+                    form: FormData | None = None) -> Any:
         tok = token or self.conf.get("token", "")
         if not tok or self.http is None:
             return None
         try:
-            async with self.http.post(f"https://api.telegram.org/bot{tok}/{method}", json=payload or {},
+            async with self.http.post(f"https://api.telegram.org/bot{tok}/{method}", **({"data": form} if form is not None else {"json": payload or {}}),
                                       timeout=ClientTimeout(total=timeout)) as r:
                 body = await r.json(content_type=None)
         except Exception as ex:  # noqa: BLE001 — never log the URL (it holds the token)
             log.warning("telegram %s failed: %s", method, type(ex).__name__)
             return None
         if not body.get("ok"):
+            self.last_error = str(body.get("description", ""))
             if method != "getUpdates":
                 log.warning("telegram %s: %s", method, str(body.get("description", ""))[:120])
             if body.get("error_code") == 401:
@@ -269,14 +350,30 @@ class Bot:
     async def send_widget(self, chat_id: int, doc: str, caption: str, buttons: list | None = None, height: int = 0) -> bool:
         """HTML widget in the message bubble (Bot API 10.4, private chats). The caption is what old apps,
         notifications and the chat list show. False → caller falls back to a plain text message."""
-        if not self.conf.get("widgets", True) or not widget_fits(doc):
+        if not self.conf.get("widgets", True) or not widget_fits(doc) or time.time() < self.widget_retry_at:
             return False
         payload: dict = {"chat_id": chat_id, "html": doc, "caption": caption[:1000], "parse_mode": "HTML"}
         if height:
             payload["height"] = height
         if buttons:
             payload["reply_markup"] = {"inline_keyboard": buttons}
-        return await self._call("sendWidget", payload) is not None
+        self.last_error = ""
+        if await self._call("sendWidget", payload) is not None:
+            return True
+        if "WIDGET_NOT_ALLOWED" in self.last_error:  # not our request: Telegram refuses widgets for this bot
+            self.widget_retry_at = time.time() + WIDGET_RETRY_S
+            log.info("telegram widgets unavailable for this bot; charts go as PNG, retry in %d h", WIDGET_RETRY_S // 3600)
+        return False
+
+    async def send_photo(self, chat_id: int, png: bytes, caption: str, buttons: list | None = None) -> bool:
+        payload: dict = {"chat_id": chat_id, "caption": caption[:1000], "parse_mode": "HTML"}
+        if buttons:
+            payload["reply_markup"] = {"inline_keyboard": buttons}
+        form = FormData()
+        for k, v in payload.items():
+            form.add_field(k, v if isinstance(v, str) else json.dumps(v))
+        form.add_field("photo", png, filename="chart.png", content_type="image/png")
+        return await self._call("sendPhoto", payload, form=form, timeout=40) is not None
 
     # ---- loops
 
@@ -465,6 +562,16 @@ class Bot:
             f"<code>Disk {bar(m.get('disk'))} {m.get('disk') or 0:.0f}%</code>",
             f"Harorat: {m.get('temp'):.0f}°C" if m.get("temp") is not None else "",
         ])
+        png = await asyncio.get_running_loop().run_in_executor(
+            None, chart_png, [((139, 92, 246), cpu, f"CPU {m.get('cpu') or 0:.0f}%"),
+                              ((14, 165, 233), mem, f"RAM {m.get('mem') or 0:.0f}%")])
+        cap = "\n".join([text.split("\n")[0], "",
+                         f"🟣 <b>CPU</b> hozir {m.get('cpu') or 0:.0f}% · eng yuqori {max(cpu or [0]):.0f}%",
+                         f"🔵 <b>RAM</b> hozir {m.get('mem') or 0:.0f}% · eng yuqori {max(mem or [0]):.0f}%",
+                         f"💾 Disk {m.get('disk') or 0:.0f}%" + (f" · 🌡 {m.get('temp'):.0f}°C" if m.get("temp") is not None else ""),
+                         "<i>So'nggi 1 soat</i>"])
+        if await self.send_photo(chat_id, png, cap, self._menu()):
+            return
         await self.send(chat_id, text, self._menu())
 
     async def logs(self, chat_id: int, gh_id: int, name: str) -> None:
