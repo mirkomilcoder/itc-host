@@ -39,6 +39,8 @@ class FakeAPI:
             if not self.account_token:
                 raise CFError("Cloudflare: 1000: Invalid API Token")
             return {"status": "active"}
+        if path.startswith("/zones?account.id=A"):
+            return [{"name": "example.uz"}, {"name": "shop.uz"}]
         if path.startswith("/zones?name="):
             return [{"id": "Z", "account": {"id": "A"}}] if self.zone_found else []
         if path == "/accounts/A/access/organizations":
@@ -235,6 +237,54 @@ def test_set_sites_validates_and_login_host(env):
     assert out["sites"] == [{"host": "panel.example.uz", "page": "panel"}] and out["login_host"] == "panel.example.uz"
     cfm.set_sites([], requester=api)
     assert "panel.example.uz" not in api.dns  # our own record is cleaned up when the domain is removed
+
+
+def test_admin_page_and_login_domain(env):
+    api = FakeAPI(access=False)
+    cfm.setup(TOKEN, "example.uz", [], sites=[], requester=api)
+    out = cfm.set_sites([{"host": "admin.example.uz", "page": "admin"}, {"host": "dev.example.uz", "page": "developer"}],
+                        "admin.example.uz", requester=api)
+    assert out["login_host"] == "admin.example.uz"
+    assert cfm.watch_url(cfm.load_state()) == "https://admin.example.uz/healthz"
+
+
+def test_hosting_domain_root_and_aliases(env):
+    api = FakeAPI(access=False)
+    cfm.setup(TOKEN, "example.uz", [], sites=[{"host": "panel.example.uz", "page": "panel"}], requester=api)
+    assert cfm.apps_domain() == "example.uz" and cfm.hooks_host(cfm.load_state()) == "hooks.example.uz"
+    moved = []
+    out = cfm.set_hosting({"apps_domain": "https://Example.uz/", "hooks_host": "gh.example.uz", "root_app": "shop",
+                           "aliases": {"shop": ["www.shop.uz", "shop.example.uz"]}},
+                          lambda hosts_of: moved.extend((a, hosts_of(a)) for a in ("shop", "site")), requester=api)
+    assert out["apps_domain"] == "example.uz" and out["hooks_host"] == "gh.example.uz"
+    assert out["aliases"] == {"shop": ["www.shop.uz"]}  # its own address is not an extra domain
+    assert moved == [("shop", ["shop.example.uz", "www.shop.uz"]), ("site", ["site.example.uz"])]
+    hosts = hosts_of(api.ingress)
+    assert "gh.example.uz" in hosts and "hooks.example.uz" not in hosts
+    root = next(r for r in api.ingress if r.get("hostname") == "example.uz")
+    assert root["originRequest"]["httpHostHeader"] == "shop.example.uz"
+    st = cfm.status(requester=api)
+    assert st["zones"] == ["example.uz", "shop.uz"] and st["apps_domain"] == "example.uz"
+    assert st["target"] == "TUN.cfargotunnel.com"
+    for bad in ({"apps_domain": "bad domain"}, {"aliases": {"shop": ["panel.example.uz"]}},
+                {"aliases": {"shop": ["x.uz"], "site": ["x.uz"]}}, {"hooks_host": "panel.example.uz"},
+                {"aliases": {"site": ["shop.example.uz"]}}, {"aliases": {"shop": ["w.uz"] * 11}}):
+        with pytest.raises(CFError):
+            cfm.set_hosting(bad, requester=api)
+
+    def broken(_hosts_of):
+        raise CFError("Caddy")
+    with pytest.raises(CFError):
+        cfm.set_hosting({"apps_domain": "shop.uz"}, broken, requester=api)
+    assert cfm.apps_domain() == "example.uz"  # a failed route rewrite keeps the old settings
+    with pytest.raises(CFError, match="band"):
+        cfm.set_sites([{"host": "www.shop.uz", "page": "admin"}], requester=api)
+    cfm.forget_app("shop")
+    st = cfm.load_state()
+    assert st["aliases"] == {} and st["root_app"] is None
+    # setup again (new token) keeps the hosting settings
+    cfm.setup(TOKEN, "example.uz", [], sites=[{"host": "panel.example.uz", "page": "panel"}], requester=api)
+    assert cfm.hooks_host(cfm.load_state()) == "gh.example.uz"
 
 
 class WatchAPI(FakeAPI):

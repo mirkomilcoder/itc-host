@@ -7,7 +7,7 @@ export interface AdminRow { gh_id: number; login: string; name: string; avatar: 
 export interface Usage { used: number | null; limit: number; ready: boolean; projects_owned: number; projects_max: number }
 export interface User {
   id: number; login: string; name: string; avatar: string; role: Role; owner: boolean;
-  site?: { page: 'panel' | 'developer'; public: boolean };
+  site?: { page: 'panel' | 'admin' | 'developer'; public: boolean };
   limits?: Limits; projects?: Record<string, MemberRole>; // developer only
 }
 export interface Developer extends Limits {
@@ -83,7 +83,7 @@ export interface GEvent { id: number; ts: number; kind: string; severity: string
 export interface Deploy { id: string; app: string; by: string; state: string; step: string; started: number; finished?: number; commit?: string; message?: string; error?: string }
 export interface App {
   name: string; repo: string; branch: string; type: string | null; port: number; mem_mb: number; cpus: number; autodeploy?: number;
-  created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null; my_role?: MemberRole;
+  created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null; domains?: string[]; my_role?: MemberRole;
   current: { type?: string; web?: boolean; container?: string; commit?: string } ; last_deploy: Deploy | null;
   stats: { cpu?: string; mem?: string; mem_pct?: string } | null;
 }

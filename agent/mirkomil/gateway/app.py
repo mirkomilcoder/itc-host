@@ -147,8 +147,11 @@ async def security(req: web.Request, handler):
             raise web.HTTPUnauthorized(text='{"error":"login"}', content_type="application/json")
         if role != "admin" and path not in DEV_PATHS and not path.startswith(DEV_PREFIXES):
             raise web.HTTPForbidden(text='{"error":"admin"}', content_type="application/json")
-        if role == "admin" and site.page == "developer" and path not in ("/api/session", "/auth/logout", "/api/presence"):
-            raise web.HTTPForbidden(text='{"error":"developer_portal"}', content_type="application/json")
+        if path not in ("/api/session", "/auth/logout", "/api/presence"):
+            if role == "admin" and site.page == "developer":
+                raise web.HTTPForbidden(text='{"error":"developer_portal"}', content_type="application/json")
+            if role == "developer" and site.page == "admin":
+                raise web.HTTPForbidden(text='{"error":"admin_portal"}', content_type="application/json")
         if site.public and (path.startswith(TAILNET_ONLY) or (path == "/api/terminal" and role == "admin")):
             raise web.HTTPForbidden(text='{"error":"tailscale_only"}', content_type="application/json")
         req[K_SESS] = sess
@@ -262,8 +265,11 @@ async def auth_callback(req: web.Request) -> web.Response:
         people.log(gh_id if isinstance(gh_id, int) else 0, login, "login.denied", ip=ip, ok=False)
         return html_redirect("/?login_error=denied")
     to = meta.get("to", site.origin)
-    if role == "admin" and req.app[K_SITES].page_of_origin(to) == "developer":
+    page = req.app[K_SITES].page_of_origin(to)
+    if role == "admin" and page == "developer":
         return html_redirect(to + "/?login_error=portal")  # owners use the panel domain, not the dev portal
+    if role == "developer" and page == "admin":
+        return html_redirect(to + "/?login_error=admin_only")
     name, avatar = str(user.get("name") or login)[:80], str(user.get("avatar_url", ""))[:300]
     if to != site.origin:  # another domain: hand the login over with a one-time code bound to its nonce
         handoff = req.app[K_HANDOFF]

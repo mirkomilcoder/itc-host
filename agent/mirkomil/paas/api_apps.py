@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import time
 from pathlib import Path
 from typing import Any
@@ -41,6 +40,23 @@ def _read_json(p: Path) -> dict[str, Any] | None:
         return json.loads(p.read_text())
     except (OSError, ValueError):
         return None
+
+
+def hosting(state: Any) -> tuple[str, str, dict[str, list[str]]]:
+    """(projects' domain, scheme, extra domains per project): the super admin's Cloudflare hosting
+    settings once a tunnel is connected, else the server's own name over plain http (local only)."""
+    from ..cloudflare import apps_domain, load_state
+    st = load_state()
+    if not st.get("tunnel_id"):
+        return state.cfg.domain, "http", {}
+    return apps_domain(st), "https", st.get("aliases") or {}
+
+
+def site_info(state: Any, name: str, web: bool) -> dict[str, Any]:
+    domain, scheme, aliases = hosting(state)
+    if not web:
+        return {"url": None, "domains": []}
+    return {"url": f"{scheme}://{name}.{domain}", "domains": [f"{name}.{domain}", *aliases.get(name, [])]}
 
 
 def deploys_of(app: str, limit: int = 20) -> list[dict[str, Any]]:
@@ -118,7 +134,7 @@ def autodeploy_tick(state: Any) -> list[str]:
             continue
         try:
             res = helper.call("app.deploy", {**{k: a.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir")},
-                                             "app": a["name"], "domain": state.cfg.domain, "by": "auto"}, timeout=60)
+                                             "app": a["name"], "domain": hosting(state)[0], "by": "auto"}, timeout=60)
         except Exception:
             continue
         state.db.add_event("action", "info", f"Avto-deploy: {a['name']} (yangi commit {sha[:7]})", res.get("deploy_id", ""),
@@ -183,7 +199,7 @@ def register(api: Any, state: Any) -> None:
 
     async def start_deploy(app: dict[str, Any], by: str, image: str | None = None) -> Any:
         res = await h("app.deploy", {**{k: app.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir")},
-                                     "app": app["name"], "domain": state.cfg.domain, "by": by, "image": image})
+                                     "app": app["name"], "domain": hosting(state)[0], "by": by, "image": image})
         title = f"Deploy boshlandi: {app['name']}" if not image else f"Rollback boshlandi: {app['name']}"
         db.add_event("action", "info", title, res.get("deploy_id", ""), check_id=f"app:{app['name']}", actor=by)
         return res
@@ -204,11 +220,10 @@ def register(api: Any, state: Any) -> None:
             deps = deploys_of(a["name"], 1)
             a["hook"] = bool(a.pop("hook_secret", None))
             a["site_mode"] = site_mode(cur.get("type") or a.get("type"))
-            a.update(current=cur, last_deploy=deps[0] if deps else None,
-                     url=f"http://{a['name']}.{state.cfg.domain}" if cur.get("web") else None,
+            a.update(current=cur, last_deploy=deps[0] if deps else None, **site_info(state, a["name"], bool(cur.get("web"))),
                      stats=stats.get(cur.get("container", ""), None))
             out.append(a)
-        return {"apps": out, "domain": state.cfg.domain}
+        return {"apps": out, "domain": hosting(state)[0]}
 
     @api.route("POST", "/v1/apps", role="developer")
     async def create_app(p: Peer, _q: dict[str, str], b: Any) -> Any:
@@ -239,7 +254,7 @@ def register(api: Any, state: Any) -> None:
         a["hook"] = bool(a.pop("hook_secret", None))
         return {**a, "current": cur, "deploys": deploys_of(a["name"]), "env": keys,
                 "site_mode": site_mode(cur.get("type") or a.get("type")),
-                "url": f"http://{a['name']}.{state.cfg.domain}" if cur.get("web") else None}
+                **site_info(state, a["name"], bool(cur.get("web")))}
 
     @api.route("POST", "/v1/apps/{name}/settings", role="developer")
     async def app_settings(p: Peer, q: dict[str, str], b: Any) -> Any:
@@ -329,11 +344,9 @@ def register(api: Any, state: Any) -> None:
 
     def hook_url(name: str) -> str | None:
         """Public URL through the Cloudflare Tunnel; None until a domain is connected."""
-        try:
-            st = json.loads((Path(os.environ.get("MK_TUNNEL_DIR", "/var/lib/mirkomil/tunnel")) / "state.json").read_text())
-        except (OSError, ValueError):
-            return None
-        return f"https://hooks.{st['domain']}/github/{name}" if st.get("tunnel_id") and st.get("domain") else None
+        from ..cloudflare import hooks_host, load_state
+        st = load_state()
+        return f"https://{hooks_host(st)}/github/{name}" if st.get("tunnel_id") and st.get("domain") else None
 
     def hook_info(a: dict[str, Any]) -> dict[str, Any]:
         return {"enabled": bool(a.get("hook_secret")), "url": hook_url(a["name"]),
@@ -481,6 +494,26 @@ def register(api: Any, state: Any) -> None:
         res = await h("tunnel.sites", {"sites": b.get("sites"), "login_host": str(b.get("login_host") or "")}, timeout=180)
         db.add_event("action", "info", "Domenlar sozlandi",
                      ", ".join(f"{s['host']}→{s['page']}" for s in res.get("sites", [])), actor=p.user)
+        return res
+
+    @api.route("POST", "/v1/tunnel/hosting", role="admin")
+    async def tunnel_hosting(p: Peer, _q: dict[str, str], b: Any) -> Any:
+        """Where projects live: <name>.<apps_domain>, the webhook host, the root project and extra domains."""
+        b = b if isinstance(b, dict) else {}
+        root = b.get("root_app") or None
+        if root is not None:
+            root = get_app(str(root))["name"]
+        aliases = b.get("aliases") or {}
+        if not isinstance(aliases, dict):
+            raise HttpError(400, "aliases: obyekt kerak")
+        for name in aliases:
+            get_app(str(name))
+        res = await h("tunnel.hosting", {"apps_domain": str(b.get("apps_domain") or ""),
+                                         "hooks_host": str(b.get("hooks_host") or ""),
+                                         "root_app": root, "aliases": aliases}, timeout=180)
+        db.add_event("action", "info", f"Hosting domeni: {res.get('apps_domain')}",
+                     f"webhook: {res.get('hooks_host')}, asosiy: {res.get('root_app') or '-'}, "
+                     f"qo'shimcha: {sum(len(v) for v in res.get('aliases', {}).values())} ta", actor=p.user)
         return res
 
     @api.route("GET", "/v1/tunnel/watch", role="admin")

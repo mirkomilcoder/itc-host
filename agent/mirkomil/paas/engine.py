@@ -26,7 +26,7 @@ import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .detect import DetectError, detect, find_root, is_public, valid_root_dir
 
@@ -363,12 +363,24 @@ def write_caddyfile(routes: dict[str, Any]) -> None:
 def set_route(app: str, hosts: list[str] | None, upstream: str | None) -> None:
     """Add/replace (or remove when hosts is None) a route and reload Caddy; roll back on failure."""
     routes = load_routes()
-    old_file = (PROXY / "Caddyfile").read_text() if (PROXY / "Caddyfile").exists() else None
-    old_routes = dict(routes)
     if hosts is None:
         routes.pop(app, None)
     else:
         routes[app] = {"hosts": hosts, "upstream": upstream}
+    _apply_routes(routes)
+
+
+def rehost_routes(hosts_of: Callable[[str], list[str]]) -> None:
+    """Hosting domain or a project's extra domains changed: every live project gets its new addresses."""
+    routes = load_routes()
+    new = {app: {**r, "hosts": hosts_of(app)} for app, r in routes.items()}
+    if new != routes:
+        _apply_routes(new)
+
+
+def _apply_routes(routes: dict[str, Any]) -> None:
+    old_file = (PROXY / "Caddyfile").read_text() if (PROXY / "Caddyfile").exists() else None
+    old_routes = load_routes()
     write_caddyfile(routes)
     r = quiet(["docker", "exec", PROXY_NAME, "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"])
     if r.returncode != 0:
@@ -565,7 +577,8 @@ def deploy(spec_path: Path) -> int:
 
         job.step("switch", "Trafik yangi versiyaga o'tkazilmoqda")
         if web and spec["domain"]:
-            set_route(app, [f"{app}.{spec['domain']}"], f"{name}:{port}")
+            from ..cloudflare import app_hosts
+            set_route(app, app_hosts(app, spec["domain"]), f"{name}:{port}")
         elif app in load_routes():
             set_route(app, None, None)  # no longer a site: unpublish
         for old in app_containers(app):

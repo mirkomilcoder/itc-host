@@ -259,6 +259,8 @@ def v_app_delete(a: dict[str, Any]) -> Any:
     app = _app(a)
     for name in engine.app_containers(app):
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
+    from . import cloudflare
+    cloudflare.forget_app(app)
     if app in engine.load_routes():
         engine.set_route(app, None, None)
         sync_tunnel_quietly()
@@ -396,6 +398,19 @@ def v_tunnel_sites(a: dict[str, Any]) -> Any:
     return _cf_call(lambda: cloudflare.set_sites(a.get("sites"), str(a.get("login_host") or "")))
 
 
+def v_tunnel_hosting(a: dict[str, Any]) -> Any:
+    """Projects' domain, webhook host, root project and per-project extra domains; live projects move at once."""
+    from . import cloudflare
+    from .paas import engine
+
+    def rehost(hosts_of: Callable[[str], list[str]]) -> None:
+        try:
+            engine.rehost_routes(hosts_of)
+        except engine.DeployError as e:
+            raise cloudflare.CFError(str(e))
+    return _cf_call(lambda: cloudflare.set_hosting(a, rehost))
+
+
 def v_tunnel_public(_a: dict[str, Any]) -> Any:
     from . import cloudflare
     return cloudflare.public_sites()
@@ -501,6 +516,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "tunnel.status": v_tunnel_status,
     "tunnel.sites": v_tunnel_sites,
     "tunnel.public": v_tunnel_public,
+    "tunnel.hosting": v_tunnel_hosting,
     "tunnel.watch": v_tunnel_watch,
     "app.deploykey": v_app_deploykey,
     "app.remote_head": v_app_remote_head,

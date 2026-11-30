@@ -64,6 +64,24 @@ def test_public_domain_origin_and_owner_tools(tmp_path):
     run(tmp_path, s)
 
 
+def test_admin_only_domain_keeps_developers_out(tmp_path):
+    adm = "admin.milano-kafe.uz"
+
+    async def s(app, c):
+        app[gw.K_SITES].apply({"sites": [{"host": adm, "page": "admin"}], "login_host": adm}, save=False)
+        assert app[gw.K_SITES].login_host == adm  # an admin-only domain can host the GitHub login
+        app[gw.K_PEOPLE].add(77, "dev1", "Dev", "", "mirkomilcoder")
+        tok, _ = login(app, gh_id=77)
+        r = await c.get("/api/session", cookies={gw.COOKIE: tok}, headers={"Host": adm})
+        assert r.status == 200 and (await r.json())["user"]["site"]["page"] == "admin"
+        r = await c.get("/api/v1/apps", cookies={gw.COOKIE: tok}, headers={"Host": adm})
+        assert r.status == 403 and (await r.json())["error"] == "admin_portal"
+        tok, _ = login(app)  # the owner is fine there
+        r = await c.get("/api/admin/users", cookies={gw.COOKIE: tok}, headers={"Host": adm})
+        assert r.status != 403
+    run(tmp_path, s)
+
+
 def test_login_from_other_domain_goes_through_login_domain(tmp_path):
     async def s(app, c):
         with_sites(app, login_host=PUB)

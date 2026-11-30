@@ -7,6 +7,7 @@ const ERRORS: Record<string, string> = {
   denied: "Bu GitHub akkauntga panelga kirish ruxsati yo'q.",
   state: "Kirish havolasi eskirgan yoki buzilgan. Qaytadan urinib ko'ring.",
   portal: "Bu dasturchilar portali. Super admin panel domeni orqali kiradi.",
+  admin_only: "Bu domen faqat super adminlar uchun. Dasturchilar o'z portali domeni orqali kiradi.",
   github: "GitHub bilan bog'lanib bo'lmadi. Birozdan keyin qayta urinib ko'ring.",
   rate: "Juda ko'p urinish. Bir daqiqadan keyin qayta urinib ko'ring.",
   setup: 'GitHub orqali kirish hali sozlanmagan (server: /etc/itc-host/gateway.env).',

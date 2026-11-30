@@ -1,10 +1,13 @@
 """Cloudflare Tunnel + Access + DNS, driven by a scoped API token (runs as root in the helper).
 
 Public access model:
-    panel.<domain>   → https://localhost:9090 (Cockpit), behind Cloudflare Access;
-                       cloudflared ALSO validates the Access JWT (defense in depth)
-    <app>.<domain>   → http://localhost:8088 (Caddy router) → app container
-    <domain>         → optional "root app" (landing page)
+    sites (super admin's list) → https://localhost:8443 (ITC-HOST gateway): panel / admin / developer pages
+    <app>.<apps_domain>  → http://localhost:8088 (Caddy router) → app container
+    aliases[app]         → the same app under any other domain of the account (www.shop.uz, shop.uz…)
+    <apps_domain>        → optional "root app" (landing page)
+    hooks_host           → GitHub webhooks (hooks.<apps_domain> by default)
+    legacy (no sites):   panel.<domain> → Cockpit behind Cloudflare Access (cloudflared checks the JWT too)
+apps_domain may be any zone of the Cloudflare account (or a subdomain of one); it defaults to the tunnel domain.
 No inbound ports are opened: cloudflared only makes outbound connections.
 
 Token permissions needed. Either kind of token works:
@@ -141,6 +144,11 @@ class CF:
                 return name, r[0]["id"]
         raise CFError(f"{host}: bu domen Cloudflare akkauntingizda topilmadi (avval domenni Cloudflare'ga qo'shing)")
 
+    def zone_names(self, acc: str) -> list[str]:
+        """Domains of this account: the choices for panel and project domains."""
+        r = self.req("GET", f"/zones?account.id={acc}&per_page=50", None) or []
+        return sorted(z["name"] for z in r if z.get("name"))
+
     def team_domain(self, acc: str) -> str:
         r = self.req("GET", f"/accounts/{acc}/access/organizations", None) or {}
         team = r.get("auth_domain", "")
@@ -218,9 +226,33 @@ class CF:
 
 # ---------------------------------------------------------------- desired state
 
-SITE_PAGES = ("panel", "developer")
+# panel = admins and developers (each sees their own menu), admin = super admins only, developer = developers only
+SITE_PAGES = ("panel", "admin", "developer")
+LOGIN_PAGES = ("panel", "admin")  # the GitHub login domain must let admins in
 GATEWAY = "https://localhost:8443"
 HOST_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+APP_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{2,31}$")
+MAX_ALIASES = 10
+
+
+def _host(v: Any) -> str:
+    return str(v or "").strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0].rstrip(".")
+
+
+def apps_domain(st: dict[str, Any] | None = None) -> str:
+    """Projects live at <name>.<apps_domain>: the super admin's choice, the tunnel domain until then."""
+    st = load_state() if st is None else st
+    return st.get("apps_domain") or st.get("domain", "")
+
+
+def hooks_host(st: dict[str, Any]) -> str:
+    return st.get("hooks_host") or (f"hooks.{apps_domain(st)}" if apps_domain(st) else "")
+
+
+def app_hosts(app: str, domain: str, st: dict[str, Any] | None = None) -> list[str]:
+    """Every hostname a project answers to: its own subdomain first, then the extra domains it was given."""
+    st = load_state() if st is None else st
+    return [f"{app}.{domain}"] + [h for h in (st.get("aliases") or {}).get(app, []) if h != f"{app}.{domain}"]
 
 
 def clean_sites(raw: Any) -> list[dict[str, str]]:
@@ -244,11 +276,13 @@ def clean_sites(raw: Any) -> list[dict[str, str]]:
 
 
 def build_ingress(domain: str, routes: dict[str, Any], team: str, aud: str, root_app: str | None,
-                  protect: bool = True, sites: list[dict[str, str]] | None = None) -> list[dict[str, Any]]:
+                  protect: bool = True, sites: list[dict[str, str]] | None = None,
+                  apps: str | None = None, hooks: str | None = None) -> list[dict[str, Any]]:
     """Ordered tunnel rules; the catch-all 404 must be last (Cloudflare requirement).
     sites: ITC-HOST panel hosts (-> the gateway, which has its own GitHub login). A list — even an empty
     one — means ITC-HOST mode: Cockpit is never published. sites=None is the legacy setup that publishes
-    Cockpit as panel.<domain>; protect=False drops its Cloudflare Access step."""
+    Cockpit as panel.<domain>; protect=False drops its Cloudflare Access step.
+    apps / hooks: the projects' domain and the webhook host (default: the tunnel domain, hooks.<domain>)."""
     rules: list[dict[str, Any]] = []
     if sites is not None:
         for site in sites:  # the gateway sees the real Host and serves the page chosen for it
@@ -259,17 +293,21 @@ def build_ingress(domain: str, routes: dict[str, Any], team: str, aud: str, root
         if protect:
             origin["access"] = {"required": True, "teamName": team.split(".")[0], "audTag": [aud]}
         rules.append({"hostname": f"panel.{domain}", "service": "https://localhost:9090", "originRequest": origin})
-    taken = {r["hostname"] for r in rules}
     # GitHub webhooks: only POST /github/<app> with a valid per-app HMAC is accepted there
-    rules.append({"hostname": f"hooks.{domain}", "service": "http://localhost:8099"})
+    hooks = hooks or f"hooks.{domain}"
+    if hooks not in {r["hostname"] for r in rules}:
+        rules.append({"hostname": hooks, "service": "http://localhost:8099"})
+    taken = {r["hostname"] for r in rules}
     for app, r in sorted(routes.items()):
         for h in r.get("hosts", []):
             if h in taken:
                 continue
+            taken.add(h)
             rules.append({"hostname": h, "service": "http://localhost:8088", "originRequest": {"httpHostHeader": h}})
-    if root_app and root_app in routes:
+    apex = apps or domain
+    if root_app and root_app in routes and apex not in taken:
         host = routes[root_app]["hosts"][0]
-        rules.append({"hostname": domain, "service": "http://localhost:8088", "originRequest": {"httpHostHeader": host}})
+        rules.append({"hostname": apex, "service": "http://localhost:8088", "originRequest": {"httpHostHeader": host}})
     rules.append({"service": "http_status:404"})
     return rules
 
@@ -342,7 +380,8 @@ def setup(token: str, domain: str, emails: list[str], root_app: str | None = Non
     state = {"domain": domain, "zone_id": zone, "account_id": acc, "tunnel_id": tid, "team": team,
              "aud": aud, "emails": emails, "root_app": root_app, "panel_host": f"panel.{domain}",
              "panel_access": protect, "sites": sites, "zones": prev.get("zones", {}),
-             "login_host": prev.get("login_host", "")}
+             "login_host": prev.get("login_host", ""),
+             **{k: prev[k] for k in ("apps_domain", "hooks_host", "aliases", "watch") if k in prev}}
     save_state(state)
     return sync(requester=requester)
 
@@ -355,25 +394,34 @@ def sync(requester: Requester | None = None) -> dict[str, Any]:
     cf = CF(_read_secret("api_token"), requester)
     sites = st.get("sites")  # None: legacy Cockpit setup
     ingress = build_ingress(st["domain"], load_routes(), st["team"], st["aud"], st.get("root_app"),
-                            protect=st.get("panel_access", True), sites=sites)
+                            protect=st.get("panel_access", True), sites=sites,
+                            apps=apps_domain(st), hooks=hooks_host(st))
     cf.put_ingress(st["account_id"], st["tunnel_id"], ingress)
     hosts = hosts_of(ingress)
     dns = cf.sync_dns(st["zone_id"], st["tunnel_id"], hosts, st["domain"])
-    # panel hosts in other zones of the same account (panel.milano-kafe.uz, dev.jelair.uz, ...)
+    dns["unmanaged"] = []
+    # hosts in other zones of the same account (panel.milano-kafe.uz, dev.jelair.uz, shop.uz, ...)
     zones: dict[str, str] = dict(st.get("zones") or {})
-    for site in sites or []:
-        h = site["host"]
-        if h == st["domain"] or h.endswith("." + st["domain"]) or any(h == a or h.endswith("." + a) for a in zones):
+    site_hosts = {x["host"] for x in sites or []}
+    for h in hosts:
+        if any(h == a or h.endswith("." + a) for a in (st["domain"], *zones)):
             continue
-        apex, zid = cf.zone_for(h)
+        try:
+            apex, zid = cf.zone_for(h)
+        except CFError:
+            if h in site_hosts:
+                raise
+            dns["unmanaged"].append(h)  # e.g. an old project address on a domain this account doesn't have
+            continue
         zones[apex] = zid
+    # a zone no longer used is synced once more, so our records there are cleaned up
     for apex, zid in sorted(zones.items()):
         if zid == st["zone_id"]:
             continue
         r = cf.sync_dns(zid, st["tunnel_id"], hosts, apex)
-        for k in dns:
+        for k in ("created", "skipped", "removed"):
             dns[k] += r.get(k, [])
-    st["zones"] = {a: z for a, z in zones.items() if any(x["host"] == a or x["host"].endswith("." + a) for x in sites or [])}
+    st["zones"] = {a: z for a, z in zones.items() if any(h == a or h.endswith("." + a) for h in hosts)}
     st["hosts"] = hosts
     save_state(st)
     return {"configured": True, "hosts": st["hosts"], "dns": dns}
@@ -386,11 +434,93 @@ def set_sites(sites: Any, login_host: str = "", requester: Requester | None = No
         raise CFError("avval Cloudflare tunnelni ulang (API token)")
     clean = clean_sites(sites)
     login_host = str(login_host or "").strip().lower()
-    if login_host and login_host not in {x["host"] for x in clean if x["page"] == "panel"}:
-        raise CFError("kirish domeni panel sahifali domenlardan biri bo'lishi kerak")
+    if login_host and login_host not in {x["host"] for x in clean if x["page"] in LOGIN_PAGES}:
+        raise CFError("kirish domeni umumiy panel yoki admin panel domenlaridan biri bo'lishi kerak")
+    taken = {hooks_host(st), apps_domain(st) if st.get("root_app") else ""}
+    taken |= {h for hs in (st.get("aliases") or {}).values() for h in hs}
+    for x in clean:
+        if x["host"] in taken:
+            raise CFError(f"{x['host']} loyihalar yoki webhook uchun band — boshqa domen tanlang")
     st["sites"], st["login_host"] = clean, login_host
     save_state(st)
     return {**sync(requester=requester), "sites": clean, "login_host": login_host}
+
+
+def clean_hosting(raw: Any, st: dict[str, Any], routes: dict[str, Any]) -> dict[str, Any]:
+    """Super admin's hosting settings: projects' domain, webhook host, root project, extra domains per project."""
+    raw = raw if isinstance(raw, dict) else {}
+    apps = _host(raw.get("apps_domain")) or st.get("domain", "")
+    if not HOST_RE.match(apps):
+        raise CFError(f"loyihalar domeni noto'g'ri: {apps or '-'}")
+    hooks = _host(raw.get("hooks_host")) or f"hooks.{apps}"
+    if not HOST_RE.match(hooks):
+        raise CFError(f"webhook domeni noto'g'ri: {hooks}")
+    root = raw.get("root_app") or None
+    if root is not None and not APP_NAME_RE.match(str(root)):
+        raise CFError("asosiy domendagi loyiha nomi noto'g'ri")
+    aliases_raw = raw.get("aliases") or {}
+    if not isinstance(aliases_raw, dict) or len(aliases_raw) > 200:
+        raise CFError("qo'shimcha domenlar ro'yxati noto'g'ri")
+    site_hosts = {x["host"] for x in st.get("sites") or []}
+    if hooks in site_hosts:
+        raise CFError(f"{hooks} panel domeni sifatida band")
+    if root and apps in site_hosts:
+        raise CFError(f"{apps} panel domeni sifatida band — asosiy domenda loyiha ochib bo'lmaydi")
+    own = {f"{a}.{apps}" for a in routes}
+    seen: set[str] = set()
+    aliases: dict[str, list[str]] = {}
+    for app, hs in sorted(aliases_raw.items()):
+        if not APP_NAME_RE.match(str(app)) or not isinstance(hs, list) or len(hs) > MAX_ALIASES:
+            raise CFError(f"{app}: ko'pi bilan {MAX_ALIASES} ta qo'shimcha domen")
+        out = []
+        for h in map(_host, hs):
+            if not HOST_RE.match(h):
+                raise CFError(f"{app}: noto'g'ri domen: {h or '-'}")
+            if h == f"{app}.{apps}":
+                continue  # its own address anyway
+            if h in seen or h in site_hosts or h == hooks or (root and h == apps) or h in own:
+                raise CFError(f"{h} boshqa joyda band (panel, webhook yoki boshqa loyiha)")
+            seen.add(h)
+            out.append(h)
+        if out:
+            aliases[str(app)] = out
+    return {"apps_domain": apps, "hooks_host": hooks, "root_app": root, "aliases": aliases}
+
+
+def set_hosting(raw: Any, rehost: Callable[[Callable[[str], list[str]]], None] | None = None,
+                requester: Requester | None = None) -> dict[str, Any]:
+    """Save hosting settings, move every project to its new addresses (rehost rewrites the Caddy routes),
+    then tunnel routes + DNS. Every new domain must be a zone of this Cloudflare account."""
+    st = load_state()
+    if not st.get("tunnel_id"):
+        raise CFError("avval Cloudflare tunnelni ulang (API token)")
+    h = clean_hosting(raw, st, load_routes())
+    cf = CF(_read_secret("api_token"), requester)
+    known = (st["domain"], *(st.get("zones") or {}))
+    for host in [h["apps_domain"], h["hooks_host"], *(x for xs in h["aliases"].values() for x in xs)]:
+        if not any(host == a or host.endswith("." + a) for a in known):
+            cf.zone_for(host)  # clear error when the domain is not in this Cloudflare account
+    prev = dict(st)
+    st.update(h)
+    save_state(st)
+    try:
+        if rehost:
+            rehost(lambda app: app_hosts(app, h["apps_domain"], st))
+    except Exception:
+        save_state(prev)
+        raise
+    return {**sync(requester=requester), **h}
+
+
+def forget_app(app: str) -> None:
+    """A deleted project frees its extra domains (and the root domain); the next sync removes their DNS."""
+    st = load_state()
+    if app not in (st.get("aliases") or {}) and st.get("root_app") != app:
+        return
+    st["aliases"] = {k: v for k, v in (st.get("aliases") or {}).items() if k != app}
+    if st.get("root_app") == app:
+        st["root_app"] = None
+    save_state(st)
 
 
 def public_sites() -> dict[str, Any]:
@@ -489,7 +619,7 @@ def _workers_error(e: CFError) -> CFError:
 
 def watch_url(st: dict[str, Any]) -> str:
     """The panel's public /healthz the Worker probes: the login domain, else the first panel domain."""
-    hosts = [x["host"] for x in st.get("sites") or [] if x.get("page") == "panel"]
+    hosts = [x["host"] for x in st.get("sites") or [] if x.get("page") in LOGIN_PAGES]
     host = st.get("login_host") or (hosts[0] if hosts else "") or (st.get("sites") or [{}])[0].get("host", "")
     if not host:
         raise CFError("avval Domenlar sahifasida kamida bitta domen qo'shing — kuzatuvchi shu domen orqali tekshiradi")
@@ -562,11 +692,12 @@ def status(requester: Requester | None = None) -> dict[str, Any]:
     if not st.get("tunnel_id"):
         return {"configured": False}
     out = {k: st.get(k) for k in ("domain", "panel_host", "hosts", "emails", "root_app", "team", "sites", "login_host")}
-    out["configured"] = True
-    out["panel_access"] = st.get("panel_access", True)
+    out.update(configured=True, panel_access=st.get("panel_access", True), apps_domain=apps_domain(st),
+               hooks_host=hooks_host(st), aliases=st.get("aliases") or {}, target=f"{st['tunnel_id']}.cfargotunnel.com")
     try:
         cf = CF(_read_secret("api_token"), requester)
         out.update(cf.tunnel_status(st["account_id"], st["tunnel_id"]))
+        out["zones"] = cf.zone_names(st["account_id"])
     except (CFError, OSError) as e:
         out.update(status="unknown", error=str(e)[:200])
     return out

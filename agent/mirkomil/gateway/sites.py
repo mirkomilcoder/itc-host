@@ -1,7 +1,8 @@
 """Which hostnames this gateway answers to, and what each one serves.
 
   - the Tailscale name (ITC_PUBLIC_URL): the full panel, never public;
-  - public domains the super admin chose (Cloudflare Tunnel): "panel" or "developer" portal.
+  - public domains the super admin chose (Cloudflare Tunnel): "panel" (admins and developers),
+    "admin" (super admins only) or "developer" (developers only).
 
 Any other Host is refused, so a request can never pick its own origin. The list
 comes from the agent (/v1/tunnel/sites) and is cached on disk, so a restart does
@@ -17,13 +18,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 HOST_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
-PAGES = ("panel", "developer")
+PAGES = ("panel", "admin", "developer")
+LOGIN_PAGES = ("panel", "admin")
 
 
 @dataclass(frozen=True)
 class Site:
     origin: str   # https://host[:port] — what the browser's Origin header must be
-    page: str     # "panel" | "developer"
+    page: str     # "panel" | "admin" | "developer"
     public: bool  # reached through Cloudflare (internet), not Tailscale
 
 
@@ -47,7 +49,7 @@ class Sites:
             if HOST_RE.match(h) and p in PAGES and h != self.own_host:
                 hosts[h] = p
         login = str((doc or {}).get("login_host") or "").lower()
-        self.hosts, self.login_host = hosts, login if hosts.get(login) == "panel" else ""
+        self.hosts, self.login_host = hosts, login if hosts.get(login) in LOGIN_PAGES else ""
         if save and self.cache:
             try:
                 self.cache.write_text(json.dumps({"sites": [{"host": h, "page": p} for h, p in hosts.items()],
