@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 /** A service's framework as a small coloured mark (like Render/Railway show next to a service name). */
 const MARKS: Record<string, [string, ReactNode]> = {
   node: ['Node.js', (
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8 21 7v10l-9 5.2L3 17V7z" fill="#539E43" /><path d="M12 6.2v11.6M8.4 9.6c0 2.6 7.2 1.4 7.2 4.3 0 2.4-5.9 2.5-7.2.5M15.4 9.3c-.9-1.6-6.3-1.7-7 .3" fill="none" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" /></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.6 21.2 6.8v10.4L12 22.4l-9.2-5.2V6.8z" fill="#5FA04E" /><text x="12" y="15.6" textAnchor="middle" fontFamily="Inter, Arial, sans-serif" fontSize="9" fontWeight="800" fill="#fff">JS</text></svg>
   )],
   django: ['Django', (
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="5" fill="#0C4B33" /><path d="M10.6 5v12.4c-.9.2-1.6.2-2.3.2-2.4 0-3.6-1.1-3.6-3.2 0-2 1.3-3.3 3.4-3.3.4 0 .8 0 1.2.1V5zm-1.3 7.3c-.3-.1-.5-.1-.8-.1-1 0-1.7.6-1.7 1.9 0 1.2.6 1.8 1.7 1.8l.8-.1zM15.7 9.1v6.4c0 2.2-.2 3.2-.7 4.1-.4.8-1 1.3-2.2 1.9l-1.6-.8c1.2-.6 1.7-1 2.1-1.7.3-.8.5-1.6.5-3.8V9.1zM15.7 5v1.7h-2V5z" fill="#fff" /></svg>
