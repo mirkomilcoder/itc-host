@@ -1,16 +1,15 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, Bell, BookOpen, Bot, Cpu, Database, FileText, Folder, FolderKanban, FolderOpen, Globe, Home, LogOut, Menu, MonitorSmartphone,
-  Moon, Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, Sun, UserCog, type LucideIcon,
+  Activity, Bell, BookOpen, Bot, ChevronsUpDown, Cpu, Database, FileText, FolderKanban, FolderOpen, Globe, LayoutGrid, LogOut, Menu, Monitor,
+  Moon, Plus, Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, Sun, UserCog, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo, type Status } from './api';
-import { useBusy, useData } from './data';
+import { bytes, useBusy, useData } from './data';
 import { startPresence, stopPresence } from './presence';
-import { Link, Logo, navigate, PageBoundary, setThemePref, Skel, usePath, useTheme } from './ui';
+import { Link, Logo, navigate, PageBoundary, setThemePref, Skel, usePath, useTheme, type ThemePref } from './ui';
 import Login from './pages/Login';
 
 const Home_ = lazy(() => import('./pages/Home'));
-const Projects = lazy(() => import('./pages/Projects'));
 const Project = lazy(() => import('./pages/Project'));
 const ProjectGroup = lazy(() => import('./pages/ProjectGroup'));
 const NewService = lazy(() => import('./pages/NewService'));
@@ -27,7 +26,6 @@ const AdminUsers = lazy(() => import('./pages/AdminUsers'));
 const AdminAudit = lazy(() => import('./pages/AdminAudit'));
 const AdminAdmins = lazy(() => import('./pages/AdminAdmins'));
 const AdminProjects = lazy(() => import('./pages/AdminProjects'));
-const DevHome = lazy(() => import('./pages/DevHome'));
 const Profile = lazy(() => import('./pages/Profile'));
 const AdminBot = lazy(() => import('./pages/AdminBot'));
 const DevDeploys = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevDeploys })));
@@ -41,7 +39,7 @@ export const SessionCtx = createContext<SessionInfo | null>(null);
 function hideSplash() {
   const el = document.getElementById('splash');
   if (!el || el.classList.contains('gone')) return;
-  requestAnimationFrame(() => { el.classList.add('gone'); setTimeout(() => el.remove(), 400); });
+  setTimeout(() => { el.classList.add('gone'); setTimeout(() => el.remove(), 400); }, 0);
 }
 export const useSession = () => useContext(SessionCtx)!;
 
@@ -49,29 +47,28 @@ type NavItem = [string, string, LucideIcon];
 /** What a staff page needs: a permission, or 'super' = owner and super admins only. */
 type Need = Perm | 'super' | null;
 type StaffItem = [string, string, LucideIcon, Need];
-const STAFF_NAV: [string | null, StaffItem[]][] = [
-  [null, [['/', 'Bosh sahifa', Home, null]]],
-  ['Ishlar', [
-    ['/projects', 'Loyihalar', Folder, 'projects'], ['/databases', "Ma'lumotlar bazalari", Database, 'projects'],
-    ['/domains', 'Domenlar va SSL', Globe, 'domains'],
+/** The six sections of the design; a section's own pages show under it only while it is open (Render/Railway style). */
+const STAFF_NAV: [StaffItem, StaffItem[]][] = [
+  [['/', 'Loyihalar', LayoutGrid, null], [['/admin/projects', 'Barcha loyihalar', FolderKanban, 'super']]],
+  [['/databases', "Ma'lumotlar bazalari", Database, 'projects'], []],
+  [['/domains', 'Domenlar', Globe, 'domains'], []],
+  [['/monitoring', 'Monitoring', Activity, 'monitoring'], [
+    ['/servers', 'Serverlar', Server, 'monitoring'], ['/logs', 'Loglar', FileText, 'monitoring'],
+    ['/files', 'Fayllar', FolderOpen, 'files'], ['/terminal', 'Terminal', SquareTerminal, 'terminal'],
   ]],
-  ['Server', [
-    ['/monitoring', 'Monitoring', Activity, 'monitoring'], ['/servers', 'Serverlar', Server, 'monitoring'],
-    ['/logs', 'Loglar', FileText, 'monitoring'], ['/files', 'Fayllar', FolderOpen, 'files'], ['/terminal', 'Terminal', SquareTerminal, 'terminal'],
+  [['/team', 'Jamoa', Users, 'sessions'], [
+    ['/admin/users', 'Dasturchilar', UserCog, 'developers'], ['/admin/admins', 'Adminlar', ShieldCheck, 'super'],
   ]],
-  ['Boshqaruv', [
-    ['/admin/admins', 'Adminlar', ShieldCheck, 'super'], ['/admin/projects', 'Barcha loyihalar', FolderKanban, 'super'],
-    ['/admin/users', 'Dasturchilar', UserCog, 'developers'],
-    ['/admin/audit', 'Faoliyat jurnali', ScrollText, 'audit'], ['/team', 'Sessiyalar', MonitorSmartphone, 'sessions'],
-    ['/admin/bot', 'Telegram bot', Bot, 'bot'], ['/settings', 'Sozlamalar', Settings, 'super'],
+  [['/settings', 'Sozlamalar', Settings, 'super'], [
+    ['/admin/bot', 'Telegram bot', Bot, 'bot'], ['/admin/audit', 'Faoliyat jurnali', ScrollText, 'audit'],
   ]],
 ];
-const STAFF_ITEMS = STAFF_NAV.flatMap(([, items]) => items);
+const STAFF_ITEMS = STAFF_NAV.flatMap(([top, subs]) => [top, ...subs]);
 const TAILNET_PAGES = ['/files', '/logs', '/terminal'];
 export const roleName = (u: { owner?: boolean; level?: string; role: string }) =>
   u.owner ? 'Server egasi' : u.level === 'super' ? 'Super admin' : u.role === 'admin' ? 'Admin' : 'Dasturchi';
 /** Pages that are not menu items but belong to one. */
-const EXTRA_NEEDS: [string, Need][] = [['/projects/', 'projects'], ['/project/', 'projects'], ['/new', 'projects'], ['/new/', 'projects']];
+const EXTRA_NEEDS: [string, Need][] = [['/projects', 'projects'], ['/projects/', 'projects'], ['/project/', 'projects'], ['/new', 'projects'], ['/new/', 'projects']];
 
 export function useCan(): (need: Need) => boolean {
   const u = useSession().user;
@@ -83,9 +80,10 @@ function needOf(path: string): Need {
   return hit ? hit[hit.length - 1] as Need : 'super';
 }
 const DEV_NAV: NavItem[] = [
-  ['/', 'Bosh sahifa', Home], ['/projects', 'Loyihalarim', Folder], ['/deploys', 'Deploylar', Rocket], ['/logs', 'Loglar', FileText],
-  ['/usage', 'Resurslar', Cpu], ['/terminal', 'Terminal', SquareTerminal], ['/guide', "Qo'llanma", BookOpen],
+  ['/', 'Loyihalar', LayoutGrid], ['/deploys', 'Deploylar', Rocket], ['/logs', 'Loglar', FileText],
+  ['/usage', 'Resurslar', Cpu], ['/terminal', 'Terminal', SquareTerminal],
 ];
+const GUIDE = 'https://github.com/mirkomilcoder/itc-host#readme';
 
 const NO_ACCESS = <div className="empty"><b>Bu bo'limga ruxsatingiz yo'q</b><span>Kerak bo'lsa super admindan huquq so'rang.</span><Link to="/">Bosh sahifaga</Link></div>;
 
@@ -97,8 +95,7 @@ function route(path: string, admin: boolean, can: (need: Need) => boolean): Reac
   if (path === '/new' || path.startsWith('/new/')) return <NewService kind={path.slice(5)} />;
   if (!admin) {
     switch (path) {
-      case '/': return <DevHome />;
-      case '/projects': return <Projects />;
+      case '/': case '/projects': return <Home_ />;
       case '/terminal': return <Terminal />;
       case '/deploys': return <DevDeploys />;
       case '/logs': return <DevLogs />;
@@ -113,10 +110,10 @@ function route(path: string, admin: boolean, can: (need: Need) => boolean): Reac
     case '/admin/admins': return <AdminAdmins />;
     case '/admin/projects': return <AdminProjects />;
     case '/admin/bot': return <AdminBot />;
-    case '/': return can('monitoring') ? <Home_ /> : can('projects') ? <Projects /> : (
+    case '/': return can('projects') ? <Home_ /> : (
       <div className="empty"><b>Xush kelibsiz!</b><span>Chap menyuda sizga ochilgan bo'limlar turibdi.</span></div>
     );
-    case '/projects': return <Projects />;
+    case '/projects': return <Home_ />;
     case '/servers': return <Servers />;
     case '/databases': return <Databases />;
     case '/domains': return <Domains />;
@@ -140,6 +137,47 @@ function PageFallback() {
   );
 }
 
+const MODES: [ThemePref, string, LucideIcon][] = [['dark', "Qorong'i", Moon], ['light', "Yorug'", Sun], ['system', 'Tizim', Monitor]];
+
+/** The account button at the top of the sidebar: profile, theme, sign out. */
+function AccountMenu({ onLogout }: { onLogout: () => void }) {
+  const u = useSession().user;
+  const [open, setOpen] = useState(false);
+  const [pref] = useTheme();
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.acct')) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', off); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div className="acct">
+      <button className="acct-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="acct-av">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</span>
+        <span className="acct-txt"><span className="truncate">{u.login}</span><span className="truncate">{roleName(u)}</span></span>
+        <ChevronsUpDown size={14} />
+      </button>
+      {open && (
+        <div className="acct-menu" role="menu">
+          <button role="menuitem" onClick={() => { setOpen(false); navigate('/profile'); }}><UserRound size={16} />Profil</button>
+          <div className="acct-sep" />
+          <div className="acct-lbl">Ko'rinish</div>
+          {MODES.map(([k, l, Icon]) => (
+            <button key={k} role="menuitemradio" aria-checked={pref === k} onClick={() => setThemePref(k)}><Icon size={16} />{l}{pref === k && <span className="acct-on">●</span>}</button>
+          ))}
+          <div className="acct-sep" />
+          <button role="menuitem" className="acct-out" onClick={onLogout}><LogOut size={16} />Chiqish</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Bar({ pct }: { pct: number | null | undefined }) {
+  return <span className="srv-bar"><span style={{ width: `${Math.max(2, Math.min(100, pct ?? 0))}%` }} /></span>;
+}
+
 function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => void }) {
   const path = usePath();
   const busy = useBusy();
@@ -148,12 +186,14 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
   const admin = u.role === 'admin';
   const pub = !!u.site?.public;
   const can = useCan();
-  const [, theme] = useTheme();
-  // public (Cloudflare) domains: server tools stay on Tailscale only
-  const groups = STAFF_NAV
-    .map(([title, items]) => [title, items.filter(([to, , , need]) => can(need) && !(pub && TAILNET_PAGES.includes(to)))] as const)
-    .filter(([, items]) => items.length > 0);
-  const status = useData<Status>(admin ? '/api/v1/status' : null, undefined, 15000);
+  const shown = (to: string, need: Need) => can(need) && !(pub && TAILNET_PAGES.includes(to));
+  // a section shows when it or any of its pages is open to this admin; it leads to the first one that is
+  const sections = STAFF_NAV
+    .map(([top, subs]) => [top, subs.filter(([to, , , need]) => shown(to, need))] as const)
+    .filter(([top, subs]) => shown(top[0], top[3]) || subs.length > 0)
+    .map(([top, subs]) => [shown(top[0], top[3]) ? top : [subs[0][0], top[1], top[2], subs[0][3]] as StaffItem, subs] as const);
+  const mon = admin && can('monitoring');
+  const status = useData<Status>(mon ? '/api/v1/status' : null, undefined, 15000);
   const warns = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit') ?? [];
   const bad = warns.length;
   // the red dot means "something new": opening Hodisalar marks today's warnings as seen; a new or worse one brings it back
@@ -162,56 +202,85 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
   const markSeen = (k: string) => { setSeen(k); try { localStorage.setItem('itc_seen_alerts', k); } catch { /* private mode */ } };
   const unseen = bad > 0 && warnKey !== seen;
   // a project, a service and the new-service flow all live under "Loyihalar"
-  const active = path === '/' ? '/' : path.startsWith('/admin/') ? path : /^\/(project|new)(\/|$)/.test(path) ? '/projects' : '/' + path.split('/')[1];
-  const navBtn = ([to, label, Icon]: NavItem) => (
-    <button key={to} className="nav-item" aria-current={active === to ? 'page' : undefined} onClick={() => navigate(to)}>
-      <Icon size={22} strokeWidth={1.9} /><span className="truncate">{label}</span>
+  const here = /^\/(projects?|new)(\/|$)/.test(path) ? '/' : path;
+  const inSection = (top: StaffItem, subs: readonly StaffItem[]) => [top, ...subs].some(([to]) => to === here);
+  const navBtn = ([to, label, Icon]: NavItem, sub = false) => (
+    <button key={to} className={`nav-item${sub ? ' nav-sub' : ''}`} aria-current={here === to ? 'page' : undefined} onClick={() => navigate(to)}>
+      <Icon size={sub ? 16 : 18} strokeWidth={1.8} /><span className="truncate">{label}</span>
       {to === '/monitoring' && unseen && <span className="badge-dot">{bad}</span>}
     </button>
   );
+  const m = status.data?.metrics;
+  const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
     if (!status.data) return;
     if (path === '/monitoring' || bad === 0) { if (seen !== warnKey) markSeen(warnKey); }
   }, [path, warnKey, bad, seen, status.data]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { startPresence(); return stopPresence; }, []);
-  useEffect(() => { if (!admin || status.data || status.error) hideSplash(); }, [admin, status.data, status.error]);
+  useEffect(() => { if (!mon || status.data || status.error) hideSplash(); }, [mon, status.data, status.error]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); searchRef.current?.focus(); } };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+
+  // "Nimani joylaymiz?" is a focused full-page step, like the design: no sidebar, a breadcrumb and a way out
+  // a project is its own full-screen board (Project.dc.html): its own header and rail, no sidebar
+  if (path.startsWith('/project/') || path === '/profile') {
+    return <Suspense fallback={<PageFallback />}><PageBoundary>{route(path, admin, can)}</PageBoundary></Suspense>;
+  }
+  if (path === '/new') {
+    return (
+      <div className="focus">
+        {busy && <div className="topline" aria-hidden="true" />}
+        <header className="focus-head">
+          <div className="focus-crumbs">
+            <Link to="/" className="focus-logo"><Logo size={30} /></Link>
+            <span className="focus-sep">/</span><Link to="/">Loyihalar</Link><span className="focus-sep">/</span><b>Yangi loyiha</b>
+          </div>
+          <button className="btn" onClick={() => (history.length > 1 ? history.back() : navigate('/'))}>Bekor qilish</button>
+        </header>
+        <Suspense fallback={<PageFallback />}><main className="focus-body"><PageBoundary>{route(path, admin, can)}</PageBoundary></main></Suspense>
+      </div>
+    );
+  }
 
   return (
     <div className="shell">
       {busy && <div className="topline" aria-hidden="true" />}
       <nav className={`side ${open ? 'open' : ''}`} aria-label="Asosiy menyu">
         <Link to="/" className="brand"><Logo size={38} /><b>ITC-<span>HOST</span></b></Link>
+        <AccountMenu onLogout={onLogout} />
         <div className="side-scroll">
-          {admin ? groups.map(([title, items]) => (
-            <div key={title || 'top'} className="nav-group">
-              {title && <div className="nav-sec">{title}</div>}
-              {items.map(([to, label, Icon]) => navBtn([to, label, Icon]))}
+          {admin ? sections.map(([top, subs]) => (
+            <div key={top[1]} className="nav-group">
+              {navBtn([top[0], top[1], top[2]])}
+              {subs.length > 0 && inSection(top, subs) && <div className="nav-subs">{subs.map(([to, l, I]) => navBtn([to, l, I], true))}</div>}
             </div>
-          )) : DEV_NAV.map(navBtn)}
-          {!admin && u.limits && (
-            <button className="side-status" style={{ textAlign: 'left', color: 'inherit', width: '100%' }} onClick={() => navigate('/usage')}>
-              <b style={{ fontSize: 13 }}>Sizning ulushingiz</b>
-              <div style={{ color: 'var(--muted)', fontSize: 12.5, marginTop: 4 }}>CPU {u.limits.cpu_pct}% · RAM {u.limits.mem_mb} MB · Disk {u.limits.disk_gb} GB</div>
-            </button>
-          )}
-          {admin && <div className="side-status">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
-              <span className="dot" style={{ background: bad ? 'var(--warn)' : 'var(--ok)', boxShadow: `0 0 8px ${bad ? 'var(--warn)' : 'var(--ok)'}` }} />Tizim holati
-            </div>
-            <div style={{ color: 'var(--muted)', fontSize: 12.5, marginTop: 4 }}>
-              {status.data ? (bad ? `${bad} ta ogohlantirish` : 'Barcha tizimlar normal ishlamoqda') : 'Tekshirilmoqda…'}
-            </div>
-          </div>}
+          )) : DEV_NAV.map((n) => navBtn(n))}
         </div>
         <div className="side-pin">
-          <div className="side-user">
-            <button className="avatar" style={{ border: 0, padding: 0, color: 'inherit' }} onClick={() => navigate('/profile')} aria-label="Profil">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</button>
-            <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
-              <b className="truncate">{u.name}</b><span className="dim truncate" style={{ fontSize: 12 }}>@{u.login} · {roleName(u)}</span>
-            </span>
-            <button className="icon-btn" style={{ width: 38, height: 38 }} onClick={onLogout} aria-label="Chiqish" title="Chiqish"><LogOut size={18} /></button>
-          </div>
+          {mon && (
+            <button className="srv-card" onClick={() => { markSeen(warnKey); navigate('/monitoring'); }}>
+              <span className="srv-row"><span>Server</span>
+                <span style={{ color: !status.data ? 'var(--dim)' : bad ? 'var(--warn-text)' : 'var(--ok-text)' }}>● {!status.data ? 'Tekshirilmoqda' : bad ? `${bad} ogohlantirish` : "Sog'lom"}</span></span>
+              <span className="srv-row"><span className="dim">CPU</span><span className="mono">{m?.cpu != null ? `${m.cpu.toFixed(0)}%` : '—'}</span></span>
+              <Bar pct={m?.cpu} />
+              <span className="srv-row"><span className="dim">RAM</span><span className="mono">{m ? `${bytes(m.mem_used)} / ${bytes(m.mem_total)}` : '—'}</span></span>
+              <Bar pct={m?.mem} />
+            </button>
+          )}
+          {!admin && u.limits && (
+            <button className="srv-card" onClick={() => navigate('/usage')}>
+              <span className="srv-row"><span>Sizning ulushingiz</span></span>
+              <span className="srv-row"><span className="dim">CPU</span><span className="mono">{u.limits.cpu_pct}%</span></span>
+              <span className="srv-row"><span className="dim">RAM</span><span className="mono">{u.limits.mem_mb} MB</span></span>
+              <span className="srv-row"><span className="dim">Disk</span><span className="mono">{u.limits.disk_gb} GB</span></span>
+            </button>
+          )}
+          {admin ? <a className="nav-item nav-dim" href={GUIDE} target="_blank" rel="noopener noreferrer"><BookOpen size={18} strokeWidth={1.8} />Qo'llanma</a>
+            : navBtn(['/guide', "Qo'llanma", BookOpen])}
         </div>
       </nav>
       <div className={`scrim ${open ? 'on' : ''}`} onClick={() => setOpen(false)} aria-hidden="true" />
@@ -222,21 +291,18 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           <form className="search" role="search" onSubmit={(e) => {
             e.preventDefault();
             const q = String(new FormData(e.currentTarget).get('q') || '').trim().toLowerCase();
-            const hit = (admin ? groups.flatMap(([, items]) => items) : DEV_NAV).find(([, l]) => l.toLowerCase().includes(q));
-            if (hit) navigate(hit[0]); else if (q) navigate(`/projects?q=${encodeURIComponent(q)}`);
+            const items: NavItem[] = admin ? sections.flatMap(([top, subs]) => [top, ...subs]).map(([to, l, I]) => [to, l, I] as NavItem) : DEV_NAV;
+            const hit = q ? items.find(([, l]) => l.toLowerCase().includes(q)) : undefined;
+            if (hit) navigate(hit[0]); else if (q) navigate(`/?q=${encodeURIComponent(q)}`);
           }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-            <label htmlFor="gq" className="sr-only">Qidiruv</label>
-            <input id="gq" name="q" placeholder="Qidiruv… (loyiha, bo'lim)" autoComplete="off" />
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <label htmlFor="gq" className="sr-only">Qidirish</label>
+            <input id="gq" ref={searchRef} name="q" placeholder="Loyiha, domen yoki deployni qidiring" autoComplete="off" />
+            <kbd className="mono">Ctrl K</kbd>
           </form>
           <span className="grow" />
-          <button className="icon-btn" aria-label={theme === 'dark' ? "Yorug' rejim" : "Qorong'i rejim"} title={theme === 'dark' ? "Yorug' rejim" : "Qorong'i rejim"}
-            onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
-          {admin && can('monitoring') && <button className="icon-btn" aria-label="Hodisalar" onClick={() => { markSeen(warnKey); navigate('/monitoring'); }}><Bell size={18} />{unseen && <span className="dot-red" />}</button>}
-          <button className="user-pill" onClick={() => navigate('/profile')} aria-label="Profil">
-            <span className="avatar">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</span>
-            <span className="user-name truncate" style={{ maxWidth: 160 }}>{u.name}</span>
-          </button>
+          {mon && <button className="btn tb-ico" aria-label="Bildirishnomalar" onClick={() => { markSeen(warnKey); navigate('/monitoring'); }}><Bell size={18} strokeWidth={1.8} />{unseen && <span className="dot-red" />}</button>}
+          {(!admin || can('projects')) && <button className="btn btn-primary" onClick={() => navigate('/new')}><Plus size={16} strokeWidth={2.2} /><span className="tb-new">Yangi loyiha</span></button>}
         </header>
         <Suspense fallback={<PageFallback />}>
           <div className="content" key={path.startsWith('/projects/') ? path.split('/').slice(0, 3).join('/') : path}><PageBoundary>{pub && admin && TAILNET_PAGES.includes(path)

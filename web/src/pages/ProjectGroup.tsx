@@ -1,13 +1,11 @@
-import { useState } from 'react';
-import { ArrowRightLeft, Boxes, LayoutDashboard, List, Pencil, Plus, Search, Settings, Trash2, Workflow } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Activity, ArrowRightLeft, Bell, Boxes, Layers, List, Moon, Pencil, Plus, Search, Settings, Sun, Trash2, Workflow } from 'lucide-react';
 import { post, type App, type Group } from '../api';
+import { useSession } from '../App';
 import { ago, useData } from '../data';
-import { Card, Empty, ErrorBox, Modal, navigate, SkelRows } from '../ui';
+import { Card, Empty, ErrorBox, Link, Logo, Modal, navigate, setThemePref, SkelRows, useTheme } from '../ui';
 import { errText, MoveDialog, ServiceTable } from './groups';
-import { SubLayout } from './subnav';
 import ProjectCanvas from './ProjectCanvas';
-
-const viewPref = () => { try { return localStorage.getItem('itc_project_view') === 'list' ? 'list' : 'canvas'; } catch { return 'canvas'; } };
 
 /** Small one-field dialog: add / rename an environment, rename the project. */
 function NameDialog({ title, label, initial, action, onClose, onSave }: {
@@ -118,76 +116,98 @@ function ProjectSettings({ g, onChanged }: { g: Group; onChanged: () => void }) 
   );
 }
 
+type View = 'canvas' | 'list' | 'settings';
+
+/** Qo'shish menu at the canvas corner: new service, move one here, or another environment. */
+function AddMenu({ env, onPick }: { env: number; onPick: (k: 'existing' | 'env') => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.pv-addwrap')) setOpen(false); };
+    document.addEventListener('mousedown', off);
+    return () => document.removeEventListener('mousedown', off);
+  }, [open]);
+  return (
+    <div className="pv-addwrap">
+      <button className="btn" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}><Plus size={16} />Qo'shish</button>
+      {open && (
+        <div className="acct-menu pv-addmenu" role="menu">
+          <button role="menuitem" onClick={() => navigate(`/new?env=${env}`)}><Plus size={16} />Yangi servis</button>
+          <button role="menuitem" onClick={() => { setOpen(false); onPick('existing'); }}><ArrowRightLeft size={16} />Mavjud servisni ko'chirish</button>
+          <button role="menuitem" onClick={() => { setOpen(false); onPick('env'); }}><Layers size={16} />Muhit qo'shish</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ProjectGroup({ id }: { id: string }) {
+  const me = useSession().user;
+  const [, theme] = useTheme();
   const g = useData<Group>(`/api/projects/${id}`, undefined, 30000);
   const groups = useData<{ projects: Group[] }>('/api/projects');
-  const apps = useData<{ apps: App[] }>('/api/v1/apps', undefined, 20000);
-  const [section, setSection] = useState('overview');
+  const apps = useData<{ apps: App[] }>('/api/v1/apps', undefined, 15000);
+  const [view, setView] = useState<View>('canvas');
   const [envId, setEnvId] = useState<number | null>(null);
   const [q, setQ] = useState('');
-  const [view, setViewRaw] = useState<'canvas' | 'list'>(viewPref);
-  const setView = (v: 'canvas' | 'list') => { setViewRaw(v); try { localStorage.setItem('itc_project_view', v); } catch { /* private mode */ } };
   const [dialog, setDialog] = useState<null | 'env' | 'existing'>(null);
   const [moving, setMoving] = useState<App | null>(null);
   const p = g.data;
   const reload = () => { g.reload(); groups.reload(); apps.reload(); };
-
-  if (g.error && !p) return <><ErrorBox error={g.error === 'project' ? 'Loyiha topilmadi' : g.error} onRetry={g.reload} /><button className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => navigate('/projects')}>Loyihalarga qaytish</button></>;
+  useEffect(() => { document.getElementById('splash')?.remove(); }, []);
 
   const env = p?.envs.find((e) => e.id === envId) || p?.envs[0];
   const all = apps.data?.apps || [];
   const inEnv = env ? all.filter((a) => env.apps.includes(a.name)) : [];
   const shown = inEnv.filter((a) => !q || a.name.includes(q));
   const movable = env ? all.filter((a) => !env.apps.includes(a.name) && (a.my_role ?? 'owner') === 'owner' && a.mine !== false) : [];
+  const RAIL: [View, string, typeof Workflow][] = [['canvas', 'Arxitektura', Workflow], ['list', 'Servislar', List], ['settings', 'Sozlamalar', Settings]];
 
   return (
-    <SubLayout back="/projects" backLabel="Loyihalar" title={p?.name || '…'} icon={Boxes} active={section} onPick={setSection}
-      groups={[['', [['overview', "Umumiy ko'rinish", LayoutDashboard]]], ['Boshqaruv', [['settings', 'Sozlamalar', Settings]]]]}>
-      <div className="svc-crumbs">
-        <Boxes size={16} /><span>{p?.name || '…'}</span><span className="dim">›</span>
-        {p && p.envs.length > 1
-          ? <select className="svc-crumb-select" aria-label="Muhit" value={env?.id} onChange={(e) => setEnvId(Number(e.target.value))}>{p.envs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
-          : <span>{env?.name}</span>}
-      </div>
-
-      {!p ? <Card><SkelRows n={3} /></Card> : section === 'settings' ? <ProjectSettings g={p} onChanged={reload} /> : env && <>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-          <div className="seg" role="tablist" aria-label="Muhitlar">
-            {p.envs.map((e) => <button key={e.id} role="tab" aria-selected={e.id === env.id} onClick={() => setEnvId(e.id)}>{e.name} <span className="num" style={{ opacity: 0.7 }}>({e.apps.length})</span></button>)}
-          </div>
-          <span className="grow" />
-          {inEnv.length > 0 && <div className="seg" role="group" aria-label="Ko'rinish">
-            <button aria-pressed={view === 'canvas'} onClick={() => setView('canvas')}><Workflow size={15} />Canvas</button>
-            <button aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={15} />Ro'yxat</button>
-          </div>}
-          {p.can_manage && inEnv.length > 0 && <>
-            <button className="btn" onClick={() => setDialog('existing')}><ArrowRightLeft size={17} />Mavjud servisni ko'chirish</button>
-            <button className="btn btn-primary" onClick={() => navigate(`/new?env=${env.id}`)}><Plus size={17} />Yangi servis</button>
-          </>}
+    <div className="pv">
+      <header className="pv-head">
+        <div className="pv-crumbs">
+          <Link to="/" className="focus-logo" aria-label="Loyihalar"><Logo size={30} /></Link>
+          <span className="focus-sep">/</span><b className="truncate">{p?.name || '…'}</b>
+          <span className="focus-sep">/</span>
+          {p && p.envs.length > 1
+            ? <select className="pv-env" aria-label="Muhit" value={env?.id} onChange={(e) => setEnvId(Number(e.target.value))}>{p.envs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+            : <span className="pv-env">{env?.name || '…'}</span>}
         </div>
-        {view === 'list' && inEnv.length > 0 && <label className="search-box">
-          <Search size={18} aria-hidden="true" /><span className="sr-only">Qidirish</span>
-          <input placeholder={`${env.name} ichida qidirish`} value={q} onChange={(e) => setQ(e.target.value.toLowerCase())} />
-        </label>}
-        {inEnv.length > 0 && view === 'canvas' ? <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} /> : inEnv.length > 0 ? (
-          <div className="card">{shown.length ? <ServiceTable apps={shown} onMove={p.can_manage ? setMoving : undefined} /> : <Empty title="Topilmadi" />}</div>
-        ) : !apps.data ? <Card><SkelRows n={2} /></Card> : (
-          <div className="env-empty">
-            <b>{env.name} bo'sh</b>
-            <span className="muted">Yangi servis yarating yoki mavjud servisni shu muhitga ko'chiring.</span>
-            {p.can_manage && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 6 }}>
-              <button className="btn btn-primary" onClick={() => navigate(`/new?env=${env.id}`)}><Plus size={17} />Yangi servis yaratish</button>
-              <button className="btn" onClick={() => setDialog('existing')}><ArrowRightLeft size={17} />Mavjud servislarni ko'chirish</button>
-            </div>}
-          </div>
-        )}
-        {p.can_manage && <button className="add-env" onClick={() => setDialog('env')}><Plus size={18} />Muhit qo'shish</button>}
-      </>}
+        <div className="pv-tools">
+          {me.role === 'admin' && <button className="btn tb-ico" aria-label="Faollik" title="Faollik" onClick={() => navigate('/admin/audit')}><Activity size={17} /></button>}
+          {me.role === 'admin' && <button className="btn tb-ico" aria-label="Bildirishnomalar" onClick={() => navigate('/monitoring')}><Bell size={17} /></button>}
+          <button className="btn tb-ico" aria-label={theme === 'dark' ? "Yorug' rejim" : "Qorong'i rejim"} onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button>
+          <button className="pv-av" aria-label="Profil" onClick={() => navigate('/profile')}>{me.avatar ? <img src={me.avatar} alt="" /> : me.login[0]?.toUpperCase()}</button>
+        </div>
+      </header>
+      <div className="pv-body">
+        <nav aria-label="Loyiha" className="pv-rail">
+          {RAIL.map(([k, l, Icon]) => <button key={k} className={`pv-rail-i${view === k ? ' on' : ''}`} aria-label={l} title={l} aria-current={view === k ? 'true' : undefined} onClick={() => setView(k)}><Icon size={19} strokeWidth={1.8} /></button>)}
+        </nav>
+        <div className="pv-main">
+          {g.error && !p ? (
+            <div className="pv-pad"><ErrorBox error={g.error === 'project' ? 'Loyiha topilmadi' : g.error} onRetry={g.reload} /><button className="btn" onClick={() => navigate('/')}>Loyihalarga qaytish</button></div>
+          ) : !p || !env ? <div className="pv-pad"><Card><SkelRows n={3} /></Card></div>
+            : view === 'settings' ? <div className="pv-pad"><ProjectSettings g={p} onChanged={reload} /></div>
+            : view === 'list' ? (
+              <div className="pv-pad">
+                <div className="row-between">
+                  <label className="search-box" style={{ flex: '1 1 280px' }}><Search size={18} aria-hidden="true" /><span className="sr-only">Qidirish</span>
+                    <input placeholder={`${env.name} ichida qidirish`} value={q} onChange={(e) => setQ(e.target.value.toLowerCase())} /></label>
+                  {p.can_manage && <AddMenu env={env.id} onPick={setDialog} />}
+                </div>
+                {inEnv.length ? <div className="card">{shown.length ? <ServiceTable apps={shown} onMove={p.can_manage ? setMoving : undefined} /> : <Empty title="Topilmadi" />}</div>
+                  : <Empty icon={Boxes} title={`${env.name} bo'sh`}><span>Yangi servis yarating yoki mavjud servisni shu muhitga ko'chiring.</span></Empty>}
+              </div>
+            ) : <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} addMenu={p.can_manage ? <AddMenu env={env.id} onPick={setDialog} /> : null} />}
+        </div>
+      </div>
 
       {p && dialog === 'env' && <NameDialog title="Muhit qo'shish" label="Muhit nomi (masalan: Staging)" initial="" action="Qo'shish" onClose={() => setDialog(null)}
         onSave={async (name) => { const r = await post<{ id: number }>(`/api/projects/${p.id}/envs`, { name }); setDialog(null); setEnvId(r.id); reload(); }} />}
       {env && dialog === 'existing' && <MoveExisting env={env.id} envName={env.name} apps={movable} onClose={() => setDialog(null)} onDone={() => { setDialog(null); reload(); }} />}
       {moving && <MoveDialog app={moving.name} groups={groups.data?.projects || (p ? [p] : [])} current={env?.id ?? null} onClose={() => setMoving(null)} onMoved={() => { setMoving(null); reload(); }} />}
-    </SubLayout>
+    </div>
   );
 }

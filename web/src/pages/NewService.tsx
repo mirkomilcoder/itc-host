@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowRight, Github, Plus, Trash2 } from 'lucide-react';
+import { Github, Plus, Trash2 } from 'lucide-react';
 import { post, type Group } from '../api';
 import { useData } from '../data';
 import { navigate } from '../ui';
 import { useSession } from '../App';
 import { DB_KINDS, errText, KINDS, type Kind } from './groups';
 import { ConnectNotice, RepoPicker, type Repo } from './GitHubRepos';
+import NewPicker from './NewPicker';
 
 const CREATE_ERR: Record<string, string> = {
   over_quota_mem: "RAM ulushingizdan ko'p so'raldi", over_quota_cpu: "CPU ulushingizdan ko'p so'raldi",
@@ -31,35 +32,6 @@ function Row({ title, about, children }: { title: string; about?: ReactNode; chi
       <div><b>{title}</b>{about && <span className="hint" style={{ display: 'block', marginTop: 4 }}>{about}</span>}</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>{children}</div>
     </div>
-  );
-}
-
-function TypePicker() {
-  const admin = useSession().user.role === 'admin';
-  const q = envQuery() ? `?env=${envQuery()}` : '';
-  return (
-    <>
-      <div className="page-head"><div className="grow"><h1>Yangi servis</h1><p>Qanday servis yaratmoqchisiz?</p></div></div>
-      <div className="type-grid">
-        {(Object.keys(KINDS) as Kind[]).map((k) => {
-          const K = KINDS[k];
-          return (
-            <button key={k} className="card type-card" onClick={() => navigate(`/new/${k}${q}`)}>
-              <span className="type-title"><K.icon size={20} strokeWidth={1.9} />{K.label}</span>
-              <span className="muted">{K.about}</span>
-              <span className="type-link">Yangi {K.label.toLowerCase()} <ArrowRight size={15} /></span>
-            </button>
-          );
-        })}
-        {admin && DB_KINDS.map(([k, Icon, label, about]) => (
-          <button key={k} className="card type-card" onClick={() => navigate(`/new/db-${k}${q}`)}>
-            <span className="type-title"><Icon size={20} strokeWidth={1.9} />{label}</span>
-            <span className="muted">{about}</span>
-            <span className="type-link">Yangi {label.replace(/ \(.*\)/, '')} <ArrowRight size={15} /></span>
-          </button>
-        ))}
-      </div>
-    </>
   );
 }
 
@@ -242,5 +214,5 @@ function NewServiceForm({ kind }: { kind: Kind }) {
 export default function NewService({ kind }: { kind: string }) {
   if (kind.startsWith('db-')) return <NewDatabase kind={kind.slice(3)} />;
   if (kind in KINDS) return <NewServiceForm kind={kind as Kind} />;
-  return <TypePicker />;
+  return <NewPicker />;
 }
