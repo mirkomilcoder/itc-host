@@ -93,13 +93,15 @@ export default function ProjectCanvas({ pid, envId, apps, addMenu, selected, onS
   }
   const pick = (id: string) => { if (id.startsWith('db:')) setOpen(id); else { setOpen(null); onSelect(id); } };
   const sel = nodes.find((n) => n.id === open);
-  // the side panel narrows the board: slide the chosen card back into view on its left
+  // the service panel covers the right of the board: slide the chosen card into the part still visible
   useEffect(() => {
-    const w = board.current?.clientWidth;
+    const full = board.current?.clientWidth;
+    const w = full && full > 760 ? full - Math.min(900, full * (full > 1100 ? 0.64 : 0.78)) : full;
     const xy = selected ? byId[selected] : undefined;
     if (!w || !xy) return;
     const left = pan[0] + xy[0] * zoom, right = pan[0] + (xy[0] + W) * zoom;
-    if (right > w - 24) setPan([w - 24 - (xy[0] + W) * zoom, pan[1]]);
+    // a strip narrower than the card keeps its left edge (name, status) in view
+    if (right > w - 24) setPan([Math.max(24, w - 24 - W * zoom) - xy[0] * zoom, pan[1]]);
     else if (left < 24) setPan([24 - xy[0] * zoom, pan[1]]);
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 

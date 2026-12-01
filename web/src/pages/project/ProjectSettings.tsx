@@ -3,7 +3,7 @@ import { Copy, Github, KeyRound, RefreshCw, Save, Square, Trash2, Webhook } from
 import { get, post } from '../../api';
 import { useSession } from '../../App';
 import { ago, stamp } from '../../data';
-import { navigate } from '../../ui';
+import { navigate, NumInput, numOk } from '../../ui';
 import { memText, planOf, PLANS } from '../../plans';
 import { MoveDialog, placeOf } from '../groups';
 import type { ProjectCtx } from '../Project';
@@ -164,7 +164,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
 
         <div id="s-runtime"><Block title="Runtime va tarmoq">
           <Row label="Port" help={<>Ilova <span className="mono">0.0.0.0:$PORT</span> da tinglashi kerak. 0 — avtomatik (shablonlar 8000, Dockerfile'da EXPOSE).</>}>
-            <input className="input input-sm mono" type="number" min={0} max={65535} value={f.port} onChange={(e) => setF({ ...f, port: Math.max(0, Math.min(65535, Number(e.target.value) || 0)) })} style={{ maxWidth: 140 }} />
+            <NumInput className="input input-sm mono" label="Port" min={0} max={65535} value={f.port} onChange={(n) => setF({ ...f, port: n })} style={{ maxWidth: 140 }} />
           </Row>
           <Row label="Sayt sifatida ochish" help={siteLocked ? 'Veb-freymvorklar har doim sayt sifatida ochiladi.' : "Bot va workerlar uchun «Yo'q» — tashqi manzil berilmaydi, sog'liq tekshiruvi HTTP so'ramaydi."}>
             <select className="input input-sm" disabled={siteLocked} value={f.public === null ? 'auto' : f.public ? 'yes' : 'no'}
@@ -224,7 +224,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
         <div className="savebar" role="region" aria-label="Saqlanmagan sozlamalar">
           <span className="grow"><b>{changed.length} ta sozlama o'zgardi</b><span className="dim"> · keyingi deploydan kuchga kiradi</span></span>
           <button className="btn btn-sm" disabled={busy} onClick={() => setF(init)}>Bekor qilish</button>
-          <button className="btn btn-sm btn-primary" disabled={busy || !f.repo || !f.branch} onClick={saveForm}><Save size={15} />Saqlash</button>
+          <button className="btn btn-sm btn-primary" disabled={busy || !f.repo || !f.branch || !numOk([f.port, 0, 65535])} onClick={saveForm}><Save size={15} />Saqlash</button>
         </div>
       )}
 

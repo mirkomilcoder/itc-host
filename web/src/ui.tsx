@@ -276,3 +276,32 @@ export function Ring({ value, size = 104, stroke = 10, color = '#8B5CF6', label 
     </svg>
   );
 }
+
+/**
+ * A number the user can clear and retype: focusing selects it (typing replaces a 0 instead of
+ * appending after it), empty is allowed while typing and reported as NaN, with "Son yozing" under it.
+ * Callers keep save buttons disabled while `numOk` says no.
+ */
+export function NumInput({ id, value, onChange, min, max, className = 'input', style, label }: {
+  id?: string; value: number; onChange: (n: number) => void; min?: number; max?: number; className?: string; style?: React.CSSProperties; label?: string;
+}) {
+  const show = (n: number) => (Number.isFinite(n) ? String(n) : '');
+  const [text, setText] = useState(show(value));
+  useEffect(() => { if (!(text.trim() === '' && Number.isNaN(value)) && Number(text) !== value) setText(show(value)); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const empty = text.trim() === '';
+  const n = Number(text);
+  const out = !empty && (!Number.isFinite(n) || (min != null && n < min) || (max != null && n > max));
+  return (
+    <span className="num-field" style={style}>
+      <input id={id} className={className} type="text" inputMode="decimal" autoComplete="off" aria-label={label} aria-invalid={empty || out}
+        value={text} onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => { const t = e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''); setText(t); onChange(t.trim() === '' ? NaN : Number(t)); }}
+        onBlur={() => { if (!empty && Number.isFinite(n)) setText(String(n)); }} />
+      {empty && <span className="num-hint">Son yozing</span>}
+      {out && <span className="num-hint">{min ?? ''}–{max ?? ''} oralig'ida yozing</span>}
+    </span>
+  );
+}
+
+/** True when every value is a real number inside its range (see NumInput). */
+export const numOk = (...vals: [number, number?, number?][]) => vals.every(([v, lo, hi]) => Number.isFinite(v) && (lo == null || v >= lo) && (hi == null || v <= hi));

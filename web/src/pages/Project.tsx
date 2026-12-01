@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
-  Boxes, ChevronDown, Copy, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Maximize2, Play, RotateCcw, Rocket,
+  Boxes, ChevronDown, Copy, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Gauge, Maximize2, Play, RotateCcw, Rocket,
   Settings as SettingsIcon, Square, SquareTerminal, X,
 } from 'lucide-react';
 import { post, type App, type AppDetail, type Group, type MemberRole } from '../api';
@@ -18,12 +18,14 @@ import RuntimeLogs from './project/RuntimeLogs';
 import Variables from './project/Variables';
 import ProjectDomains from './project/ProjectDomains';
 import ProjectSettings from './project/ProjectSettings';
+import { PanelDeploys, PanelMetrics } from './project/Panel';
+import { memText, planOf } from '../plans';
 
 const ProjectTerminal = lazy(() => import('./ProjectTerminal'));
 const ProjectFiles = lazy(() => import('./ProjectFiles'));
 
-type Tab = 'overview' | 'deployments' | 'logs' | 'variables' | 'domains' | 'files' | 'terminal' | 'settings';
-const TABS: Tab[] = ['overview', 'deployments', 'logs', 'variables', 'domains', 'files', 'terminal', 'settings'];
+type Tab = 'overview' | 'deployments' | 'logs' | 'variables' | 'domains' | 'files' | 'terminal' | 'settings' | 'metrics';
+const TABS: Tab[] = ['overview', 'deployments', 'logs', 'variables', 'domains', 'files', 'terminal', 'settings', 'metrics'];
 
 /** Everything a service screen needs: data, the caller's rights and the shared actions. */
 export interface ProjectCtx {
@@ -74,7 +76,8 @@ export interface Embed { go: (sub: string) => void; close: () => void }
 export default function Project({ path, embed }: { path: string; embed?: Embed }) {
   const [rawName, rawTab = 'overview', sub] = path.split('/');
   const name = decodeURIComponent(rawName);
-  const tab: Tab = TABS.includes(rawTab as Tab) ? rawTab as Tab : 'overview';
+  // the canvas panel opens on Deploylar, like Railway; the page opens on Umumiy
+  const tab: Tab = TABS.includes(rawTab as Tab) ? (embed && rawTab === 'overview' ? 'deployments' : rawTab as Tab) : embed ? 'deployments' : 'overview';
   const me = useSession().user;
   const admin = me.role === 'admin';
   const [busy, setBusy] = useState<string | null>(null);
@@ -201,18 +204,50 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   if (!embed) {
     return <SubLayout back={back} backLabel={backLabel} title={name} icon={K.icon} active={tab} onPick={go} groups={[['', items], ['Boshqaruv', manage]]}>{body}</SubLayout>;
   }
+  // Railway's service panel: name and actions on top, a few plain tabs, the content under them
+  const ptabs: SubItem[] = [['deployments', 'Deploylar', Rocket]];
+  if (isOwner) ptabs.push(['variables', "O'zgaruvchilar", KeyRound]);
+  ptabs.push(['logs', 'Loglar', FileText], ['metrics', 'Metrikalar', Gauge]);
+  if (canDeploy) ptabs.push(['terminal', 'Konsol', SquareTerminal]);
+  if (isOwner) ptabs.push(['settings', 'Sozlamalar', SettingsIcon]);
+  const plan = a ? planOf(a.mem_mb, a.cpus) : undefined;
+  const pub = a ? (a.url ? 'Ochiq servis' : 'Ichki servis') : '';
   return (
     <section className="svc-side" aria-label={`${name} boshqaruvi`}>
-      <div className="svc-side-bar">
-        <nav className="svc-side-tabs" aria-label={`${name} bo'limlari`}>
-          {[...items, ...manage].map(([k, l, I]) => (
-            <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => go(k)}><I size={15} strokeWidth={1.9} />{l}</button>
-          ))}
-        </nav>
-        <button className="btn tb-ico" aria-label="To'liq sahifada ochish" title="To'liq sahifada ochish" onClick={() => navigate(tab === 'overview' ? base : `${base}/${tab}`)}><Maximize2 size={15} /></button>
-        <button className="btn tb-ico" aria-label="Yopish" title="Yopish" onClick={embed.close}><X size={16} /></button>
+      <header className="svp-head">
+        <span className="svp-ico"><K.icon size={20} strokeWidth={1.8} /></span>
+        <h2 className="truncate">{name}</h2>
+        <span className="grow" />
+        {canDeploy && <DeployMenu disabled={!!busy || running || !a} running={running} act={menuAct} />}
+        <button className="btn tb-ico" aria-label="To'liq sahifada ochish" title="To'liq sahifada ochish" onClick={() => navigate(`${base}/${tab}`)}><Maximize2 size={15} /></button>
+        <button className="btn tb-ico" aria-label="Yopish" title="Yopish" onClick={embed.close}><X size={17} /></button>
+      </header>
+      <nav className="svp-tabs" role="tablist" aria-label={`${name} bo'limlari`}>
+        {ptabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => go(k)}>{l}</button>)}
+      </nav>
+      <div className="svp-body">
+        {a && (
+          <div className="svp-meta">
+            <span>{pub}</span><span>{runtimeOf(a)}</span>
+            <span>{plan ? `${plan.name} · ` : ''}{memText(a.mem_mb)} · {a.cpus} CPU</span>
+            {a.url && <a href={a.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />{a.url.replace(/^https?:\/\//, '')}</a>}
+            {web && <a href={web} target="_blank" rel="noopener noreferrer"><Github size={13} />{repoShort(a.repo)}</a>}
+          </div>
+        )}
+        <Flash msg={msg} onClose={() => setMsg(null)} />
+        {!ctx ? <SkelRows n={4} h={64} /> : (
+          <>
+            {tab === 'deployments' && (sub ? <><button className="linkish svp-back" onClick={() => go('deployments')}>← Barcha deploylar</button><DeploymentDetail c={ctx} id={sub} /></> : <PanelDeploys c={ctx} />)}
+            {tab === 'metrics' && <PanelMetrics c={ctx} />}
+            {tab === 'logs' && <RuntimeLogs c={ctx} embedded />}
+            {tab === 'variables' && isOwner && <Variables c={ctx} />}
+            {tab === 'terminal' && canDeploy && <Suspense fallback={<SkelRows n={4} />}><ProjectTerminal app={name} /></Suspense>}
+            {tab === 'settings' && isOwner && <ProjectSettings c={ctx} />}
+            {tab === 'domains' && <ProjectDomains c={ctx} />}
+            {tab === 'files' && canDeploy && <Suspense fallback={<SkelRows n={6} />}><ProjectFiles app={name} canEdit={isOwner} onDeploy={() => { ctx.reload(); go('deployments'); }} /></Suspense>}
+          </>
+        )}
       </div>
-      <div className="svc-side-body">{body}</div>
     </section>
   );
 }

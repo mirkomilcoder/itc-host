@@ -4,7 +4,7 @@ import { post, type App, type Developer, type Limits, type Perm } from '../api';
 import { useSession } from '../App';
 import { ago, useData } from '../data';
 import { usePresence } from '../presence';
-import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
+import { Card, Empty, ErrorBox, Modal, NumInput, numOk, PageHead, SkelRows } from '../ui';
 import { DEFAULT_PERMS, LevelPerms, errText as staffErr, type StaffLevel } from './AdminAdmins';
 
 const ERR: Record<string, string> = {
@@ -14,18 +14,21 @@ const ERR: Record<string, string> = {
 const errText = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return ERR[m] || m; };
 
 function LimitFields({ v, set }: { v: Limits; set: (l: Limits) => void }) {
-  const f = (k: keyof Limits, label: string, min: number, max: number, step: number) => (
+  const f = (k: keyof Limits, label: string, min: number, max: number) => (
     <div className="field">
       <label htmlFor={`lim-${k}`}>{label}</label>
-      <input id={`lim-${k}`} className="input num" type="number" min={min} max={max} step={step} value={v[k]} onChange={(e) => set({ ...v, [k]: Number(e.target.value) })} />
+      <NumInput id={`lim-${k}`} className="input num" min={min} max={max} value={v[k]} onChange={(n) => set({ ...v, [k]: n })} />
     </div>
   );
   return (
     <div className="grid g3" style={{ gap: 12 }}>
-      {f('cpu_pct', 'CPU (% bitta yadro)', 10, 400, 10)}{f('mem_mb', 'RAM (MB)', 128, 16384, 128)}{f('disk_gb', 'Disk (GB)', 1, 200, 1)}
+      {f('cpu_pct', 'CPU (% bitta yadro)', 10, 400)}{f('mem_mb', 'RAM (MB)', 128, 16384)}{f('disk_gb', 'Disk (GB)', 1, 200)}
     </div>
   );
 }
+
+/** All three limits typed in and inside the gateway's bounds (people.py LIMITS). */
+const limitsOk = (l: Limits) => numOk([l.cpu_pct, 10, 400], [l.mem_mb, 128, 16384], [l.disk_gb, 1, 200]);
 
 function AddDev({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [login, setLogin] = useState('');
@@ -40,7 +43,7 @@ function AddDev({ onClose, onDone }: { onClose: () => void; onDone: () => void }
   return (
     <Modal title="Dasturchi qo'shish" onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Bekor qilish</button>
-      <button className="btn btn-primary" disabled={busy || !login.trim()} onClick={save}><UserPlus size={17} />{busy ? 'Tekshirilmoqda…' : "Qo'shish"}</button>
+      <button className="btn btn-primary" disabled={busy || !login.trim() || !limitsOk(lim)} onClick={save}><UserPlus size={17} />{busy ? 'Tekshirilmoqda…' : "Qo'shish"}</button>
     </>}>
       <div className="field">
         <label htmlFor="dev-login">GitHub login</label>
@@ -70,7 +73,7 @@ function EditDev({ d, apps, onClose, onDone }: { d: Developer; apps: App[]; onCl
   return (
     <Modal title={`@${d.login}`} onClose={() => { onClose(); }} footer={<>
       <button className="btn" onClick={onClose}>Yopish</button>
-      <button className="btn btn-primary" disabled={busy} onClick={save}><Check size={17} />Limitlarni saqlash</button>
+      <button className="btn btn-primary" disabled={busy || !limitsOk(lim)} onClick={save}><Check size={17} />Limitlarni saqlash</button>
     </>}>
       <LimitFields v={lim} set={setLim} />
       <div>
