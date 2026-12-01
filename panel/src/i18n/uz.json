@@ -332,7 +332,7 @@
   "identity.saving": "Qo'llanmoqda…",
   "identity.saved": "Saqlandi. Kirish sahifasi yangilanadi — 10 soniyadan keyin qayta kirishingiz kerak bo'ladi.",
   "identity.invalidName": "Nom 2–40 belgi bo'lsin; \" \\ < > { } ; ` $ belgilari mumkin emas",
-  "identity.invalidDomain": "Domen noto'g'ri (masalan: mirkomil-host.uz)",
+  "identity.invalidDomain": "Domen noto'g'ri (masalan: itc-host.uz)",
   "identity.adminOnly": "Faqat administrator o'zgartira oladi",
   "deploy.title": "Deploy / Loyihalar",
   "deploy.intro": "GitHub'dagi loyihani bir necha bosishda ishga tushiring: tur avtomatik aniqlanadi, xavfsiz konteynerda ishlaydi.",

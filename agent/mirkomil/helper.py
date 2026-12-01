@@ -148,7 +148,7 @@ def run_installer_job(name: str, only: str, env: dict[str, str], timeout: int = 
     argv = ["systemd-run", f"--unit=mirkomil-job-{name}", "--wait", "--pipe", "--collect", "--quiet",
             "--setenv=MK_NONINTERACTIVE=1", "--setenv=MK_PREFLIGHT_QUICK=1", "--setenv=MK_DEFER_COCKPIT_RESTART=1"]
     argv += [f"--setenv={k}={v}" for k, v in env.items()]
-    argv += [INSTALLER, "--repair", "--only", only]
+    argv += ["/bin/bash", INSTALLER, "--repair", "--only", only]  # the copied tree may lose the exec bit
     p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
     if p.returncode != 0:
         raise VerbError((p.stderr or p.stdout).strip()[-800:] or f"installer exit {p.returncode}")

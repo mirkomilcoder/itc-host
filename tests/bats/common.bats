@@ -103,9 +103,9 @@ setup() {
 }
 
 @test "valid_domain accepts registrable domains only" {
-  valid_domain mirkomil-host.uz
-  valid_domain milano-kafe.uz
-  brun valid_domain "*.mirkomil-host.uz"; [ "$status" -ne 0 ]
+  valid_domain itc-host.uz
+  valid_domain misol.uz
+  brun valid_domain "*.itc-host.uz"; [ "$status" -ne 0 ]
   brun valid_domain Mirkomil.UZ;         [ "$status" -ne 0 ]
   brun valid_domain localhost;           [ "$status" -ne 0 ]
   brun valid_domain "a..uz";             [ "$status" -ne 0 ]

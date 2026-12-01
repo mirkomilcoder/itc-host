@@ -135,7 +135,7 @@ class CF:
         return r[0]["id"], r[0]["account"]["id"]
 
     def zone_for(self, host: str) -> tuple[str, str]:
-        """The Cloudflare zone a hostname lives in (panel.milano-kafe.uz -> milano-kafe.uz)."""
+        """The Cloudflare zone a hostname lives in (panel.misol.uz -> misol.uz)."""
         labels = host.split(".")
         for i in range(len(labels) - 1):
             name = ".".join(labels[i:])
@@ -167,6 +167,9 @@ class CF:
         if not isinstance(token, str) or not token:
             raise CFError("tunnel token olinmadi")
         return tid, token
+
+    def rename_tunnel(self, acc: str, tid: str, name: str) -> None:
+        self.req("PATCH", f"/accounts/{acc}/cfd_tunnel/{tid}", {"name": name})
 
     def put_ingress(self, acc: str, tid: str, ingress: list[dict[str, Any]]) -> None:
         self.req("PUT", f"/accounts/{acc}/cfd_tunnel/{tid}/configurations", {"config": {"ingress": ingress}})
@@ -380,11 +383,17 @@ def setup(token: str, domain: str, emails: list[str], root_app: str | None = Non
     cf.verify(acc)
     protect = bool(emails) and prev.get("panel_access", True)
     team = cf.team_domain(acc) if protect else prev.get("team", "")
-    tunnel_name = tunnel_name or f"mirkomil-{domain}"
+    same = prev.get("account_id") in (None, acc)
+    tunnel_name = tunnel_name or (prev.get("tunnel_name") if same else "") or f"mirkomil-{domain}"
     tid, tunnel_token = cf.ensure_tunnel(acc, tunnel_name)
+    if tunnel_name != f"mirkomil-{domain}":  # the tunnel follows the main domain: no old name left behind
+        try:
+            cf.rename_tunnel(acc, tid, f"mirkomil-{domain}")
+            tunnel_name = f"mirkomil-{domain}"
+        except CFError:
+            pass  # the name is taken by another tunnel: keep working under the old one
     aud = cf.ensure_access_app(acc, f"panel.{domain}", emails) if protect else prev.get("aud", "")
     # another Cloudflare account: its zone ids and the outage Worker stay behind in the old one
-    same = prev.get("account_id") in (None, acc)
     kept = {k: prev[k] for k in ("login_host", "apps_domain", "hooks_host", "aliases") if k in prev}
     kept.update(carry or {})
     state = {"domain": domain, "zone_id": zone, "account_id": acc, "tunnel_id": tid, "tunnel_name": tunnel_name, "team": team,
@@ -510,7 +519,7 @@ def sync(requester: Requester | None = None) -> dict[str, Any]:
     hosts = hosts_of(ingress)
     dns = cf.sync_dns(st["zone_id"], st["tunnel_id"], hosts, st["domain"])
     dns["unmanaged"] = []
-    # hosts in other zones of the same account (panel.milano-kafe.uz, dev.jelair.uz, shop.uz, ...)
+    # hosts in other zones of the same account (panel.misol.uz, dev.jelair.uz, shop.uz, ...)
     zones: dict[str, str] = dict(st.get("zones") or {})
     site_hosts = {x["host"] for x in sites or []}
     for h in hosts:
@@ -802,6 +811,8 @@ def status(requester: Requester | None = None) -> dict[str, Any]:
     if not st.get("tunnel_id"):
         return {"configured": False}
     out = {k: st.get(k) for k in ("domain", "panel_host", "hosts", "emails", "root_app", "team", "sites", "login_host")}
+    if st.get("sites") is not None:  # ITC-HOST panel: where people sign in, not the legacy panel.<domain>
+        out["panel_host"] = st.get("login_host") or next((x["host"] for x in st["sites"] if x.get("page") in LOGIN_PAGES), "")
     out.update(configured=True, panel_access=st.get("panel_access", True), apps_domain=apps_domain(st),
                hooks_host=hooks_host(st), aliases=st.get("aliases") or {}, target=f"{st['tunnel_id']}.cfargotunnel.com",
                token_at=st.get("token_at"))
@@ -834,7 +845,7 @@ def _zone_error(e: CFError) -> CFError:
     if "1049" in s or "not a registered domain" in s:
         return CFError("Bu domen ro'yxatdan o'tmagan yoki noto'g'ri yozilgan — avval registratordan sotib oling")
     if "1099" in s or "subdomain" in s.lower():
-        return CFError("Faqat asosiy domen qo'shiladi (masalan milano-kafe.uz, panel.milano-kafe.uz emas)")
+        return CFError("Faqat asosiy domen qo'shiladi (masalan misol.uz, panel.misol.uz emas)")
     if "9109" in s or "10000" in s or "Unauthorized" in s:
         return CFError("Tokenda «Zone · Zone · Edit» ruxsati yo'q: dash.cloudflare.com → API Tokens → tokenni tahrirlab qo'shing")
     return e
@@ -862,7 +873,7 @@ def add_zone(name: str, scan: bool = True, requester: Requester | None = None) -
     if name.startswith("www."):
         name = name[4:]
     if not HOST_RE.match(name):
-        raise CFError("Domen noto'g'ri: masalan milano-kafe.uz")
+        raise CFError("Domen noto'g'ri: masalan misol.uz")
     cf, acc = _account(requester)
     try:
         z = cf.req("POST", "/zones", {"name": name, "account": {"id": acc}, "type": "full", "jump_start": bool(scan)})

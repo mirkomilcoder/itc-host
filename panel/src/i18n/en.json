@@ -332,7 +332,7 @@
   "identity.saving": "Applying…",
   "identity.saved": "Saved. The login page updates — you will need to log in again in about 10 seconds.",
   "identity.invalidName": "Name: 2–40 characters; no \" \\ < > { } ; ` $",
-  "identity.invalidDomain": "Invalid domain (e.g. mirkomil-host.uz)",
+  "identity.invalidDomain": "Invalid domain (e.g. itc-host.uz)",
   "identity.adminOnly": "Only an administrator can change this",
   "deploy.title": "Deploy / Projects",
   "deploy.intro": "Deploy a GitHub project in a few clicks: the type is detected automatically and it runs in a hardened container.",

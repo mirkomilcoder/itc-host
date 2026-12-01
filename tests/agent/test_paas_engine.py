@@ -3,7 +3,7 @@ import pytest
 from mirkomil.paas.engine import DeployError, render_caddyfile, validate_spec, new_deploy_id, ENV_KEY_RE
 
 BASE = {"app": "shop", "repo": "https://github.com/acme/shop", "branch": "main", "deploy_id": "20261126-120000-ab12",
-        "domain": "mirkomil-host.uz", "mem_mb": 512, "cpus": 1}
+        "domain": "itc-host.uz", "mem_mb": 512, "cpus": 1}
 
 
 def test_valid_spec_normalises():
@@ -37,8 +37,8 @@ def test_deploy_ids_are_valid_and_unique():
 
 
 def test_caddyfile_routes_and_default():
-    text = render_caddyfile({"shop": {"hosts": ["shop.mirkomil-host.uz"], "upstream": "mk-shop-abc:8000"}})
-    assert "http://shop.mirkomil-host.uz {" in text
+    text = render_caddyfile({"shop": {"hosts": ["shop.itc-host.uz"], "upstream": "mk-shop-abc:8000"}})
+    assert "http://shop.itc-host.uz {" in text
     assert "reverse_proxy mk-shop-abc:8000" in text
     assert "auto_https off" in text and ":80 {" in text
 

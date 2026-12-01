@@ -51,7 +51,7 @@ class Thresholds:
 @dataclass
 class Config:
     hostname: str = "server"
-    domain: str = "mirkomil-host.uz"
+    domain: str = "itc-host.uz"
     brand: str = "ITC Host"
     admin_user: str = ""
     telegram_token: str = ""
@@ -84,7 +84,7 @@ def load(etc: Path = ETC) -> Config:
     sec = parse_env_file(etc / "guardian.env")
     cfg = Config(
         hostname=env.get("MK_HOSTNAME", "server"),
-        domain=env.get("MK_DOMAIN", "mirkomil-host.uz"),
+        domain=env.get("MK_DOMAIN", "itc-host.uz"),
         brand=env.get("MK_BRAND_NAME", "ITC Host"),
         admin_user=env.get("MK_ADMIN_USER", ""),
         telegram_chat_id=env.get("TELEGRAM_CHAT_ID", ""),

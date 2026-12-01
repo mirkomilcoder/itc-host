@@ -202,7 +202,7 @@ function mockApps(now: number) {
   return [
     { name: 'milano-kafe', repo: 'https://github.com/mirkomil/milano-kafe', branch: 'main', type: null, port: 0, mem_mb: 512, cpus: 1,
       created_by: 'home-server', created_at: now - 864000, current: { deploy_id: 'x', container: 'mk-milano-kafe-1', web: true, type: 'django' },
-      last_deploy: mockDeploy(now - 30, 'running', 'build'), url: 'http://milano-kafe.mirkomil-host.uz', stats: { cpu: '4.1%', mem: '182MiB / 512MiB', memPerc: '35%' } },
+      last_deploy: mockDeploy(now - 30, 'running', 'build'), url: 'http://milano-kafe.itc-host.uz', stats: { cpu: '4.1%', mem: '182MiB / 512MiB', memPerc: '35%' } },
     { name: 'kino-bot', repo: 'https://github.com/mirkomil/kino_bot', branch: 'main', type: 'bot', port: 0, mem_mb: 256, cpus: 0.5,
       created_by: 'home-server', created_at: now - 400000, current: { deploy_id: 'y', container: 'mk-kino-bot-1', web: false, type: 'bot' },
       last_deploy: { ...mockDeploy(now - 172800, 'success', 'switch'), app: 'kino-bot', type: 'bot', commit: 'a1b2c3d /start menyusi' }, url: null, stats: { cpu: '0.8%', mem: '64MiB / 256MiB', memPerc: '25%' } },
@@ -218,7 +218,7 @@ function http(): ReturnType<Cockpit['http']> {
   const routes: Record<string, (p: Record<string, string>) => unknown> = {
     '/v1/me': () => ({ user: 'home-server', role: 'admin', groups: ['sudo'] }),
     '/v1/status': () => ({
-      hostname: 'home-server', brand: 'ITC Host', domain: 'mirkomil-host.uz', time: now(), uptime: 1054321, score: 92, status: 'warn', telegram: true, ip: '192.168.1.20', tailscale_ip: '100.101.102.103', os: 'Ubuntu 26.04.1 LTS',
+      hostname: 'home-server', brand: 'ITC Host', domain: 'itc-host.uz', time: now(), uptime: 1054321, score: 92, status: 'warn', telegram: true, ip: '192.168.1.20', tailscale_ip: '100.101.102.103', os: 'Ubuntu 26.04.1 LTS',
       metrics: { cpu: 23, mem: 39, disk: 41, load1: 0.42, temp: null },
       checks: [
         { id: 'disk', severity: 'ok', title: 'Disk 41% band', detail: '' },
@@ -234,7 +234,7 @@ function http(): ReturnType<Cockpit['http']> {
       return { range: p.range, series: { cpu: series(span, 25, 12), mem: series(span, 40, 4) } };
     },
     '/v1/rules': () => rulesState,
-    '/v1/apps': () => ({ domain: 'mirkomil-host.uz', apps: mockApps(now()) }),
+    '/v1/apps': () => ({ domain: 'itc-host.uz', apps: mockApps(now()) }),
     '/v1/databases': () => ({ databases: [
       { name: 'shop-db', kind: 'postgres', image: 'postgres:17.6-alpine', mem_mb: 256, created_by: 'home-server', created_at: now() - 3600, attached: ['milano-kafe'], state: 'running', host: 'mk-db-shop-db', port: 5432 },
       { name: 'cache', kind: 'redis', image: 'redis:7.4.6-alpine', mem_mb: 128, created_by: 'home-server', created_at: now() - 3000, attached: [], state: 'running', host: 'mk-db-cache', port: 6379 },
@@ -244,10 +244,10 @@ function http(): ReturnType<Cockpit['http']> {
     '/v1/apps/milano-kafe/deploys/20261126-120000-aaaa': () => ({ status: mockDeploy(now() - 30, 'running', 'build'), next: 1,
       text: '\n==> Kod yuklanmoqda: https://github.com/mirkomil/milano-kafe (main)\ncommit: 3f9c2e1 Menyu sahifasi\n\n==> Loyiha turi aniqlanmoqda\ntur: django\n\n==> Docker obraz yig\'ilmoqda\n#5 [3/6] RUN pip install -r requirements.txt && pip install gunicorn\n#5 12.4 Successfully installed Django-5.1.4 gunicorn-23.0.0 …\n' }),
     '/v1/apps/kino-bot/logs': () => ({ text: '2026-11-26T18:20:01Z INFO Bot ishga tushdi\n2026-11-26T18:21:44Z INFO Yangi foydalanuvchi: /start\n' }),
-    '/v1/tunnel': () => ({ configured: true, domain: 'mirkomil-host.uz', panel_host: 'panel.mirkomil-host.uz', team: 'mirkomil.cloudflareaccess.com',
-      hosts: ['panel.mirkomil-host.uz', 'milano-kafe.mirkomil-host.uz', 'kino-bot.mirkomil-host.uz', 'mirkomil-host.uz'],
+    '/v1/tunnel': () => ({ configured: true, domain: 'itc-host.uz', panel_host: 'panel.itc-host.uz', team: 'mirkomil.cloudflareaccess.com',
+      hosts: ['panel.itc-host.uz', 'milano-kafe.itc-host.uz', 'kino-bot.itc-host.uz', 'itc-host.uz'],
       emails: ['admin@example.com'], root_app: 'milano-kafe', status: 'healthy', connections: 4, service: 'active' }),
-    '/v1/apps/milano-kafe/webhook': () => ({ enabled: true, url: 'https://hooks.mirkomil-host.uz/github/milano-kafe', pending: null, deliveries: [
+    '/v1/apps/milano-kafe/webhook': () => ({ enabled: true, url: 'https://hooks.itc-host.uz/github/milano-kafe', pending: null, deliveries: [
       { ts: now() - 120, event: 'push', result: 'deployed', detail: '3f9c2e1 Menyu sahifasi' },
       { ts: now() - 3600, event: 'push', result: 'ignored', detail: "dev branch — kuzatilmaydi (main)" },
       { ts: now() - 7200, event: 'ping', result: 'ok', detail: 'GitHub ulanishni tekshirdi' },
@@ -265,7 +265,7 @@ function http(): ReturnType<Cockpit['http']> {
       { name: 'systemd-journal', about: "jurnalni (journalctl) to'liq o'qish" },
       { name: 'www-data', about: 'veb-server fayllari bilan ishlash' },
     ] }),
-    '/v1/identity': () => ({ brand: 'ITC Host', domain: 'mirkomil-host.uz' }),
+    '/v1/identity': () => ({ brand: 'ITC Host', domain: 'itc-host.uz' }),
     '/v1/events': () => ({
       events: [
         { id: 4, ts: now() - 600, kind: 'problem', severity: 'warn', title: '4 ta xavfsizlik yangilanishi kutmoqda', detail: '', actor: 'guardian' },
@@ -291,7 +291,7 @@ function http(): ReturnType<Cockpit['http']> {
       if (path.endsWith('/env')) return JSON.stringify({ env: [] });
       if (path === '/v1/users' || path.endsWith('/password')) {
         return JSON.stringify({ user: b.user ?? path.split('/')[3], role: b.role ?? 'developer', password: 'k7mp-x3qa-9fhz-w2nd',
-          panel_url: 'https://panel.mirkomil-host.uz', email: 'ali@example.com', access: 'ok' });
+          panel_url: 'https://panel.itc-host.uz', email: 'ali@example.com', access: 'ok' });
       }
       if (b.mode) rulesState.mode = b.mode;
       if (b.rule) rulesState.rules = rulesState.rules.map((r) => (r.id === b.rule ? { ...r, enabled: !!b.enabled } : r));

@@ -78,7 +78,7 @@ config_defaults() {
   : "${MK_SSH_PASSWORD_AUTH:=auto}"
   : "${MK_TELEGRAM:=no}"
   # Hosting domain: panel.<domain>, <app>.<domain>. Used from M6 (Cloudflare Tunnel).
-  : "${MK_DOMAIN:=mirkomil-host.uz}"
+  : "${MK_DOMAIN:=itc-host.uz}"
   # Display name used on the login page, panel, browser title and alerts.
   : "${MK_BRAND_NAME:=ITC Host}"
 }

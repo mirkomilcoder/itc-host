@@ -108,7 +108,7 @@ valid_brand() {
   [[ ${#1} -ge 2 && ${#1} -le 40 && "$1" != *"$nl"* ]] && ! [[ "$1" =~ $re ]]
 }
 
-# Registrable domain like mirkomil-host.uz (lowercase, ≥2 labels, no wildcard).
+# Registrable domain like itc-host.uz (lowercase, ≥2 labels, no wildcard).
 valid_domain() {
   [[ ${#1} -le 253 ]] && [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]
 }

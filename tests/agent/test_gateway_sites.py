@@ -12,7 +12,7 @@ from test_gateway_http import ORIGIN, login, run  # noqa: E402
 from mirkomil.gateway import app as gw  # noqa: E402
 from mirkomil.gateway.sites import Sites  # noqa: E402
 
-PUB = "panel.milano-kafe.uz"
+PUB = "panel.misol.uz"
 DEVP = "dev.jelair.uz"
 
 
@@ -65,7 +65,7 @@ def test_public_domain_origin_and_owner_tools(tmp_path):
 
 
 def test_admin_only_domain_keeps_developers_out(tmp_path):
-    adm = "admin.milano-kafe.uz"
+    adm = "admin.misol.uz"
 
     async def s(app, c):
         app[gw.K_SITES].apply({"sites": [{"host": adm, "page": "admin"}], "login_host": adm}, save=False)

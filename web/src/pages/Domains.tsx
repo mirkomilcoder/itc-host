@@ -144,7 +144,7 @@ function AddDomain({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
         <p className="muted" style={{ margin: '-8px 0 0' }}>Domen ulangan Cloudflare akkauntiga qo'shiladi: bepul SSL, DDoS himoyasi va tunnel orqali serverga ulanish.</p>
         <div className="field">
           <label htmlFor="zd-name">Domen nomi</label>
-          <input id="zd-name" className="input" autoFocus placeholder="masalan: milano-kafe.uz" value={name} onChange={(e) => setName(e.target.value)} />
+          <input id="zd-name" className="input" autoFocus placeholder="masalan: misol.uz" value={name} onChange={(e) => setName(e.target.value)} />
           <span className="hint">Faqat asosiy domen: <span className="mono">example.uz</span> (subdomen emas).</span>
         </div>
         <div className="field">
@@ -226,7 +226,7 @@ function Connect({ onDone }: { onDone: () => void }) {
       </ol>
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14, marginTop: 12 }}>
         <div className="field"><label htmlFor="cf-domain">Asosiy domen</label>
-          <input id="cf-domain" className="input" placeholder="milano-kafe.uz" value={domain} onChange={(e) => setDomain(e.target.value)} /></div>
+          <input id="cf-domain" className="input" placeholder="misol.uz" value={domain} onChange={(e) => setDomain(e.target.value)} /></div>
         <div className="field"><label htmlFor="cf-token">Cloudflare API token</label>
           <input id="cf-token" className="input mono" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /></div>
       </div>

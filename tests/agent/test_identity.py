@@ -10,8 +10,8 @@ def test_brand_rules_match_installer():
 
 
 def test_domain_rules():
-    assert valid_domain("mirkomil-host.uz")
-    for bad in ["Mirkomil.UZ", "*.mirkomil-host.uz", "localhost", "a..uz", "-x.uz"]:
+    assert valid_domain("itc-host.uz")
+    for bad in ["Mirkomil.UZ", "*.itc-host.uz", "localhost", "a..uz", "-x.uz"]:
         assert not valid_domain(bad), bad
 
 

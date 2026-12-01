@@ -60,7 +60,7 @@ def test_db_names_and_kinds():
 class _State:
     def __init__(self, conn):
         self.db = type("D", (), {"conn": conn, "add_event": lambda *a, **k: None})()
-        self.cfg = type("C", (), {"domain": "mirkomil-host.uz"})()
+        self.cfg = type("C", (), {"domain": "itc-host.uz"})()
 
 
 def _db():

@@ -82,7 +82,7 @@ def register(api: Any, state: Any) -> None:
         if emails == before or not emails:
             return "ok"
         try:
-            await h("tunnel.setup", {"token": "", "domain": state.cfg.domain, "emails": sorted(emails),
+            await h("tunnel.setup", {"token": "", "domain": st.get("domain") or state.cfg.domain, "emails": sorted(emails),
                                      "root_app": st.get("root_app")}, timeout=120)
             return "ok"
         except HttpError as e:

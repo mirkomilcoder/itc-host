@@ -56,6 +56,9 @@ class FakeAPI:
         if path == "/accounts/A/cfd_tunnel/TUN/configurations":
             self.ingress = body["config"]["ingress"]
             return {}
+        if path == "/accounts/A/cfd_tunnel/TUN" and method == "PATCH":
+            self.tunnels[0]["name"] = body["name"]
+            return self.tunnels[0]
         if path == "/accounts/A/cfd_tunnel/TUN":
             return {"status": "healthy", "connections": [{}, {}]}
         if path.startswith("/zones/Z/dns_records") and method == "GET":
@@ -169,9 +172,9 @@ def test_replace_token_keeps_settings_and_tunnel(env):
     assert cfm._read_secret("api_token") == new and st["domain"] == "other.uz" and st["token_at"]
     assert st["sites"] == [{"host": "panel.example.uz", "page": "panel"}] and st["login_host"] == "panel.example.uz"
     assert st["hooks_host"] == "gh.example.uz" and st["root_app"] == "shop" and st["aliases"] == {"shop": ["www.shop.uz"]}
-    # the same tunnel, looked up by its original name, not a second one for the new domain
+    # the same tunnel, looked up by its original name, not a second one for the new domain — and renamed after it
     assert ("GET", "/accounts/A/cfd_tunnel?name=mirkomil-example.uz&is_deleted=false") in api.calls[-30:]
-    assert len(api.tunnels) == 1 and st["tunnel_name"] == "mirkomil-example.uz"
+    assert len(api.tunnels) == 1 and st["tunnel_name"] == api.tunnels[0]["name"] == "mirkomil-other.uz"
 
 
 class OnlyZones(FakeAPI):
@@ -217,7 +220,7 @@ def test_replace_token_to_another_domain_moves_or_refuses(env):
     assert st["sites"] == [{"host": "panel.itc-host.uz", "page": "panel"}, {"host": "dev.itc-host.uz", "page": "developer"}]
     assert st["login_host"] == "panel.itc-host.uz" and st["hooks_host"] == "gh.itc-host.uz"
     assert st["aliases"] == {"shop": ["www.itc-host.uz"]} and cfm.apps_domain(st) == "itc-host.uz"
-    assert st["domain"] == "itc-host.uz" and st["tunnel_name"] == "mirkomil-example.uz"
+    assert st["domain"] == "itc-host.uz" and st["tunnel_name"] == "mirkomil-itc-host.uz"
     # the panel can live on the main domain itself
     out = cfm.replace_token(new, "itc-host.uz", login_to="itc-host.uz", requester=OnlyZones({"itc-host.uz"}, access=False))
     st = cfm.load_state()

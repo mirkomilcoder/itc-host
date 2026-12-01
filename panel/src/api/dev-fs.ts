@@ -34,7 +34,7 @@ f('/home/home-server/.bashrc', '# ~/.bashrc\nexport PATH=$PATH:~/bin\n');
 f('/etc/hostname', 'home-server\n', 'root');
 f('/etc/hosts', '127.0.0.1 localhost\n', 'root');
 d('/etc/mirkomil', 'root', '750');
-f('/etc/mirkomil/config.env', 'MK_DOMAIN="mirkomil-host.uz"\n', 'root', '640');
+f('/etc/mirkomil/config.env', 'MK_DOMAIN="itc-host.uz"\n', 'root', '640');
 d('/opt/mirkomil', 'root');
 d('/srv/www', 'root');
 f('/srv/www/index.html', '<h1>ITC Host</h1>\n', 'root');

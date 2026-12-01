@@ -181,7 +181,7 @@ def build_api(state: "GuardianState") -> Api:  # noqa: F821 (forward ref, see gu
         if not valid_brand(brand):
             raise HttpError(400, "brand: 2–40 belgi; qo'shtirnoq, \\ < > { } ; ` $ belgilari mumkin emas")
         if not valid_domain(domain):
-            raise HttpError(400, "domain: masalan mirkomil-host.uz")
+            raise HttpError(400, "domain: masalan itc-host.uz")
         loop = asyncio.get_running_loop()
         try:
             await loop.run_in_executor(None, lambda: helper.call("identity.apply", {"brand": brand, "domain": domain}, timeout=300))

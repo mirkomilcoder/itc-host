@@ -23,7 +23,7 @@ class FakeState:
     # the apps module creates its table on a real (in-memory) SQLite connection
     db.conn = __import__("sqlite3").connect(":memory:", check_same_thread=False)
     db.conn.row_factory = __import__("sqlite3").Row
-    cfg = type("Cfg", (), {"domain": "mirkomil-host.uz", "brand": "ITC Host"})()
+    cfg = type("Cfg", (), {"domain": "itc-host.uz", "brand": "ITC Host"})()
 
     def snapshot(self):
         return {"score": 100}
