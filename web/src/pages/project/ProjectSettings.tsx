@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Copy, Github, KeyRound, RefreshCw, Save, Square, Trash2, Webhook } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Copy, Github, KeyRound, RefreshCw, Save, Search, Square, Trash2, Webhook } from 'lucide-react';
 import { get, post } from '../../api';
 import { useSession } from '../../App';
 import { ago, stamp } from '../../data';
@@ -14,9 +14,10 @@ const TYPES: [string, string][] = [
   ['static', 'Statik sayt'], ['bot', 'Bot / worker'], ['dockerfile', "Repodagi Dockerfile"],
 ];
 const SITE_REQUIRED = ['django', 'fastapi', 'flask', 'static'];
+// Railway's order: where the code comes from first, the dangerous part last
 const SECTIONS: [string, string][] = [
-  ['general', 'Umumiy'], ['build', 'Build'], ['runtime', 'Runtime va tarmoq'], ['resources', 'Resurslar'],
-  ['deploy', 'Deploy'], ['env', 'Muhit'], ['danger', 'Xavfli zona'],
+  ['source', 'Manba'], ['build', 'Build'], ['network', 'Tarmoq'], ['resources', 'Resurslar'],
+  ['env', "O'zgaruvchilar"], ['general', 'Umumiy'], ['danger', 'Xavfli zona'],
 ];
 
 interface Hook { enabled: boolean; url: string | null; deliveries: { ts: number; event: string; result: string; detail: string }[]; secret?: string }
@@ -117,6 +118,22 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
   const maxMem = lim?.mem_mb ?? 16384;
   const maxCpu = lim ? lim.cpu_pct / 100 : 16;
   const siteLocked = SITE_REQUIRED.includes(f.type || a.current?.type || '');
+  // "Sozlamalardan qidirish": a section without the words in it hides; a row that doesn't match inside one that does fades
+  const [q, setQ] = useState('');
+  const [hidden, setHidden] = useState<string[]>([]);
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const s = q.trim().toLowerCase();
+    const off: string[] = [];
+    for (const [k] of SECTIONS) {
+      const el = body.current?.querySelector<HTMLElement>(`#s-${k}`);
+      if (!el) continue;
+      const hit = !s || (el.textContent || '').toLowerCase().includes(s);
+      el.hidden = !hit;
+      if (!hit) off.push(k);
+    }
+    setHidden(off);
+  }, [q]);
 
   async function save(body: object, note: string) {
     setBusy(true); setMsg(null);
@@ -132,47 +149,60 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
 
   return (
     <div className="settings">
+      <div className="settings-filter">
+        <Search size={15} />
+        <input aria-label="Sozlamalardan qidirish" placeholder="Sozlamalardan qidirish…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {q && <button className="linkish" onClick={() => setQ('')}>Tozalash</button>}
+      </div>
       <nav className="settings-nav" aria-label="Sozlamalar bo'limlari">
-        {SECTIONS.map(([k, l]) => <a key={k} href={`#s-${k}`} className={k === 'danger' ? 'danger' : ''}
+        {SECTIONS.map(([k, l]) => <a key={k} href={`#s-${k}`} className={`${k === 'danger' ? 'danger' : ''}${hidden.includes(k) ? ' off' : ''}`}
           onClick={(e) => { e.preventDefault(); document.getElementById(`s-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{l}</a>)}
       </nav>
-      <div className="settings-body">
+      <div className="settings-body" ref={body}>
         {msg && <Flash msg={{ ...msg, text: errText(msg.text) }} onClose={() => setMsg(null)} />}
+        {q && hidden.length === SECTIONS.length && <div className="dim" style={{ padding: '8px 2px' }}>«{q}» bo'yicha sozlama topilmadi</div>}
 
-        <div id="s-general"><Block title="Umumiy">
-          <Row label="Loyiha nomi" help="Subdomen va konteyner nomi shundan olinadi; o'zgartirib bo'lmaydi."><code className="mono">{a.name}</code></Row>
-          <Row label="Loyiha va muhit" help="Servis qaysi loyiha va muhitda ko'rinishi. Manzil va konteyner o'zgarmaydi.">
-            <span className="inline">{place ? <span>{place.group.name} / {place.env.name}</span> : <span className="dim">Loyihasiz</span>}
-              <button className="btn btn-sm" onClick={() => setMoving(true)}>Ko'chirish</button></span>
+        <div id="s-source"><Block title="Manba">
+          <Row label="Repozitoriy" help="Boshqa repoga ulash mumkin: https://github.com/egasi/repo yoki yopiq repo uchun git@github.com:egasi/repo.git.">
+            <span className="src-repo">
+              <Github size={16} />
+              <input className="input input-sm mono" aria-label="Repozitoriy" value={f.repo} onChange={(e) => setF({ ...f, repo: e.target.value.trim() })} spellCheck={false} />
+            </span>
           </Row>
-          <Row label="Yaratgan"><span>@{a.created_by} · <span title={stamp(a.created_at)}>{ago(a.created_at)}</span></span></Row>
-          <Row label="Sizning huquqingiz"><span>{c.admin ? 'Super admin' : { owner: 'Egasi', deploy: 'Deploy', view: "Ko'rish" }[c.role]}</span></Row>
+          <Row label="Branch" help="Shu branchga push qilinganda servis o'zi qayta deploy bo'ladi (avto-deploy yoqiq bo'lsa).">
+            <input className="input input-sm mono" aria-label="Branch" value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value.trim() })} spellCheck={false} />
+          </Row>
+          <Row label="Avto-deploy" help={<>Har daqiqada <span className="mono">{a.branch}</span> tekshiriladi; yangi commit bo'lsa deploy boshlanadi. Xato bo'lsa eski versiya ishlashda qoladi.</>}>
+            <button className="switch" role="switch" aria-checked={!!a.autodeploy} aria-label="Avto-deploy" disabled={busy}
+              onClick={() => save({ autodeploy: !a.autodeploy }, a.autodeploy ? "Avto-deploy o'chirildi" : 'Avto-deploy yoqildi')} />
+          </Row>
+          <Row label="Qayta deploy" help="Branchdagi oxirgi commitni hozir qayta yig'ib ishga tushiradi.">
+            <button className="btn btn-sm" disabled={!c.canDeploy || !!c.busy} onClick={() => c.deploy()}><RefreshCw size={14} />Qayta deploy qilish</button>
+          </Row>
+          <Row label="Loyiha papkasi" help="Monorepo uchun (masalan backend yoki apps/web). Bo'sh — repo ildizi yoki avtomatik topiladi.">
+            <input className="input input-sm mono" aria-label="Loyiha papkasi" placeholder="(repo ildizi)" value={f.root_dir} onChange={(e) => setF({ ...f, root_dir: e.target.value.trim() })} spellCheck={false} />
+          </Row>
+          <WebhookRow c={c} />
+          <DeployKeyRow c={c} />
         </Block></div>
 
         <div id="s-build"><Block title="Build">
-          <Row label="Repozitoriy" help="https://github.com/egasi/repo yoki yopiq repo uchun git@github.com:egasi/repo.git (GitHub, GitLab, Codeberg).">
-            <input className="input input-sm mono" value={f.repo} onChange={(e) => setF({ ...f, repo: e.target.value.trim() })} spellCheck={false} />
-          </Row>
-          <Row label="Branch" help="Deploy va avto-deploy shu branchdan."><input className="input input-sm mono" value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value.trim() })} spellCheck={false} /></Row>
-          <Row label="Loyiha papkasi" help="Monorepo uchun (masalan backend yoki apps/web). Bo'sh — repo ildizi yoki avtomatik topiladi.">
-            <input className="input input-sm mono" placeholder="(repo ildizi)" value={f.root_dir} onChange={(e) => setF({ ...f, root_dir: e.target.value.trim() })} spellCheck={false} />
-          </Row>
           <Row label="Freymvork" help={a.current?.type ? <>Oxirgi deployda aniqlangan: <span className="mono">{a.current.type}</span></> : 'requirements.txt, package.json, index.html yoki Dockerfile bo\'yicha aniqlanadi.'}>
-            <select className="input input-sm" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <select className="input input-sm" aria-label="Freymvork" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           </Row>
         </Block></div>
 
-        <div id="s-runtime"><Block title="Runtime va tarmoq">
+        <div id="s-network"><Block title="Tarmoq">
           <Row label="Port" help={<>Ilova <span className="mono">0.0.0.0:$PORT</span> da tinglashi kerak. 0 — avtomatik (shablonlar 8000, Dockerfile'da EXPOSE).</>}>
             <NumInput className="input input-sm mono" label="Port" min={0} max={65535} value={f.port} onChange={(n) => setF({ ...f, port: n })} style={{ maxWidth: 140 }} />
           </Row>
           <Row label="Sayt sifatida ochish" help={siteLocked ? 'Veb-freymvorklar har doim sayt sifatida ochiladi.' : "Bot va workerlar uchun «Yo'q» — tashqi manzil berilmaydi, sog'liq tekshiruvi HTTP so'ramaydi."}>
-            <select className="input input-sm" disabled={siteLocked} value={f.public === null ? 'auto' : f.public ? 'yes' : 'no'}
+            <select className="input input-sm" aria-label="Sayt sifatida ochish" disabled={siteLocked} value={f.public === null ? 'auto' : f.public ? 'yes' : 'no'}
               onChange={(e) => setF({ ...f, public: e.target.value === 'auto' ? null : e.target.value === 'yes' ? 1 : 0 })}>
               <option value="auto">Avtomatik (turiga qarab)</option><option value="yes">Ha — subdomen bilan</option><option value="no">Yo'q — ichki servis</option>
             </select>
           </Row>
-          <Row label="Domenlar"><button className="linkish" onClick={() => c.go('domains')}>Domenlar bo'limida →</button></Row>
+          <Row label="Domenlar" help={a.url ? a.url.replace(/^https?:\/\//, '') : undefined}><button className="linkish" onClick={() => c.go('domains')}>Domenlarni sozlash →</button></Row>
         </Block></div>
 
         <div id="s-resources"><Block title="Resurs rejasi" sub={lim ? `Ulushingiz: ${memText(maxMem)} RAM · ${maxCpu} yadro CPU — barcha servislaringiz uchun birga` : undefined}>
@@ -192,29 +222,29 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
           <p className="hint" style={{ margin: '10px 0 0' }}>Konteyner RAM chegarasidan oshsa, Docker uni qayta ishga tushiradi. Yangi reja keyingi deploydan kuchga kiradi.</p>
         </Block></div>
 
-        <div id="s-deploy"><Block title="Deploy">
-          <Row label="Avto-deploy" help={<>Har daqiqada <span className="mono">{a.branch}</span> tekshiriladi; yangi commit bo'lsa deploy boshlanadi. Xato bo'lsa eski versiya ishlashda qoladi.</>}>
-            <button className="switch" role="switch" aria-checked={!!a.autodeploy} aria-label="Avto-deploy" disabled={busy}
-              onClick={() => save({ autodeploy: !a.autodeploy }, a.autodeploy ? "Avto-deploy o'chirildi" : 'Avto-deploy yoqildi')} />
-          </Row>
-          <WebhookRow c={c} />
-          <DeployKeyRow c={c} />
-          <Row label="Preview muhitlar" help="Branch/PR bo'yicha alohida preview deploylar hozircha backend'da yo'q — faqat bitta Production muhit."><span className="dim">Mavjud emas</span></Row>
+        <div id="s-env"><Block title="O'zgaruvchilar">
+          <Row label="Muhit o'zgaruvchilari" help="Konteynerga deploy paytida beriladi."><button className="linkish" onClick={() => c.go('variables')}>{a.env.length} ta o'zgaruvchi →</button></Row>
         </Block></div>
 
-        <div id="s-env"><Block title="Muhit">
-          <Row label="O'zgaruvchilar" help="Konteynerga deploy paytida beriladi."><button className="linkish" onClick={() => c.go('variables')}>{a.env.length} ta o'zgaruvchi →</button></Row>
+        <div id="s-general"><Block title="Umumiy">
+          <Row label="Servis nomi" help="Subdomen va konteyner nomi shundan olinadi; o'zgartirib bo'lmaydi."><code className="mono">{a.name}</code></Row>
+          <Row label="Loyiha va muhit" help="Servis qaysi loyiha doskasida turishi. Manzil va konteyner o'zgarmaydi.">
+            <span className="inline">{place ? <span>{place.group.name} / {place.env.name}</span> : <span className="dim">Loyihasiz</span>}
+              <button className="btn btn-sm" onClick={() => setMoving(true)}>Ko'chirish</button></span>
+          </Row>
+          <Row label="Yaratgan"><span>@{a.created_by} · <span title={stamp(a.created_at)}>{ago(a.created_at)}</span></span></Row>
+          <Row label="Sizning huquqingiz"><span>{c.admin ? 'Super admin' : { owner: 'Egasi', deploy: 'Deploy', view: "Ko'rish" }[c.role]}</span></Row>
         </Block></div>
 
         <div id="s-danger"><Block title="Xavfli zona">
           <div className="danger-zone">
             {c.canDeploy && a.current?.container && (
-              <Row label="Servisni to'xtatish" help="Konteyner to'xtaydi, sayt javob bermaydi. Umumiy bo'limidan qayta ishga tushirish mumkin.">
+              <Row label="Servisni to'xtatish" help="Konteyner to'xtaydi, sayt javob bermaydi. «Qo'lda deploy» menyusidan qayta ishga tushirish mumkin.">
                 <button className="btn btn-sm btn-danger" onClick={() => setDanger('stop')}><Square size={14} />To'xtatish</button>
               </Row>
             )}
-            <Row label="Loyihani o'chirish" help="Konteyner, sayt manzili, deploylar, obrazlar, env va paneldagi fayl tahrirlari butunlay o'chadi. GitHub'dagi repo o'zgarmaydi. Qaytarib bo'lmaydi.">
-              <button className="btn btn-sm btn-solid-danger" onClick={() => setDanger('delete')}><Trash2 size={14} />Loyihani o'chirish</button>
+            <Row label="Servisni o'chirish" help="Konteyner, sayt manzili, deploylar, obrazlar, env va paneldagi fayl tahrirlari butunlay o'chadi. GitHub'dagi repo o'zgarmaydi. Qaytarib bo'lmaydi.">
+              <button className="btn btn-sm btn-solid-danger" onClick={() => setDanger('delete')}><Trash2 size={14} />Servisni o'chirish</button>
             </Row>
           </div>
         </Block></div>
@@ -238,7 +268,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
       )}
       {danger === 'delete' && (
         <Confirm title="Loyihani o'chirish" action="Butunlay o'chirish" danger typed={c.name} onClose={() => setDanger(null)}
-          onConfirm={async () => { await post(`/api/v1/apps/${c.name}/delete`, { confirm: c.name }); navigate('/projects'); }}>
+          onConfirm={async () => { await post(`/api/v1/apps/${c.name}/delete`, { confirm: c.name }); navigate(place ? `/project/${place.group.id}` : '/'); }}>
           <span>Bu amal <b>qaytarib bo'lmaydi</b>. {a.deploys.length} ta deploy, {a.env.length} ta o'zgaruvchi, Docker obrazlari va {a.url ? 'domen marshruti' : 'konteyner'} o'chiriladi.</span>
         </Confirm>
       )}

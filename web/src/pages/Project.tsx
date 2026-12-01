@@ -99,6 +99,28 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   const base = `/projects/${encodeURIComponent(name)}`;
   const go = (s: string) => (embed ? embed.go(s) : navigate(s && s !== 'overview' ? `${base}/${s}` : base));
   const place = placeOf(groups.data?.projects, name);
+  // a service lives on its project's board (Railway): the old full page sends you there.
+  // A service in no project yet gets one of its own first, named after it.
+  const [moving, setMoving] = useState(false);
+  useEffect(() => {
+    if (embed || !groups.data || !a) return;
+    const open = (pid: number) => {
+      const rest = [rawTab === 'overview' ? '' : rawTab, sub].filter(Boolean).join('/');
+      const keep = location.search ? `&${location.search.slice(1)}` : ''; // e.g. ?keyerr= from a new private repo
+      history.replaceState(null, '', `/project/${pid}?s=${encodeURIComponent(rest ? `${name}/${rest}` : name)}${keep}`);
+      dispatchEvent(new PopStateEvent('popstate'));
+    };
+    if (place) { open(place.group.id); return; }
+    if (moving || !(admin || a.my_role === 'owner')) return;
+    setMoving(true);
+    (async () => {
+      try {
+        const r = await post<{ project: Group }>('/api/projects', { name, env: 'Production' });
+        await post('/api/projects/place', { app: name, env: r.project.envs[0].id });
+        open(r.project.id);
+      } catch { setMoving(false); }
+    })();
+  }, [embed, groups.data, a, place?.group.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function act<T>(label: string, p: string, body?: unknown): Promise<T> {
     setBusy(label); setMsg(null);

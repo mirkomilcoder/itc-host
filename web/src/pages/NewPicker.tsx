@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Boxes, Database, Github, Link2, Lock, Search } from 'lucide-react';
-import { post, type App, type Group } from '../api';
+import { get, post, type App, type Group } from '../api';
 import { ago, useData } from '../data';
 import { navigate } from '../ui';
 import { useSession } from '../App';
@@ -29,17 +29,25 @@ async function quickDeploy(repoUrl: string, name: string, branch: string, priv: 
   const body: Record<string, unknown> = { name, repo: repoUrl, branch, type: null, root_dir: '', ...(small ? {} : { mem_mb: 512, cpus: 0.5 }), autodeploy: true, env: {} };
   if (priv) body.deploy = false; // the deploy key goes on the repo first
   await post('/api/v1/apps', body);
-  if (envQuery()) await post('/api/projects/place', { app: name, env: Number(envQuery()) }).catch(() => undefined);
+  // every service sits on a project board: the one it was added from, or a new project named after it
+  let pid: number | null = null;
+  try {
+    let env = Number(envQuery()) || 0;
+    if (!env) { const r = await post<{ project: Group }>('/api/projects', { name, env: 'Production' }); env = r.project.envs[0].id; pid = r.project.id; }
+    else pid = (await get<{ projects: Group[] }>('/api/projects')).projects.find((g) => g.envs.some((e) => e.id === env))?.id ?? null;
+    await post('/api/projects/place', { app: name, env });
+  } catch { /* the service still exists; its page will offer a project */ }
+  const board = (rest: string) => (pid ? `/project/${pid}?s=${encodeURIComponent(`${name}/${rest}`)}` : `/projects/${name}/${rest}`);
   if (priv) {
     try {
       await post('/api/me/github/deploykey', { app: name, repo: priv });
       await post(`/api/v1/apps/${name}/deploy`, {});
     } catch (x) {
-      navigate(`/projects/${name}/settings?keyerr=${encodeURIComponent(x instanceof Error ? x.message : String(x))}`);
+      navigate(`${board('settings')}${pid ? '&' : '?'}keyerr=${encodeURIComponent(x instanceof Error ? x.message : String(x))}`);
       return;
     }
   }
-  navigate(`/projects/${name}/deployments`);
+  navigate(board('deployments'));
 }
 
 function GitHubList({ taken, deployed, small }: { taken: Set<string>; deployed: Set<string>; small: boolean }) {
@@ -92,8 +100,11 @@ function GitHubList({ taken, deployed, small }: { taken: Set<string>; deployed: 
               <div className="np-meta">{[r.language, r.pushed_at ? `${ago(Date.parse(r.pushed_at) / 1000)} yangilangan` : ''].filter(Boolean).join(' · ')}</div>
               {err && err[0] === r.full_name && <div className="np-err" style={{ marginTop: 6 }}>{err[1]}</div>}
             </div>
-            {here ? <span className="np-done">Joylangan</span>
-              : <button className={`btn${i === 0 ? ' btn-primary' : ''} np-btn`} disabled={!!busy} onClick={() => deploy(r)}>{busy === r.full_name ? 'Boshlanmoqda…' : 'Deploy'}</button>}
+            {/* a repo already on the server can go up again: a second service (another branch, a staging copy) */}
+            <span className="np-acts">
+              {here && <span className="np-done">Joylangan</span>}
+              <button className={`btn${i === 0 && !here ? ' btn-primary' : ''} np-btn`} disabled={!!busy} onClick={() => deploy(r)}>{busy === r.full_name ? 'Boshlanmoqda…' : here ? 'Yana deploy' : 'Deploy'}</button>
+            </span>
           </div>
         );
       })}

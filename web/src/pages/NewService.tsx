@@ -59,7 +59,7 @@ function NewDatabase({ kind }: { kind: string }) {
     // opened from a project's «Qo'shish»: the database goes onto that board, and we go back to it
     const env = Number(envQuery()) || null;
     const pid = env ? groups.data?.projects.find((g) => g.envs.some((e) => e.id === env))?.id : undefined;
-    try { await post('/api/v1/databases', { name, kind, ...(env ? { env } : {}) }); navigate(pid ? `/project/${pid}` : '/databases'); }
+    try { await post('/api/v1/databases', { name, kind, ...(env ? { env } : {}) }); navigate(pid ? `/project/${pid}` : '/admin/databases'); }
     catch (x) { setErr(errText(x)); setBusy(false); }
   }
   return (
