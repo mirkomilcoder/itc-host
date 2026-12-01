@@ -160,8 +160,8 @@ def v_identity_apply(a: dict[str, Any]) -> Any:
     brand, domain = str(a.get("brand", "")), str(a.get("domain", ""))
     if not valid_brand(brand) or not valid_domain(domain):
         raise VerbError("invalid brand or domain")
-    # 50: cockpit.conf (LoginTitle) · 60: login page branding
-    return run_installer_job("identity", "50,60", {"MK_BRAND_NAME": brand, "MK_DOMAIN": domain})
+    # only saves config.env (00 and 99 always run): the Cockpit modules would put Cockpit back
+    return run_installer_job("identity", "99", {"MK_BRAND_NAME": brand, "MK_DOMAIN": domain})
 
 
 # ---------------------------------------------------------------- PaaS apps

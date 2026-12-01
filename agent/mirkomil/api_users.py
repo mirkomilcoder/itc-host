@@ -97,7 +97,7 @@ def register(api: Any, state: Any) -> None:
             pass
         snap = state.snapshot()
         ip = snap.get("tailscale_ip") or snap.get("ip")
-        return f"https://{ip}:9090" if ip else ""
+        return f"https://{ip}:8443" if ip else ""  # the ITC-HOST gateway
 
     # ---------------------------------------------------------------- admin: users
 
