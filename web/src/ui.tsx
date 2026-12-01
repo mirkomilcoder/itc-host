@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, Inbox, X, type LucideIcon } from 'lucide-react';
 
 // ---------- router (path based; the gateway serves index.html for every panel route) ----------
@@ -20,6 +21,24 @@ export function usePath(): string {
 }
 export function Link({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
   return <a href={to} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); navigate(to); }}>{children}</a>;
+}
+
+/** A page that throws while rendering shows this instead of blanking the whole panel (menu stays usable). */
+export class PageBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
+  state = { error: null as string | null };
+  static getDerivedStateFromError(e: unknown) { return { error: e instanceof Error ? e.message : String(e) }; }
+  componentDidCatch(e: unknown) { console.error('page crashed:', e); }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="empty" role="alert">
+        <AlertTriangle size={30} strokeWidth={1.7} />
+        <b style={{ color: 'var(--text)' }}>Bu sahifani ochishda xato yuz berdi</b>
+        <span className="mono" style={{ fontSize: 13 }}>{this.state.error.slice(0, 200)}</span>
+        <button className="btn btn-sm" onClick={() => location.reload()}>Qayta yuklash</button>
+      </div>
+    );
+  }
 }
 
 // ---------- brand ----------
@@ -96,7 +115,8 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  return (
+  // portal: page sections keep a transform from their entry animation, which would trap a fixed overlay inside them
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section className="dialog" role="dialog" aria-modal="true" aria-label={title}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -106,7 +126,8 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
         {children}
         {footer && <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>{footer}</div>}
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

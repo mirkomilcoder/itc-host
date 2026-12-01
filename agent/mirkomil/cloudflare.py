@@ -701,3 +701,78 @@ def status(requester: Requester | None = None) -> dict[str, Any]:
     except (CFError, OSError) as e:
         out.update(status="unknown", error=str(e)[:200])
     return out
+
+
+# ---------------------------------------------------------------- zones: domains in the Cloudflare account
+
+ZONE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+ZONE_KEYS = ("id", "name", "status", "name_servers", "original_name_servers", "original_registrar", "created_on", "activated_on")
+
+
+def _zone_view(z: dict[str, Any]) -> dict[str, Any]:
+    out = {k: z.get(k) for k in ZONE_KEYS}
+    out["plan"] = (z.get("plan") or {}).get("name", "")
+    out["paused"] = bool(z.get("paused"))
+    return out
+
+
+def _zone_error(e: CFError) -> CFError:
+    s = str(e)
+    if "1061" in s or "already exists" in s:
+        return CFError("Bu domen Cloudflare'da allaqachon bor (shu yoki boshqa akkauntda)")
+    if "1049" in s or "not a registered domain" in s:
+        return CFError("Bu domen ro'yxatdan o'tmagan yoki noto'g'ri yozilgan — avval registratordan sotib oling")
+    if "1099" in s or "subdomain" in s.lower():
+        return CFError("Faqat asosiy domen qo'shiladi (masalan milano-kafe.uz, panel.milano-kafe.uz emas)")
+    if "9109" in s or "10000" in s or "Unauthorized" in s:
+        return CFError("Tokenda «Zone · Zone · Edit» ruxsati yo'q: dash.cloudflare.com → API Tokens → tokenni tahrirlab qo'shing")
+    return e
+
+
+def _account(requester: Requester | None) -> tuple[CF, str]:
+    st = load_state()
+    if not st.get("account_id"):
+        raise CFError("avval Cloudflare'ni ulang (API token)")
+    return CF(_read_secret("api_token"), requester), st["account_id"]
+
+
+def zones(requester: Requester | None = None) -> dict[str, Any]:
+    """Every domain (zone) in the connected Cloudflare account, with its activation state."""
+    cf, acc = _account(requester)
+    r = cf.req("GET", f"/zones?account.id={acc}&per_page=50&order=name", None) or []
+    return {"zones": [_zone_view(z) for z in r], "main": load_state().get("domain", "")}
+
+
+def add_zone(name: str, scan: bool = True, requester: Requester | None = None) -> dict[str, Any]:
+    """Cloudflare's "Add a domain": the zone starts as pending until the registrar points it at
+    the two Cloudflare nameservers returned here. scan = import the domain's existing DNS records."""
+    name = str(name or "").strip().lower().rstrip(".")
+    name = re.sub(r"^https?://", "", name).split("/")[0]
+    if name.startswith("www."):
+        name = name[4:]
+    if not HOST_RE.match(name):
+        raise CFError("Domen noto'g'ri: masalan milano-kafe.uz")
+    cf, acc = _account(requester)
+    try:
+        z = cf.req("POST", "/zones", {"name": name, "account": {"id": acc}, "type": "full", "jump_start": bool(scan)})
+    except CFError as e:
+        raise _zone_error(e)
+    return _zone_view(z or {})
+
+
+def check_zone(zid: str, requester: Requester | None = None) -> dict[str, Any]:
+    """Ask Cloudflare to look at the nameservers again now (instead of waiting for its own schedule)."""
+    if not ZONE_ID_RE.match(str(zid or "")):
+        raise CFError("zona id noto'g'ri")
+    cf, acc = _account(requester)
+    z = cf.req("GET", f"/zones/{zid}", None) or {}
+    if (z.get("account") or {}).get("id") != acc:
+        raise CFError("bu domen ulangan Cloudflare akkauntida emas")
+    if z.get("status") == "pending":
+        try:
+            cf.req("PUT", f"/zones/{zid}/activation_check", None)
+        except CFError as e:
+            if "1224" not in str(e):  # "checked recently": not an error for us, the state below says enough
+                raise
+        z = cf.req("GET", f"/zones/{zid}", None) or z
+    return _zone_view(z)

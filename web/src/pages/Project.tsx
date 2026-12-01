@@ -1,170 +1,199 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { ArrowLeft, ExternalLink, GitBranch, Play, RotateCcw, Rocket, Save, Square } from 'lucide-react';
-import { get, post, type AppDetail, type Deploy } from '../api';
-import { ago, useData } from '../data';
-import { Card, Empty, ErrorBox, navigate, Skel, SkelRows, StateChip } from '../ui';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import {
+  Boxes, ChevronDown, Copy, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Play, RotateCcw, Rocket,
+  Settings as SettingsIcon, Square, SquareTerminal,
+} from 'lucide-react';
+import { post, type App, type AppDetail, type Group, type MemberRole } from '../api';
+import { useData } from '../data';
+import { ErrorBox, navigate, Skel, SkelRows } from '../ui';
 import { useSession } from '../App';
-import EnvEditor from './EnvEditor';
+import { KINDS, kindOf, placeOf, runtimeOf } from './groups';
+import { SubLayout, type SubItem } from './subnav';
+import { deployState, repoShort, repoWeb, shortId, took } from './project/deploy';
+import { Flash, Status } from './project/parts';
+import Overview from './project/Overview';
+import Deployments from './project/Deployments';
+import DeploymentDetail from './project/DeploymentDetail';
+import RuntimeLogs from './project/RuntimeLogs';
+import Variables from './project/Variables';
+import ProjectDomains from './project/ProjectDomains';
+import ProjectSettings from './project/ProjectSettings';
 
 const ProjectTerminal = lazy(() => import('./ProjectTerminal'));
+const ProjectFiles = lazy(() => import('./ProjectFiles'));
 
-const TABS: [string, string][] = [['overview', 'Umumiy'], ['deploys', 'Deploylar'], ['logs', 'Loglar'], ['terminal', 'Terminal'], ['env', 'Env'], ['settings', 'Sozlamalar']];
+type Tab = 'overview' | 'deployments' | 'logs' | 'variables' | 'domains' | 'files' | 'terminal' | 'settings';
+const TABS: Tab[] = ['overview', 'deployments', 'logs', 'variables', 'domains', 'files', 'terminal', 'settings'];
 
-function Settings({ app, onSaved }: { app: AppDetail; onSaved: () => void }) {
-  const [f, setF] = useState({ branch: app.branch, root_dir: app.root_dir || '', mem_mb: app.mem_mb, cpus: app.cpus });
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  async function save(body: object, note: string) {
-    setBusy(true); setMsg(null);
-    try { await post(`/api/v1/apps/${app.name}/settings`, body); setMsg({ ok: true, text: note }); onSaved(); }
-    catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); } finally { setBusy(false); }
-  }
-  const auto = !!app.autodeploy;
-  const dirty = f.branch !== app.branch || f.root_dir !== (app.root_dir || '') || f.mem_mb !== app.mem_mb || f.cpus !== app.cpus;
+/** Everything a service screen needs: data, the caller's rights and the shared actions. */
+export interface ProjectCtx {
+  name: string; app: AppDetail; live: App | undefined; role: MemberRole; admin: boolean;
+  canDeploy: boolean; isOwner: boolean; reload: () => void;
+  /** POST + flash message + reload; resolves to the response (throws on error after flashing it). */
+  act: <T = unknown>(label: string, path: string, body?: unknown) => Promise<T>;
+  /** Deploy the branch head. `keepEdits`: keep the panel's file edits when auto-deploy is off (env "redeploy now"). */
+  deploy: (keepEdits?: boolean) => Promise<void>;
+  busy: string | null;
+  go: (sub: string) => void;
+  groups: Group[]; reloadGroups: () => void;
+}
+
+/** "Qo'lda deploy ▾": deploy and container actions in one menu, like Render's Manual Deploy. */
+function DeployMenu({ disabled, running, act }: { disabled: boolean; running: boolean; act: (op: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', off); return () => document.removeEventListener('mousedown', off);
+  }, [open]);
+  const item = (op: string, label: string, Icon: typeof Play) => (
+    <button role="menuitem" onClick={() => { setOpen(false); act(op); }}><Icon size={16} />{label}</button>
+  );
   return (
-    <div className="split">
-      <Card className="wide" title="Avtomatik deploy" pad>
-        <div className="setting-row" style={{ borderTop: 0, paddingTop: 0 }}>
-          <span className="grow">
-            <b>GitHub'ga push → avtomatik qayta deploy</b>
-            <span className="hint" style={{ display: 'block' }}><GitBranch size={14} style={{ verticalAlign: -2 }} /> <span className="mono">{app.branch}</span> branchi har daqiqada tekshiriladi; yangi commit bo'lsa o'zi tortib olib deploy qiladi. Xato bo'lsa eski versiya ishlashda davom etadi.</span>
-          </span>
-          <button className="switch" role="switch" aria-checked={auto} aria-label="Avtomatik deploy" disabled={busy}
-            onClick={() => save({ autodeploy: !auto }, auto ? "Avto-deploy o'chirildi" : 'Avto-deploy yoqildi')} />
+    <div className="menu-wrap" ref={ref}>
+      <button className="btn btn-primary" disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Rocket size={17} />{running ? 'Deploy ketmoqda…' : "Qo'lda deploy"}<ChevronDown size={16} />
+      </button>
+      {open && (
+        <div className="menu-pop" role="menu">
+          {item('deploy', "Oxirgi commitni deploy qilish", Rocket)}
+          {item('restart', 'Qayta ishga tushirish', RotateCcw)}
+          {item('stop', "To'xtatish", Square)}
+          {item('start', 'Ishga tushirish', Play)}
         </div>
-      </Card>
-      <Card className="narrow" title="Build va resurslar" pad>
-        <label className="field"><span>Branch</span><input className="input mono" value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value.trim() })} /></label>
-        <label className="field"><span>Loyiha papkasi (ixtiyoriy)</span><input className="input mono" placeholder="masalan: backend" value={f.root_dir} onChange={(e) => setF({ ...f, root_dir: e.target.value.trim() })} /></label>
-        <label className="field"><span>RAM: {f.mem_mb} MB</span><input type="range" min={128} max={4096} step={64} value={f.mem_mb} onChange={(e) => setF({ ...f, mem_mb: +e.target.value })} /></label>
-        <label className="field"><span>CPU: {f.cpus}</span><input type="range" min={0.25} max={4} step={0.25} value={f.cpus} onChange={(e) => setF({ ...f, cpus: +e.target.value })} /></label>
-        <span className="hint">Dasturchilar uchun limit ulushingizdan oshmaydi. O'zgarishlar keyingi deploydan kuchga kiradi.</span>
-        <button className="btn btn-primary" style={{ marginTop: 14, width: '100%' }} disabled={busy || !dirty}
-          onClick={() => save(f, 'Saqlandi — kuchga kirishi uchun qayta deploy qiling')}><Save size={17} />Saqlash</button>
-      </Card>
-      {msg && <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'} wide`} role="status">{msg.text}</div>}
+      )}
     </div>
   );
 }
 
-function DeployLog({ app, d }: { app: string; d: Deploy }) {
-  const [text, setText] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true; let offset = 0; let acc = '';
-    const tick = async () => {
-      try {
-        const r = await get<{ status: Deploy; text: string; next: number }>(`/api/v1/apps/${app}/deploys/${d.id}`, { offset });
-        acc += r.text; offset = r.next;
-        if (alive) setText(acc);
-        if (alive && r.status?.state === 'running') setTimeout(tick, 2000);
-      } catch { if (alive) setText((t) => t ?? ''); }
-    };
-    tick();
-    return () => { alive = false; };
-  }, [app, d.id]);
-  return <pre className="code" style={{ borderRadius: 12 }}>{text === null ? 'Yuklanmoqda…' : text || "Log bo'sh"}</pre>;
-}
-
-export default function Project({ name }: { name: string }) {
+/** `/projects/<service>[/<section>[/<deploy id>]]` */
+export default function Project({ path }: { path: string }) {
+  const [rawName, rawTab = 'overview', sub] = path.split('/');
+  const name = decodeURIComponent(rawName);
+  const tab: Tab = TABS.includes(rawTab as Tab) ? rawTab as Tab : 'overview';
   const me = useSession().user;
   const admin = me.role === 'admin';
-  const app = useData<AppDetail>(`/api/v1/apps/${encodeURIComponent(name)}`, undefined, 10000);
-  const myRole = admin ? 'owner' : app.data?.my_role;
-  const canDeploy = myRole === 'owner' || myRole === 'deploy';
-  const tabs = TABS.filter(([k]) => (k === 'env' || k === 'settings' ? myRole === 'owner' : k === 'terminal' ? canDeploy : true));
-  const back = '/projects';
-  const [tab, setTab] = useState('overview');
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [openDeploy, setOpenDeploy] = useState<string | null>(null);
-  const logs = useData<{ text: string }>(tab === 'logs' ? `/api/v1/apps/${encodeURIComponent(name)}/logs` : null, { lines: 300 }, 5000);
-  const a = app.data;
+  const [copied, setCopied] = useState(false);
+  const [fast, setFast] = useState(false);
+  const detail = useData<AppDetail>(`/api/v1/apps/${encodeURIComponent(name)}`, undefined, fast ? 3000 : 10000);
+  const list = useData<{ apps: App[] }>('/api/v1/apps', undefined, 20000);
+  const groups = useData<{ projects: Group[] }>('/api/projects');
+  const a = detail.data;
+  const latest = a?.deploys?.[0];
+  const running = latest?.state === 'running';
+  useEffect(() => { setFast(running); }, [running]);
 
-  async function act(label: string, path: string, body?: unknown) {
+  const role: MemberRole = admin ? 'owner' : a?.my_role || 'view';
+  const canDeploy = role === 'owner' || role === 'deploy';
+  const isOwner = role === 'owner';
+  const base = `/projects/${encodeURIComponent(name)}`;
+  const go = (s: string) => navigate(s && s !== 'overview' ? `${base}/${s}` : base);
+  const place = placeOf(groups.data?.projects, name);
+
+  async function act<T>(label: string, p: string, body?: unknown): Promise<T> {
     setBusy(label); setMsg(null);
-    try { await post(path, body); setMsg({ ok: true, text: `${label}: bajarildi` }); app.reload(); }
-    catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); }
-    finally { setBusy(null); }
+    try {
+      const r = await post<T>(p, body);
+      setMsg({ ok: true, text: `${label}: bajarildi` });
+      detail.reload(); list.reload();
+      return r;
+    } catch (e) {
+      setMsg({ ok: false, text: `${label}: ${e instanceof Error ? e.message : String(e)}` });
+      throw e;
+    } finally { setBusy(null); }
   }
+  async function deploy(keepEdits = false) {
+    const local = keepEdits && !!a?.local_edits && !a?.autodeploy;
+    if (a?.local_edits && !local && !confirm("Paneldagi fayl tahrirlari bor. Bu deploy kodni GitHub'dan qayta yuklaydi va tahrirlar o'chadi. Davom etilsinmi?\n\n(Tahrirlarni saqlab deploy qilish: Fayllar → «Saqlash va deploy»)")) return;
+    try {
+      const r = await act<{ deploy_id?: string }>('Deploy', `/api/v1/apps/${name}/deploy`, local ? { local: true } : undefined);
+      setMsg(null);
+      if (r?.deploy_id) go(`deployments/${r.deploy_id}`);
+    } catch { /* shown in the flash */ }
+  }
+  const menuAct = (op: string) => {
+    if (op === 'deploy') { deploy(); return; }
+    const label = { restart: 'Qayta ishga tushirish', stop: "To'xtatish", start: 'Ishga tushirish' }[op] || op;
+    act(label, `/api/v1/apps/${name}/control`, { op }).catch(() => {});
+  };
 
-  if (app.error && !a) return <><button className="btn" onClick={() => navigate(back)}><ArrowLeft size={18} />Loyihalar</button><ErrorBox error={app.error} onRetry={app.reload} /></>;
+  const back = place ? `/project/${place.group.id}` : '/projects';
+  const backLabel = place ? place.group.name : 'Loyihalar';
+  if (detail.error && !a) return <><ErrorBox error={detail.error} onRetry={detail.reload} /><button className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => navigate(back)}>{backLabel}</button></>;
 
-  const running = a?.deploys?.[0]?.state === 'running';
+  const K = KINDS[a ? kindOf(a) : 'web'];
+  const items: SubItem[] = [['overview', 'Umumiy', LayoutDashboard], ['deployments', 'Deploylar', Rocket], ['logs', 'Loglar', FileText]];
+  const manage: SubItem[] = [];
+  if (isOwner) manage.push(['variables', 'Environment', KeyRound]);
+  manage.push(['domains', 'Domenlar', Globe]);
+  if (canDeploy) manage.push(['files', 'Fayllar', FolderOpen], ['terminal', 'Shell', SquareTerminal]);
+  if (isOwner) manage.push(['settings', 'Sozlamalar', SettingsIcon]);
+  const allowed = [...items, ...manage].some(([k]) => k === tab);
+  const live = list.data?.apps.find((x) => x.name === name);
+  const web = a ? repoWeb(a.repo) : null;
+  const ctx: ProjectCtx | null = a ? {
+    name, app: a, live, role, admin, canDeploy, isOwner, act, deploy, busy, go,
+    reload: () => { detail.reload(); list.reload(); }, groups: groups.data?.projects || [], reloadGroups: groups.reload,
+  } : null;
+
   return (
-    <>
-      <div className="page-head">
-        <button className="icon-btn" onClick={() => navigate(back)} aria-label="Loyihalarga qaytish"><ArrowLeft size={20} /></button>
-        <span className="ph-icon"><Rocket size={24} /></span>
-        <div className="grow">
-          <h1 className="truncate">{name}</h1>
-          <p className="truncate">{a ? `${a.current?.type || a.type || 'auto'} · ${a.repo.replace('https://github.com/', '')} · ${a.branch}` : <Skel w={280} h={14} />}</p>
+    <SubLayout back={back} backLabel={backLabel} title={name} icon={K.icon} active={tab} onPick={go}
+      groups={[['', items], ['Boshqaruv', manage]]}>
+      {place && <div className="svc-crumbs"><Boxes size={16} /><span>{place.group.name}</span><span className="dim">›</span><span>{place.env.name}</span><span className="dim">›</span><K.icon size={15} /><span>{name}</span></div>}
+
+      <header className="svc-head">
+        <div className="grow" style={{ minWidth: 0 }}>
+          <div className="svc-caps"><K.icon size={15} />{K.caps}</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+            <h1 className="truncate">{name}</h1>
+            {a && <span className="chip chip-mute">{runtimeOf(a)}</span>}
+            {a && <span className="chip chip-info num">{a.mem_mb} MB · {a.cpus} CPU</span>}
+          </div>
+          <div className="svc-meta">
+            <span>Servis ID: <span className="mono">{name}</span>
+              <button className="copy-btn" aria-label="Nusxalash" onClick={() => { navigator.clipboard?.writeText(name).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }, () => undefined); }}><Copy size={14} /></button>
+              {copied && <span className="dim" style={{ fontSize: 12 }}>nusxalandi</span>}
+            </span>
+            {a ? (web ? <a href={web} target="_blank" rel="noopener noreferrer"><Github size={15} />{repoShort(a.repo)}</a> : <span><Github size={15} />{repoShort(a.repo)}</span>) : <Skel w={200} h={14} />}
+            {a && <span><GitBranch size={15} />{a.branch}</span>}
+            {a?.url && <a href={a.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} />{a.url.replace(/^https?:\/\//, '')}</a>}
+          </div>
         </div>
-        {a?.url && <a className="btn" href={a.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={17} />Saytni ochish</a>}
-        {canDeploy && <button className="btn" disabled={!!busy} onClick={() => act('Qayta ishga tushirish', `/api/v1/apps/${name}/control`, { op: 'restart' })}><RotateCcw size={17} />Qayta ishga tushirish</button>}
-        {canDeploy && <button className="btn btn-primary" disabled={!!busy || running} onClick={() => act('Deploy', `/api/v1/apps/${name}/deploy`)}><Play size={17} />{running ? 'Deploy ketmoqda…' : 'Deploy'}</button>}
-      </div>
-      {msg && <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'}`} role="status">{msg.text}</div>}
+        {canDeploy && <DeployMenu disabled={!!busy || running || !a} running={running} act={menuAct} />}
+      </header>
 
-      <div className="tabs" role="tablist">
-        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
-      </div>
+      {latest && (
+        <button className="svc-status" onClick={() => go(`deployments/${latest.id}`)} title="Deployni ochish">
+          <Status tone={deployState(latest).tone} label={deployState(latest).label} pulse={running} />
+          <span className="mono">{shortId(latest.id)}</span>
+          <span className="grow truncate dim">{latest.state === 'failed' ? latest.error : latest.step}</span>
+          {latest.commit && <span className="chip chip-mute mono"><GitCommitHorizontal size={14} />{latest.commit.slice(0, 7)}</span>}
+          <span className="mono dim">{took(latest)}</span>
+        </button>
+      )}
+      <Flash msg={msg} onClose={() => setMsg(null)} />
 
-      {tab === 'overview' && (
-        <div className="split">
-          <Card className="wide" title="So'nggi deploylar">
-            {!a ? <SkelRows n={3} /> : a.deploys.length === 0 ? <Empty title="Hali deploy yo'q" /> : a.deploys.slice(0, 6).map((d) => (
-              <div key={d.id} className="row-line" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '12px 20px' }}>
-                <StateChip state={d.state === 'running' ? 'building' : d.state} />
-                <span className="grow"><span className="mono">{d.id}</span><span className="dim" style={{ fontSize: 12.5, display: 'block' }}>{d.step} · {d.by} · {ago(d.started)}{d.commit ? ` · ${d.commit.slice(0, 7)}` : ''}</span></span>
-                <button className="btn btn-sm" onClick={() => { setOpenDeploy(d.id); setTab('deploys'); }}>Log</button>
-                {canDeploy && d.state === 'success' && d !== a.deploys[0] && <button className="btn btn-sm" disabled={!!busy} onClick={() => act('Orqaga qaytarish', `/api/v1/apps/${name}/rollback`, { deploy_id: d.id })}>Orqaga qaytarish</button>}
-              </div>
-            ))}
-          </Card>
-          <Card className="narrow" title="Ma'lumot" pad>
-            {!a ? <SkelRows n={4} h={20} /> : (
-              <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '10px 16px' }}>
-                {[['Holat', a.current?.container ? 'Konteyner ishlayapti' : "To'xtagan"], ['Port', String(a.port || 'auto')], ['Xotira', `${a.mem_mb} MB`], ['CPU', String(a.cpus)],
-                  ['Avto-deploy', a.autodeploy ? 'Yoqiq' : "O'chiq"], ['Webhook', a.hook ? 'Ulangan' : "Yo'q"], ['Yaratgan', `${a.created_by} · ${ago(a.created_at)}`]].map(([k, v]) => (
-                  <div key={k} style={{ display: 'contents' }}><dt className="dim">{k}</dt><dd className="truncate" style={{ margin: 0 }}>{v}</dd></div>
-                ))}
-              </dl>
-            )}
-            {a && canDeploy && <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-              <button className="btn btn-sm" disabled={!!busy} onClick={() => act("To'xtatish", `/api/v1/apps/${name}/control`, { op: 'stop' })}><Square size={14} />To'xtatish</button>
-              <button className="btn btn-sm" disabled={!!busy} onClick={() => act('Ishga tushirish', `/api/v1/apps/${name}/control`, { op: 'start' })}><Play size={14} />Ishga tushirish</button>
-            </div>}
-          </Card>
+      {!ctx ? <SkelRows n={5} h={52} /> : !allowed ? (
+        <div className="empty"><b>Bu bo'lim uchun huquqingiz yo'q</b><span>Loyiha egasi sizga faqat {role === 'view' ? "ko'rish" : 'deploy'} huquqini bergan.</span></div>
+      ) : (
+        <div className="project">
+          {tab === 'overview' && <Overview c={ctx} />}
+          {tab === 'deployments' && (sub ? <DeploymentDetail c={ctx} id={sub} /> : <Deployments c={ctx} />)}
+          {tab === 'logs' && <RuntimeLogs c={ctx} />}
+          {tab === 'variables' && <Variables c={ctx} />}
+          {tab === 'domains' && <ProjectDomains c={ctx} />}
+          {tab === 'files' && (
+            <Suspense fallback={<SkelRows n={6} />}>
+              <ProjectFiles app={name} canEdit={isOwner} onDeploy={() => { ctx.reload(); go('deployments'); }} />
+            </Suspense>
+          )}
+          {tab === 'terminal' && <Suspense fallback={<SkelRows n={4} />}><ProjectTerminal app={name} /></Suspense>}
+          {tab === 'settings' && <ProjectSettings c={ctx} />}
         </div>
       )}
-
-      {tab === 'logs' && (
-        <Card title="Ilova loglari (oxirgi 300 qator, har 5 soniyada yangilanadi)">
-          {logs.data ? <pre className="code">{logs.data.text || "Log bo'sh"}</pre> : logs.error ? <div style={{ padding: 20 }}><ErrorBox error={logs.error} /></div> : <SkelRows n={6} h={18} />}
-        </Card>
-      )}
-
-      {tab === 'env' && (a ? <EnvEditor app={name} keys={a.env} canEdit={myRole === 'owner'} onSaved={app.reload}
-        onRedeploy={() => { setTab('deploys'); act('Deploy', `/api/v1/apps/${name}/deploy`); }} /> : <Card><SkelRows n={3} /></Card>)}
-
-      {tab === 'terminal' && canDeploy && (
-        <Suspense fallback={<Card><SkelRows n={4} /></Card>}><ProjectTerminal app={name} /></Suspense>
-      )}
-
-      {tab === 'settings' && a && <Settings app={a} onSaved={app.reload} />}
-
-      {tab === 'deploys' && (
-        <Card title="Deploylar tarixi">
-          {!a ? <SkelRows n={4} /> : a.deploys.map((d) => (
-            <div key={d.id} className="row-line">
-              <button onClick={() => setOpenDeploy(openDeploy === d.id ? null : d.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 20px', width: '100%', border: 0, background: 'transparent', color: 'var(--text)', textAlign: 'left' }}>
-                <StateChip state={d.state === 'running' ? 'building' : d.state} /><span className="mono grow">{d.id}</span><span className="dim">{ago(d.started)}</span>
-              </button>
-              {openDeploy === d.id && <div style={{ padding: '0 20px 16px' }}><DeployLog app={name} d={d} /></div>}
-            </div>
-          ))}
-        </Card>
-      )}
-    </>
+    </SubLayout>
   );
 }

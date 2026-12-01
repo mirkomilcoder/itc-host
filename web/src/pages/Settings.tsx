@@ -15,11 +15,6 @@ export default function Settings() {
   const ts = d?.checks.find((c) => c.id === 'tailscale');
 
   const tabs: [string, string, Row[]][] = [
-    ['profile', 'Profil', [
-      ['GitHub akkaunt', `@${s.user.login} (id ${s.user.id})`, s.user.name, 'ok'],
-      ['Sessiya', 'Har bir muhim amal CSRF va Origin bilan tekshiriladi', `Tugaydi: ${new Date(s.expires * 1000).toLocaleTimeString('uz-UZ', { hour12: false })}`, 'mute'],
-      ['Til', "O'zbekcha", "O'zbek", 'mute'],
-    ]],
     ['security', 'Xavfsizlik', [
       ['Panelga kirish', 'Faqat GitHub OAuth, ruxsat ro\'yxati GitHub ID bo\'yicha · parol saqlanmaydi', 'Faqat GitHub', 'ok'],
       ['Sessiya muddati', '2 soat harakatsizlik yoki 12 soat — qaysi biri oldin bo\'lsa', '2 / 12 soat', 'ok'],
@@ -48,7 +43,7 @@ export default function Settings() {
 
   return (
     <>
-      <PageHead icon={SettingsIcon} title="Sozlamalar" sub="Hisob, xavfsizlik, bildirishnomalar va tizim" />
+      <PageHead icon={SettingsIcon} title="Sozlamalar" sub="Xavfsizlik, bildirishnomalar va tizim holati (profil — o'ng yuqoridagi rasm orqali)" />
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
         <nav aria-label="Sozlamalar bo'limlari" style={{ flex: '1 1 200px', maxWidth: 250, display: 'flex', flexDirection: 'column', gap: 4 }}>
           {tabs.map(([k, l]) => <button key={k} className="nav-item" aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{l}</button>)}
@@ -59,7 +54,7 @@ export default function Settings() {
           {cur[2].map(([t, sub, v, tone]) => (
             <div key={t} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, padding: '14px 0', borderTop: '1px solid #1D1835' }}>
               <span className="grow" style={{ flex: '1 1 260px' }}><b style={{ display: 'block' }}>{t}</b><span className="muted" style={{ fontSize: 13 }}>{sub}</span></span>
-              {d || tab === 'profile' || tab === 'security' ? <span className={`chip chip-${tone === 'ok' ? 'ok' : tone === 'warn' ? 'warn' : 'mute'}`}>{v}</span> : <Skel w={90} h={26} />}
+              {d || tab === 'security' ? <span className={`chip chip-${tone === 'ok' ? 'ok' : tone === 'warn' ? 'warn' : 'mute'}`}>{v}</span> : <Skel w={90} h={26} />}
             </div>
           ))}
         </section>

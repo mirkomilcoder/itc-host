@@ -87,3 +87,12 @@ export function ago(ts: number | null | undefined): string {
 
 export const clock = (ts: number) => new Date(ts * 1000).toLocaleTimeString('uz-UZ', { hour12: false });
 export const stamp = (ts: number) => new Date(ts * 1000).toLocaleString('uz-UZ', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+/** "8 GB RAM" as sold, plus what Linux can use when firmware/GPU keep a part ("8 GB (7.1 GB ishlatsa bo'ladi)"). */
+export function ramText(m: { mem_total: number; mem_installed?: number | null } | undefined): string {
+  if (!m) return '—';
+  const inst = m.mem_installed;
+  if (!inst || inst < m.mem_total) return bytes(m.mem_total);
+  const gb = inst / 1024 ** 3;
+  return `${Number.isInteger(gb) ? gb : gb.toFixed(1)} GB (${bytes(m.mem_total)} ishlatsa bo'ladi)`;
+}

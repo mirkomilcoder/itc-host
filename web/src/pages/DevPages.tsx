@@ -7,6 +7,7 @@ import { get, type App, type AppDetail, type Deploy, type Usage } from '../api';
 import { useSession } from '../App';
 import { ago, bytes, useData } from '../data';
 import { Card, Empty, ErrorBox, navigate, PageHead, SkelRows, StateChip } from '../ui';
+import { trigger } from './project/deploy';
 
 const DSTATE = (d: Deploy) => (d.state === 'running' ? 'building' : d.state);
 
@@ -50,13 +51,13 @@ export function DevDeploys() {
       <Card>
         {!rows ? <SkelRows n={5} h={56} /> : shown.length === 0 ? <Empty icon={Rocket} title="Deploy topilmadi"><span>Loyihada <b>Deploy</b> tugmasini bosing yoki GitHub'ga push qiling — avto-deploy o'zi ishga tushadi.</span></Empty>
           : shown.map((d) => (
-            <button key={`${d.app}/${d.id}`} className="row-line list-btn" onClick={() => navigate(`/projects/${d.app}`)}>
+            <button key={`${d.app}/${d.id}`} className="row-line list-btn" onClick={() => navigate(`/projects/${d.app}/deployments/${d.id}`)}>
               <StateChip state={DSTATE(d)} />
               <span className="grow" style={{ minWidth: 0 }}>
                 <b className="truncate" style={{ display: 'block' }}>{d.app}</b>
                 <span className="dim truncate" style={{ display: 'block', fontSize: 13 }}>
                   {d.commit && <><GitCommitHorizontal size={13} style={{ verticalAlign: -2 }} /> <span className="mono">{d.commit.slice(0, 7)}</span> · </>}
-                  {d.by === 'autodeploy' ? 'avto-deploy' : d.by} · {d.step}{d.error ? ` · ${d.error}` : ''}
+                  {trigger(d).label} ({trigger(d).detail}) · {d.step}{d.error ? ` · ${d.error}` : ''}
                 </span>
               </span>
               <span className="dim" style={{ whiteSpace: 'nowrap' }}>{ago(d.started)}</span>

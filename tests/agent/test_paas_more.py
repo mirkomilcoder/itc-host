@@ -37,6 +37,20 @@ def test_public_repo_env_has_no_ssh_command(tmp_path, monkeypatch):
     assert env["GIT_TERMINAL_PROMPT"] == "0" and "GIT_SSH_COMMAND" not in env
 
 
+@pytest.mark.parametrize("extra,branch,rollback", [
+    ({"branch": "dev"}, "dev", False),
+    ({"branch": "main", "image": "mirkomil/app-shop:20261126-120000-ab12"}, "main", True),
+])
+def test_job_status_records_branch_and_rollback(tmp_path, monkeypatch, extra, branch, rollback):
+    # the deployments screen reads these two fields from status.json
+    from mirkomil.paas import engine
+    monkeypatch.setattr(engine, "APPS", tmp_path)
+    monkeypatch.setattr(engine, "_mirkomil_gid", lambda: 0)
+    engine.Job({"app": "shop", "deploy_id": "20261126-120000-ab12", "by": "ali", **extra})
+    st = json.loads((tmp_path / "shop" / "deploys" / "20261126-120000-ab12" / "status.json").read_text())
+    assert st["branch"] == branch and st["rollback"] is rollback and st["state"] == "running"
+
+
 def test_db_names_and_kinds():
     assert DB_RE.match("shop-db") and not DB_RE.match("Shop") and not DB_RE.match("a")
     assert set(KINDS) == {"postgres", "redis"}
