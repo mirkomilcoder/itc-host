@@ -538,7 +538,8 @@ def register(api: Any, state: Any) -> None:
         if not token:
             raise HttpError(400, "token kerak")
         res = await h("tunnel.token", {"token": token, "domain": str(b.get("domain") or ""),
-                                       "move_from": str(b.get("move_from") or "")}, timeout=240)
+                                       "move_from": str(b.get("move_from") or ""),
+                                       "login_to": str(b.get("login_to") or "")}, timeout=240)
         db.add_event("action", "warn" if res.get("account_changed") else "info",
                      "Cloudflare API token almashtirildi" + (" (boshqa akkaunt)" if res.get("account_changed") else ""),
                      f"domenlar {b.get('move_from')} → {b.get('domain')}" if b.get("move_from") else "", actor=p.user)

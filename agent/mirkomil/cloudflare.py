@@ -440,11 +440,13 @@ def moved_settings(st: dict[str, Any], old: str, new: str) -> dict[str, Any]:
 
 
 def replace_token(token: str, domain: str = "", move_from: str = "", requester: Requester | None = None,
-                  rehost: Callable[[Callable[[str], list[str]]], None] | None = None) -> dict[str, Any]:
+                  rehost: Callable[[Callable[[str], list[str]]], None] | None = None,
+                  login_to: str = "") -> dict[str, Any]:
     """New API token (rotated, or another Cloudflare account) with everything else kept: panel domains,
     login domain, projects' domain, extra domains, root project. move_from: also move every host on that
     domain onto the new main domain (panel.old.uz -> panel.new.uz). Every host must be visible to the new
-    token before anything is written, and a failure later puts the old token and settings back."""
+    token before anything is written, and a failure later puts the old token and settings back.
+    login_to: the panel's new address after the move (e.g. the main domain itself instead of panel.<domain>)."""
     prev = load_state()
     if not prev.get("tunnel_id"):
         raise CFError("avval Cloudflare'ni ulang")
@@ -457,6 +459,17 @@ def replace_token(token: str, domain: str = "", move_from: str = "", requester: 
         if not HOST_RE.match(move_from):
             raise CFError(f"eski domen noto'g'ri: {move_from}")
         st.update(moved_settings(st, move_from, domain))
+    login_to = _host(login_to)
+    if login_to and st.get("login_host") and login_to != st["login_host"]:
+        if not HOST_RE.match(login_to):
+            raise CFError(f"panel manzili noto'g'ri: {login_to}")
+        old_login = st["login_host"]
+        taken = {st.get("hooks_host") or ""} | {h for hs in (st.get("aliases") or {}).values() for h in hs}
+        if login_to in taken or (st.get("root_app") and login_to == apps_domain({**st, "domain": domain})):
+            raise CFError(f"{login_to} loyiha yoki webhook uchun band — panel uchun boshqa manzil tanlang")
+        st["sites"] = [{**x, "host": login_to} if x["host"] == old_login else x
+                       for x in st.get("sites") or [] if x["host"] != login_to]
+        st["login_host"] = login_to
     sites = clean_sites(st.get("sites")) if st.get("sites") is not None else None
     hosts = {x["host"] for x in sites or []} | {st.get("login_host") or "", apps_domain({**st, "domain": domain})}
     hosts |= {st.get("hooks_host") or ""} | {h for hs in (st.get("aliases") or {}).values() for h in hs}

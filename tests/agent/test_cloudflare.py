@@ -218,6 +218,13 @@ def test_replace_token_to_another_domain_moves_or_refuses(env):
     assert st["login_host"] == "panel.itc-host.uz" and st["hooks_host"] == "gh.itc-host.uz"
     assert st["aliases"] == {"shop": ["www.itc-host.uz"]} and cfm.apps_domain(st) == "itc-host.uz"
     assert st["domain"] == "itc-host.uz" and st["tunnel_name"] == "mirkomil-example.uz"
+    # the panel can live on the main domain itself
+    out = cfm.replace_token(new, "itc-host.uz", login_to="itc-host.uz", requester=OnlyZones({"itc-host.uz"}, access=False))
+    st = cfm.load_state()
+    assert st["login_host"] == "itc-host.uz" and st["sites"][0] == {"host": "itc-host.uz", "page": "panel"}
+    assert "itc-host.uz" in hosts_of(cfm.build_ingress(st["domain"], {}, "", "", None, sites=st["sites"]))
+    with pytest.raises(CFError, match="band"):
+        cfm.replace_token(new, "itc-host.uz", login_to="gh.itc-host.uz", requester=OnlyZones({"itc-host.uz"}, access=False))
 
 
 def test_sync_removes_only_own_records_and_never_overwrites_foreign(env):

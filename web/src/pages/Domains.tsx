@@ -18,11 +18,13 @@ interface Tunnel {
 interface Hosting { apps_domain: string; hooks_host: string; root_app: string | null; aliases: Record<string, string[]> }
 
 const PAGES: Record<Page, { label: string; who: string; icon: LucideIcon; prefix: string }> = {
-  panel: { label: 'Umumiy panel', who: "Super adminlar va dasturchilar — har kim faqat o'z menyusini ko'radi", icon: LayoutDashboard, prefix: 'panel' },
+  panel: { label: 'Umumiy panel', who: "Super adminlar va dasturchilar — har kim faqat o'z menyusini ko'radi", icon: LayoutDashboard, prefix: '' },
   admin: { label: 'Admin panel', who: "Faqat server egasi va super adminlar. Dasturchi bu domenga kira olmaydi", icon: Crown, prefix: 'admin' },
   developer: { label: 'Dasturchi portali', who: "Faqat dasturchilar. Super adminlar bu domendan kirmaydi", icon: Code2, prefix: 'dev' },
 };
 const LOGIN_PAGES: Page[] = ['panel', 'admin'];
+/** The suggested address for a page on a domain: the panel on the domain itself, the others on a subdomain. */
+const pageHost = (p: Page, zone: string) => (PAGES[p].prefix ? `${PAGES[p].prefix}.${zone}` : zone);
 const HOST_RE = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const cleanHost = (v: string) => v.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/\.$/, '');
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -284,7 +286,7 @@ function Overview({ t, onTab }: { t: Tunnel; onTab: (k: string) => void }) {
       </Card>
       <div className="notice notice-warn" style={{ flexDirection: 'column', gap: 6 }}>
         <b>Rollar qanday ajratiladi</b>
-        <span>Super admin va dasturchi <b>bitta ilovadan</b> foydalanadi, lekin har biri faqat o'z huquqidagi bo'limlarni ko'radi. Xohlasangiz bitta <b>Umumiy panel</b> domeni (masalan <span className="mono">panel.{t.domain}</span>) qo'ying, yoki ularni ajrating: <span className="mono">admin.{t.domain}</span> — faqat super adminlar, <span className="mono">dev.{t.domain}</span> — faqat dasturchilar. Terminal, fayllar va server loglari xavfsizlik uchun internetdan emas, faqat Tailscale orqali ochiladi.</span>
+        <span>Super admin va dasturchi <b>bitta ilovadan</b> foydalanadi, lekin har biri faqat o'z huquqidagi bo'limlarni ko'radi. Xohlasangiz bitta <b>Umumiy panel</b> domeni (masalan <span className="mono">{t.domain}</span> ning o'zi) qo'ying, yoki ularni ajrating: <span className="mono">admin.{t.domain}</span> — faqat super adminlar, <span className="mono">dev.{t.domain}</span> — faqat dasturchilar. Terminal, fayllar va server loglari xavfsizlik uchun internetdan emas, faqat Tailscale orqali ochiladi.</span>
       </div>
     </>
   );
@@ -307,7 +309,7 @@ function SitesEditor({ t, onSaved }: { t: Tunnel; onSaved: () => void }) {
   const dirty = JSON.stringify(clean) !== JSON.stringify(t.sites || []) || loginHost !== (t.login_host || '');
 
   function add(page: Page, zone = zones[0] || '') {
-    const host = zone ? `${PAGES[page].prefix}.${zone}` : '';
+    const host = zone ? pageHost(page, zone) : '';
     setRows([...rows, { host: clean.some((r) => r.host === host) ? '' : host, page }]);
     if (!loginHost && LOGIN_PAGES.includes(page) && host) setLogin(host);
   }
@@ -358,7 +360,7 @@ function SitesEditor({ t, onSaved }: { t: Tunnel; onSaved: () => void }) {
           );
         })}
         <datalist id="cf-zone-hosts">
-          {zones.flatMap((z) => (Object.keys(PAGES) as Page[]).map((p) => <option key={p + z} value={`${PAGES[p].prefix}.${z}`} />))}
+          {zones.flatMap((z) => (Object.keys(PAGES) as Page[]).map((p) => <option key={p + z} value={pageHost(p, z)} />))}
         </datalist>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 14 }}>
           {(Object.keys(PAGES) as Page[]).map((p) => <button key={p} className="btn" onClick={() => add(p)}><Plus size={18} />{PAGES[p].label}</button>)}
@@ -519,20 +521,23 @@ function EditTunnel({ t, onClose, onDone }: { t: Tunnel; onClose: () => void; on
   const [from, setFrom] = useState('');
   const f = cleanHost(from || guess);
   const moving = offered && move && HOST_RE.test(f) && f !== d;
-  const plan = moving ? hosts.map((h) => [h, moveHost(h, f, d)]).filter(([a, b]) => a !== b) : [];
-  const newLogin = moving ? moveHost(t.login_host || '', f, d) : t.login_host || '';
+  const movedLogin = moving ? moveHost(t.login_host || '', f, d) : '';
+  // by default the panel goes on the new main domain itself (itc-host.uz), not panel.itc-host.uz
+  const [onApex, setOnApex] = useState(true);
+  const newLogin = movedLogin ? (onApex ? d : movedLogin) : t.login_host || '';
   const loginMoves = !!newLogin && newLogin !== t.login_host;
+  const plan = moving ? hosts.map((h) => [h, h === t.login_host ? newLogin : moveHost(h, f, d)]).filter(([a, b]) => a !== b) : [];
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [done, setDone] = useState<{ moved: boolean; login: string } | null>(null);
+  const [done, setDone] = useState<{ moved: boolean; login: string; skipped: string[] } | null>(null);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      const r = await post<{ account_changed?: boolean; login_host?: string }>('/api/v1/tunnel/token',
-        { token: token.trim(), domain: d, move_from: moving ? f : '' });
-      setToken(''); setDone({ moved: !!r.account_changed, login: r.login_host || newLogin }); onDone();
+      const r = await post<{ account_changed?: boolean; login_host?: string; dns?: { skipped?: string[] } }>('/api/v1/tunnel/token',
+        { token: token.trim(), domain: d, move_from: moving ? f : '', login_to: movedLogin ? newLogin : '' });
+      setToken(''); setDone({ moved: !!r.account_changed, login: r.login_host || newLogin, skipped: r.dns?.skipped || [] }); onDone();
     } catch (x) {
       const m = errText(x);
       // the answer can be cut off when the panel itself is reached through the tunnel being switched
@@ -553,6 +558,7 @@ function EditTunnel({ t, onClose, onDone }: { t: Tunnel; onClose: () => void; on
           <Copyable text={callback(done.login)} />
           <span>Keyin yangi manzilda qayta kiring: <a href={`https://${done.login}`} className="mono">https://{done.login}</a>. Eski manzil bir daqiqada ishlamay qoladi (Tailscale orqali kirish doim ishlaydi).</span>
         </div>}
+        {done.skipped.length > 0 && <div className="notice notice-warn">Cloudflare'da bu nomlarda boshqa DNS yozuvi bor, shuning uchun ular o'zgartirilmadi: <b className="mono">{done.skipped.join(', ')}</b>. Cloudflare → DNS'da ularni o'chiring, bir daqiqadan so'ng ITC-HOST ularni o'zi yozadi (keyingi sinxronda yoki «Panel domenlari»da Saqlash bosilganda).</div>}
         {done.moved && <div className="notice notice-warn">Token boshqa Cloudflare akkauntiga tegishli. Uzilish ogohlantirishini Telegram bot sahifasida qayta yoqing; eski akkauntdagi tunnel va Workerni Cloudflare'da o'chirib qo'yishingiz mumkin.</div>}
       </Modal>
     );
@@ -593,6 +599,13 @@ function EditTunnel({ t, onClose, onDone }: { t: Tunnel; onClose: () => void; on
               {plan.length > 0 ? <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {plan.map(([a, b]) => <span key={a} className="mono" style={{ fontSize: 13.5 }}><span className="dim">{a}</span> → <b>{b}</b></span>)}
               </div> : <span className="hint">Bu domendagi manzil yo'q.</span>}
+              {movedLogin && <div className="field">
+                <span className="label" style={{ fontSize: 14, fontWeight: 600 }}>Panel manzili</span>
+                <label className="radio-card"><input type="radio" name="et-login" checked={onApex} onChange={() => setOnApex(true)} />
+                  <span><b className="mono">{d}</b> <span className="hint">— domenning o'zi (tavsiya)</span></span></label>
+                {movedLogin !== d && <label className="radio-card"><input type="radio" name="et-login" checked={!onApex} onChange={() => setOnApex(false)} />
+                  <span><b className="mono">{movedLogin}</b></span></label>}
+              </div>}
               {loginMoves && <span className="hint" style={{ color: 'var(--warn-text)' }}>
                 <AlertTriangle size={14} style={{ verticalAlign: -2 }} /> Kirish domeni <b>{newLogin}</b> bo'ladi. Saqlagach GitHub OAuth App'da callback URL'ni <span className="mono">{callback(newLogin)}</span> ga almashtirasiz va yangi manzilda qayta kirasiz.
               </span>}

@@ -431,7 +431,7 @@ def v_tunnel_token(a: dict[str, Any]) -> Any:
         except engine.DeployError as e:
             raise cloudflare.CFError(str(e))
     out = _cf_call(lambda: cloudflare.replace_token(token, str(a.get("domain") or ""), str(a.get("move_from") or ""),
-                                                    rehost=rehost))
+                                                    rehost=rehost, login_to=str(a.get("login_to") or "")))
     # a few seconds later: the panel may be talking through this very tunnel, so let the answer get out first
     import threading
     threading.Timer(3.0, _tunnel_restart).start()
