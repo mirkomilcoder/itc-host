@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Activity, AlertTriangle, ArrowRightLeft, BarChart3, Bell, Copy, FileText, Gauge, Layers, Moon, Pencil, Plus, Settings, Sun, Trash2, Workflow } from 'lucide-react';
-import { post, type App, type Group } from '../api';
+import { Activity, AlertTriangle, BarChart3, Bell, Copy, FileText, Gauge, Layers, Moon, Pencil, Plus, Settings, Sun, Trash2, Workflow } from 'lucide-react';
+import { post, type App, type Database, type Group } from '../api';
 import { useSession } from '../App';
 import { ago, useData } from '../data';
 import { Card, Empty, ErrorBox, Link, Logo, Modal, navigate, setThemePref, SkelRows, useTheme } from '../ui';
 import { errText, MoveDialog } from './groups';
 import ProjectCanvas from './ProjectCanvas';
 import { ProjectLogs, ProjectMetrics } from './ProjectViews';
+import AddPalette from './project/AddPalette';
 import { memText, planOf } from '../plans';
 
 const Project = lazy(() => import('./Project'));
@@ -177,26 +178,31 @@ function ProjectSettings({ g, apps, onChanged, onAddEnv, onMove }: { g: Group; a
 
 type View = 'canvas' | 'metrics' | 'logs' | 'settings';
 
-/** Qo'shish menu at the canvas corner: new service, move one here, or another environment. */
-function AddMenu({ env, onPick }: { env: number; onPick: (k: 'existing' | 'env') => void }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const off = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.pv-addwrap')) setOpen(false); };
-    document.addEventListener('mousedown', off);
-    return () => document.removeEventListener('mousedown', off);
-  }, [open]);
+/** "Mavjud bazani qo'shish": put a database already on the server onto this environment's board. */
+function MoveDb({ env, envName, here, onClose, onDone }: { env: number; envName: string; here: string[]; onClose: () => void; onDone: () => void }) {
+  const dbs = useData<{ databases: Database[] }>('/api/me/databases');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const list = (dbs.data?.databases || []).filter((d) => !here.includes(d.name));
+  async function place(name: string) {
+    setBusy(name); setErr(null);
+    try { await post('/api/projects/place', { db: name, env }); onDone(); } catch (x) { setErr(errText(x)); setBusy(null); }
+  }
   return (
-    <div className="pv-addwrap">
-      <button className="btn" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}><Plus size={16} />Qo'shish</button>
-      {open && (
-        <div className="acct-menu pv-addmenu" role="menu">
-          <button role="menuitem" onClick={() => navigate(`/new?env=${env}`)}><Plus size={16} />Yangi servis</button>
-          <button role="menuitem" onClick={() => { setOpen(false); onPick('existing'); }}><ArrowRightLeft size={16} />Mavjud servisni ko'chirish</button>
-          <button role="menuitem" onClick={() => { setOpen(false); onPick('env'); }}><Layers size={16} />Muhit qo'shish</button>
+    <Modal title={`${envName} ga baza qo'shish`} onClose={onClose}>
+      {!dbs.data ? <SkelRows n={3} /> : list.length === 0 ? <Empty title="Qo'shiladigan baza yo'q"><span>Yangi baza: «Qo'shish» → «Ma'lumotlar bazasi».</span></Empty> : (
+        <div className="pick-list">
+          {list.map((d) => (
+            <button key={d.name} className="pick-row" disabled={!!busy} onClick={() => place(d.name)}>
+              <b className="grow truncate" style={{ textAlign: 'left' }}>{d.name}</b><span className="dim mono" style={{ fontSize: 12.5 }}>{d.kind}</span>
+              <span className="btn btn-sm">{busy === d.name ? "Qo'shilmoqda…" : "Qo'shish"}</span>
+            </button>
+          ))}
         </div>
       )}
-    </div>
+      <span className="hint">Baza boshqa loyihada bo'lsa, u yerdan chiqib shu muhitga o'tadi. Ulanishlar o'zgarmaydi.</span>
+      {err && <div className="notice notice-bad" role="alert">{err}</div>}
+    </Modal>
   );
 }
 
@@ -208,7 +214,7 @@ export default function ProjectGroup({ id }: { id: string }) {
   const apps = useData<{ apps: App[] }>('/api/v1/apps', undefined, 15000);
   const [view, setView] = useState<View>('canvas');
   const [envId, setEnvId] = useState<number | null>(null);
-  const [dialog, setDialog] = useState<null | 'env' | 'existing'>(null);
+  const [dialog, setDialog] = useState<null | 'env' | 'existing' | 'db' | 'add'>(null);
   const [moving, setMoving] = useState<App | null>(null);
   const [svc, setSvcState] = useState<string | null>(svcParam);
   const setSvc = (v: string | null) => {
@@ -216,6 +222,9 @@ export default function ProjectGroup({ id }: { id: string }) {
     history.replaceState(null, '', `/project/${id}${v ? `?s=${encodeURIComponent(v)}` : ''}`);
   };
   const svcName = svc?.split('/')[0] ?? null;
+  // the panel slides out before it goes away
+  const [leaving, setLeaving] = useState(false);
+  const closeSvc = () => { setLeaving(true); window.setTimeout(() => { setLeaving(false); setSvc(null); }, 180); };
   const p = g.data;
   const reload = () => { g.reload(); groups.reload(); apps.reload(); };
   useEffect(() => { document.getElementById('splash')?.remove(); }, []);
@@ -256,12 +265,12 @@ export default function ProjectGroup({ id }: { id: string }) {
             : view === 'metrics' ? <ProjectMetrics apps={inEnv} />
             : view === 'logs' ? <ProjectLogs apps={inEnv} />
             : <>
-              <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} addMenu={p.can_manage ? <AddMenu env={env.id} onPick={setDialog} /> : null}
-                selected={svcName} onSelect={(n) => setSvc(n === svcName ? null : n)} />
+              <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} dbNames={env.dbs || []} onAdd={p.can_manage ? () => setDialog('add') : null}
+                selected={svcName} onSelect={(n) => (n ? setSvc(n) : svcName && closeSvc())} />
               {/* Railway: the service opens over the board from the right; the board keeps its size */}
               {svc && svcName && (
                 <Suspense fallback={<div className="svc-side svc-side-pad"><SkelRows n={6} /></div>}>
-                  <Project key={svcName} path={svc} embed={{ go: (sub) => setSvc(sub && sub !== 'overview' ? `${svcName}/${sub}` : svcName), close: () => setSvc(null) }} />
+                  <Project key={svcName} path={svc} embed={{ go: (sub) => setSvc(sub && sub !== 'overview' ? `${svcName}/${sub}` : svcName), close: closeSvc, leaving }} />
                 </Suspense>
               )}
             </>}
@@ -270,6 +279,8 @@ export default function ProjectGroup({ id }: { id: string }) {
 
       {p && dialog === 'env' && <NameDialog title="Muhit qo'shish" label="Muhit nomi (masalan: Staging)" initial="" action="Qo'shish" onClose={() => setDialog(null)}
         onSave={async (name) => { const r = await post<{ id: number }>(`/api/projects/${p.id}/envs`, { name }); setDialog(null); setEnvId(r.id); reload(); }} />}
+      {env && dialog === 'add' && <AddPalette env={env.id} staff={me.role === 'admin'} onClose={() => setDialog(null)} onPick={setDialog} />}
+      {env && dialog === 'db' && <MoveDb env={env.id} envName={env.name} here={env.dbs || []} onClose={() => setDialog(null)} onDone={() => { setDialog(null); reload(); }} />}
       {env && dialog === 'existing' && <MoveExisting env={env.id} envName={env.name} apps={movable} onClose={() => setDialog(null)} onDone={() => { setDialog(null); reload(); }} />}
       {moving && <MoveDialog app={moving.name} groups={groups.data?.projects || (p ? [p] : [])} current={env?.id ?? null} onClose={() => setMoving(null)} onMoved={() => { setMoving(null); reload(); }} />}
     </div>

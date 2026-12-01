@@ -115,5 +115,5 @@ export interface LogRow { ts: number; pri: number; src: string; unit: string; ms
 export interface FsItem { name: string; dir: boolean; link: boolean; size: number; mtime: number; mode: string }
 
 // ---- projects: Render-style groups of services, split into environments (gateway /api/projects) ----
-export interface GroupEnv { id: number; name: string; created_at: number; apps: string[] }
+export interface GroupEnv { id: number; name: string; created_at: number; apps: string[]; dbs?: string[] }
 export interface Group { id: number; name: string; created_by: number; created_login: string; created_at: number; can_manage: boolean; envs: GroupEnv[] }

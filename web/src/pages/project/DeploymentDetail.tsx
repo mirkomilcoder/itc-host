@@ -32,9 +32,12 @@ function useDeployLog(app: string, id: string) {
   return state;
 }
 
-export default function DeploymentDetail({ c, id }: { c: ProjectCtx; id: string }) {
+/** Railway's deploy view inside the service panel: slides over the deploy list, three plain tabs. */
+export interface Drawer { onClose: () => void; leaving: boolean }
+
+export default function DeploymentDetail({ c, id, drawer }: { c: ProjectCtx; id: string; drawer?: Drawer }) {
   const log = useDeployLog(c.name, id);
-  const [tab, setTab] = useState<'build' | 'runtime'>('build');
+  const [tab, setTab] = useState<'details' | 'build' | 'runtime'>(drawer ? 'details' : 'build');
   const [rollback, setRollback] = useState(false);
   const d = log.status || c.app.deploys.find((x) => x.id === id) || null;
   const parsed = useMemo(() => parseBuildLog(log.text), [log.text]);
@@ -45,6 +48,7 @@ export default function DeploymentDetail({ c, id }: { c: ProjectCtx; id: string 
     return () => clearInterval(t);
   }, [d?.state]);
 
+  if (drawer) return <DrawerView c={c} id={id} drawer={drawer} d={d} error={log.error} parsed={parsed} loading={!log.status && !log.error} tab={tab} setTab={setTab} />;
   const back = <button className="btn btn-ghost btn-sm" onClick={() => c.go('deployments')}><ArrowLeft size={15} />Barcha deploylar</button>;
   if (log.error && !d) return <>{back}<ErrorBox error={log.error} /></>;
   if (!d) return <>{back}<SkelRows n={6} h={40} /></>;
@@ -148,5 +152,79 @@ export default function DeploymentDetail({ c, id }: { c: ProjectCtx; id: string 
         </Confirm>
       )}
     </>
+  );
+}
+
+type Parsed = ReturnType<typeof parseBuildLog>;
+
+function DrawerView({ c, id, drawer, d, error, parsed, loading, tab, setTab }: {
+  c: ProjectCtx; id: string; drawer: Drawer; d: Deploy | null; error: string | null; parsed: Parsed; loading: boolean;
+  tab: 'details' | 'build' | 'runtime'; setTab: (t: 'details' | 'build' | 'runtime') => void;
+}) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') drawer.onClose(); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, [drawer]);
+  const s = d ? deployState(d) : null;
+  const current = !!d && c.app.current?.deploy_id === d.id;
+  const cm = d ? commitOf(d) : null;
+  const curl = d ? commitUrl(c.app.repo, d.commit_sha) : null;
+  const steps = d ? stages(parsed.sections, d) : [];
+  const t = d ? trigger(d) : null;
+  return (
+    <section className={`svd${drawer.leaving ? ' out' : ''}`} aria-label={`Deploy ${shortId(id)}`}>
+      <header className="svp-head">
+        <h2 className="truncate">{c.name} <span className="dim">/</span> <span className="mono">{shortId(id)}</span></h2>
+        {s && <span className={`svp-badge ${current ? 'ok' : d?.state === 'running' ? 'run' : s.key === 'failed' ? 'bad' : 'old'}`}>{current ? 'FAOL' : s.label.toUpperCase()}</span>}
+        <span className="grow" />
+        {d && <span className="dim svd-when" title={stamp(d.started)}>{stamp(d.started)}</span>}
+        <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={drawer.onClose}><X size={18} /></button>
+      </header>
+      <nav className="svp-tabs" role="tablist" aria-label="Deploy bo'limlari">
+        {([['details', 'Tafsilotlar'], ['build', 'Build loglari'], ['runtime', 'Deploy loglari']] as const).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>
+        ))}
+      </nav>
+      <div className="svp-body">
+        <div className="svp-pane" key={tab}>
+          {!d ? (error ? <ErrorBox error={error} /> : <SkelRows n={6} h={40} />) : tab === 'details' ? (
+            <>
+              {d.error && <div className="notice notice-bad" role="alert"><X size={17} style={{ flex: 'none', marginTop: 3 }} /><span>{d.error}</span></div>}
+              <div className="svp-card">
+                {cm && <div className="svp-kv"><span>Commit</span><b className="truncate">{cm.msg || 'commit'} · {curl ? <a className="mono" href={curl} target="_blank" rel="noopener noreferrer">{cm.sha}</a> : <span className="mono">{cm.sha}</span>}</b></div>}
+                {d.branch && <div className="svp-kv"><span>Branch</span><b className="mono"><GitBranch size={13} /> {d.branch}</b></div>}
+                <div className="svp-kv"><span>Boshlandi</span><b title={stamp(d.started)}>{ago(d.started)}</b></div>
+                <div className="svp-kv"><span>Davomiyligi</span><b className="num">{took(d)}</b></div>
+                <div className="svp-kv"><span>Kim boshladi</span><b>{t?.label} <span className="dim">{t?.detail}</span></b></div>
+                <div className="svp-kv"><span>Manzil</span><b className="truncate">{d.url ? <a href={d.url} target="_blank" rel="noopener noreferrer">{d.url.replace(/^https?:\/\//, '')}</a> : d.web === false ? 'Ichki servis' : '—'}</b></div>
+                <div className="svp-kv"><span>Obraz</span><b className="mono truncate" title={d.image || ''}>{d.image || '—'}</b></div>
+              </div>
+              <div className="svp-card">
+                <div className="svp-card-h">Bosqichlar</div>
+                {steps.length === 0 ? <div className="svp-card-empty">{d.state === 'running' ? 'Boshlanmoqda…' : "Bosqich ma'lumoti yo'q"}</div> : (
+                  <ol className="stages svd-stages">
+                    {steps.map((st, i) => (
+                      <li key={i} className={`stage stage-${st.state}`}>
+                        <span className="stage-ico" aria-hidden="true">{st.state === 'done' ? <Check size={13} /> : st.state === 'failed' ? <X size={13} /> : <Loader2 size={13} className="spin" />}</span>
+                        <span>{st.title}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            </>
+          ) : tab === 'build' ? (
+            <LogViewer lines={parsed.lines} sections={parsed.sections} loading={loading} filename={`${c.name}-${d.id}-build.log`}
+              empty={d.state === 'running' ? 'Log kutilmoqda…' : "Build logi bo'sh"}
+              extra={d.state === 'running' && <span className="status st-warn"><i className="live" />jonli</span>} />
+          ) : current ? <RuntimeLogs c={c} embedded /> : (
+            <div className="unsupported" role="note">
+              <b>Deploy loglari faqat hozirgi versiya uchun</b>
+              <span>Bu deployning konteyneri {d.state === 'success' ? "keyingi deploy bilan almashtirilgan" : 'ishga tushmagan'} — uning chiqishi build logining «Sog'liq tekshiruvi» bo'limida.</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }

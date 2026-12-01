@@ -758,6 +758,15 @@ async def api_agent(req: web.Request) -> web.Response:
         if len(parts) == 3 and parts[0] == "apps" and parts[2] == "delete" and status < 400:
             req.app[K_PEOPLE].forget_app(parts[1])
             req.app[K_GROUPS].forget_app(parts[1])
+        if len(parts) == 3 and parts[0] == "databases" and parts[2] == "delete" and status < 400:
+            req.app[K_GROUPS].place_db(parts[1], None)
+        if tail == "databases" and status < 400:  # a new database goes straight onto its project's board
+            try:
+                eid = json.loads(body).get("env")
+                if eid is not None and req.app[K_GROUPS].env(int(eid)):
+                    req.app[K_GROUPS].place_db(str(json.loads(data)["name"]), int(eid))
+            except (ValueError, TypeError, KeyError, AttributeError):
+                pass
         if tail == "apps" and status < 400:
             try:
                 req.app[K_GROUPS].set_creator(str(json.loads(body)["name"]), req[K_SESS].gh_id, req[K_SESS].login)
@@ -1312,14 +1321,16 @@ async def project_env_delete(req: web.Request) -> web.Response:
 
 async def projects_place(req: web.Request) -> web.Response:
     """Move a service into an environment (env = id) or out of every project (env = null).
-    A developer moves only services they own, and only into their own projects."""
+    A developer moves only services they own, and only into their own projects.
+    {"db": name, "env": id} places a managed database instead (staff only, like the databases themselves)."""
     doc = await _json(req)
-    app_name = str(doc.get("app", ""))
-    if not APP_NAME.match(app_name):
-        raise jerr(web.HTTPBadRequest, "app")
     s: Session = req[K_SESS]
     dev = req[K_ROLE] != "admin"
-    if dev and req.app[K_PEOPLE].role_in(app_name, s.gh_id) != "owner":
+    is_db = "db" in doc
+    app_name = str(doc.get("db" if is_db else "app", ""))
+    if not APP_NAME.match(app_name):
+        raise jerr(web.HTTPBadRequest, "db" if is_db else "app")
+    if dev and (is_db or req.app[K_PEOPLE].role_in(app_name, s.gh_id) != "owner"):
         raise jerr(web.HTTPForbidden, "project")
     groups = req.app[K_GROUPS]
     eid = doc.get("env")
@@ -1333,8 +1344,8 @@ async def projects_place(req: web.Request) -> web.Response:
         if not p or (dev and p["created_by"] != s.gh_id):
             raise jerr(web.HTTPNotFound, "env")
         eid, target = int(eid), f"{p['name']} / {found[1]}"
-    groups.place(app_name, eid)
-    audit(req, "project.place", app_name, target)
+    (groups.place_db if is_db else groups.place)(app_name, eid)
+    audit(req, "project.place", ("db:" if is_db else "") + app_name, target)
     return web.json_response({"ok": True})
 
 

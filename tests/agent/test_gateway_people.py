@@ -346,6 +346,12 @@ def test_projects_group_services(tmp_path):
             assert r.status == 200
         r = await c.get(f"/api/projects/{pid}", cookies=ck)
         assert [e["apps"] for e in (await r.json())["envs"]] == [["shop"], ["admin-ui"]]
+        # a database sits on the same board; moving it to another env takes it out of the first
+        for env in (prod, stg):
+            r = await c.post("/api/projects/place", cookies=ck, headers=h, json={"db": "kafe-db", "env": env})
+            assert r.status == 200
+        r = await c.get(f"/api/projects/{pid}", cookies=ck)
+        assert [e["dbs"] for e in (await r.json())["envs"]] == [[], ["kafe-db"]]
         r = await c.post("/api/projects", cookies=ck, headers=h, json={"name": ""})
         assert r.status == 400
 
@@ -356,7 +362,8 @@ def test_projects_group_services(tmp_path):
         [seen] = (await r.json())["projects"]
         assert [e["apps"] for e in seen["envs"]] == [["shop"], []] and not seen["can_manage"]
         for path, body in ((f"/api/projects/{pid}", {"name": "x"}), (f"/api/projects/{pid}/delete", None),
-                           ("/api/projects/place", {"app": "shop", "env": None})):
+                           ("/api/projects/place", {"app": "shop", "env": None}),
+                           ("/api/projects/place", {"db": "kafe-db", "env": None})):
             r = await c.post(path, cookies=dck, headers=dh, json=body)
             assert r.status == 403, path
         # their own project: only their own services go in

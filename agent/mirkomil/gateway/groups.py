@@ -33,6 +33,8 @@ class Groups:
             "CREATE TABLE IF NOT EXISTS project_envs (id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER NOT NULL,"
             " name TEXT NOT NULL, created_at INTEGER);"
             "CREATE TABLE IF NOT EXISTS project_apps (app TEXT PRIMARY KEY, env INTEGER NOT NULL);"
+            # a managed database lives in a project too (Railway: on the same board as its services)
+            "CREATE TABLE IF NOT EXISTS project_dbs (db TEXT PRIMARY KEY, env INTEGER NOT NULL);"
             # who created each service (the agent only sees the gateway, not the GitHub user)
             "CREATE TABLE IF NOT EXISTS app_creators (app TEXT PRIMARY KEY, gh_id INTEGER, login TEXT, created_at INTEGER);"
         )
@@ -49,7 +51,8 @@ class Groups:
         for eid, ename, eat in self.db.execute(
                 "SELECT id, name, created_at FROM project_envs WHERE project=? ORDER BY id", (pid,)).fetchall():
             apps = [r[0] for r in self.db.execute("SELECT app FROM project_apps WHERE env=? ORDER BY app", (eid,))]
-            p["envs"].append({"id": eid, "name": ename, "created_at": eat, "apps": apps})
+            dbs = [r[0] for r in self.db.execute("SELECT db FROM project_dbs WHERE env=? ORDER BY db", (eid,))]
+            p["envs"].append({"id": eid, "name": ename, "created_at": eat, "apps": apps, "dbs": dbs})
         return p
 
     def all(self) -> list[dict]:
@@ -77,7 +80,8 @@ class Groups:
 
     def delete(self, pid: int) -> None:
         """Services stay — they only become ungrouped."""
-        self.db.execute("DELETE FROM project_apps WHERE env IN (SELECT id FROM project_envs WHERE project=?)", (pid,))
+        for t in ("project_apps", "project_dbs"):
+            self.db.execute(f"DELETE FROM {t} WHERE env IN (SELECT id FROM project_envs WHERE project=?)", (pid,))
         self.db.execute("DELETE FROM project_envs WHERE project=?", (pid,))
         self.db.execute("DELETE FROM projects WHERE id=?", (pid,))
 
@@ -99,6 +103,7 @@ class Groups:
         if self.db.execute("SELECT COUNT(*) FROM project_envs WHERE project=?", (found[0],)).fetchone()[0] <= 1:
             return False
         self.db.execute("DELETE FROM project_apps WHERE env=?", (eid,))
+        self.db.execute("DELETE FROM project_dbs WHERE env=?", (eid,))
         self.db.execute("DELETE FROM project_envs WHERE id=?", (eid,))
         return True
 
@@ -109,6 +114,14 @@ class Groups:
         else:
             self.db.execute("INSERT INTO project_apps VALUES (?,?) ON CONFLICT(app) DO UPDATE SET env=excluded.env",
                             (app, eid))
+
+    def place_db(self, name: str, eid: int | None) -> None:
+        """Put a database into an environment, or take it out of every project with None."""
+        if eid is None:
+            self.db.execute("DELETE FROM project_dbs WHERE db=?", (name,))
+        else:
+            self.db.execute("INSERT INTO project_dbs VALUES (?,?) ON CONFLICT(db) DO UPDATE SET env=excluded.env",
+                            (name, eid))
 
     def forget_app(self, app: str) -> None:
         self.place(app, None)

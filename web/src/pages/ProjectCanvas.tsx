@@ -1,18 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bot, Database, Layers, Lock, Maximize2, Minus, Monitor, Plus, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, Database, Layers, Lock, Maximize, Minus, Monitor, Plus, X } from 'lucide-react';
 import type { App, Database as Db } from '../api';
 import { ago, useData } from '../data';
 import { navigate } from '../ui';
 import { useSession } from '../App';
 import { appState } from './groups';
 
-const W = 280, WDB = 240, H = 124;
+const W = 280, H = 128, GAP_X = 96, GAP_Y = 88, PAD = 72;
 type Pos = Record<string, [number, number]>;
 type Node = { id: string; kind: 'app'; app: App } | { id: string; kind: 'db'; db: Db };
+type View = { x: number; y: number; z: number };
 
 const store = (k: string): Pos => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; } };
 const save = (k: string, p: Pos) => { try { localStorage.setItem(k, JSON.stringify(p)); } catch { /* private mode */ } };
 const host = (u: string | null) => (u ? u.replace(/^https?:\/\//, '') : '');
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const hits = (a: [number, number], b: [number, number]) => Math.abs(a[0] - b[0]) < W + 24 && Math.abs(a[1] - b[1]) < H + 24;
 
 function appIcon(a: App) {
   const t = a.current?.type || a.type;
@@ -30,49 +33,149 @@ function NodeState({ a }: { a: App }) {
   return <div className="pn-state pn-off"><span className="pn-dot" />To'xtagan</div>;
 }
 
-/** Railway-style board (Project.dc.html): service cards on dots, dragged where you like, databases wired to their apps.
- *  A service opens in the side panel next to the board (`onSelect`); a database in a small card over it. */
-export default function ProjectCanvas({ pid, envId, apps, addMenu, selected, onSelect }: {
-  pid: number; envId: number; apps: App[]; addMenu: ReactNode; selected: string | null; onSelect: (name: string) => void;
+/** Where the cards go when nobody placed them yet: services row by row, a database under the first service
+ *  that uses it, never on top of a card that is already there. */
+function layout(nodes: Node[], pos: Pos): Pos {
+  const out: Pos = {};
+  const taken: [number, number][] = [];
+  for (const n of nodes) if (pos[n.id]) { out[n.id] = pos[n.id]; taken.push(pos[n.id]); }
+  const free = (want: [number, number]): [number, number] => {
+    const [x0, y0] = want;
+    for (let r = 0; r < 60; r++) {
+      for (let c = 0; c <= r; c++) {
+        for (const [dx, dy] of [[r, c], [c, r]]) { // side by side first, then the next row
+          const p: [number, number] = [x0 + dx * (W + GAP_X), y0 + dy * (H + GAP_Y)];
+          if (!taken.some((t) => hits(t, p))) return p;
+        }
+      }
+    }
+    return [x0, y0 + taken.length * (H + GAP_Y)];
+  };
+  const put = (id: string, want: [number, number]) => { const p = free(want); out[id] = p; taken.push(p); };
+  for (const n of nodes) if (n.kind === 'app' && !out[n.id]) put(n.id, [0, 0]);
+  // wired databases first, so each gets the spot under its service
+  const dbs = nodes.filter((n) => n.kind === 'db').sort((a, b) => Number(!(a.kind === 'db' && a.db.attached.length)) - Number(!(b.kind === 'db' && b.db.attached.length)));
+  for (const n of dbs) {
+    if (n.kind !== 'db' || out[n.id]) continue;
+    const owner = n.db.attached.find((a) => out[a]);
+    put(n.id, owner ? [out[owner][0], out[owner][1] + H + GAP_Y] : [0, H + GAP_Y]);
+  }
+  return out;
+}
+
+/** A wire between two cards: out of the facing sides, a soft S-curve between them. */
+function wire(a: [number, number], b: [number, number]): string {
+  const [ax, ay] = [a[0] + W / 2, a[1] + H / 2], [bx, by] = [b[0] + W / 2, b[1] + H / 2];
+  if (Math.abs(bx - ax) > Math.abs(by - ay)) {
+    const s = Math.sign(bx - ax), x1 = ax + (s * W) / 2, x2 = bx - (s * W) / 2, m = (x1 + x2) / 2;
+    return `M${x1} ${ay} C ${m} ${ay}, ${m} ${by}, ${x2} ${by}`;
+  }
+  const s = Math.sign(by - ay) || 1, y1 = ay + (s * H) / 2, y2 = by - (s * H) / 2, m = (y1 + y2) / 2;
+  return `M${ax} ${y1} C ${ax} ${m}, ${bx} ${m}, ${bx} ${y2}`;
+}
+
+/** Railway-style board: service and database cards on dots, wired where a database is attached.
+ *  Cards are dragged anywhere inside the board and stay there; opening the board shows all of them. */
+export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, selected, onSelect }: {
+  pid: number; envId: number; apps: App[]; dbNames: string[]; onAdd: (() => void) | null;
+  selected: string | null; onSelect: (name: string | null) => void;
 }) {
-  const admin = useSession().user.role === 'admin';
-  const dbs = useData<{ databases: Db[] }>(admin ? '/api/v1/databases' : null, undefined, 30000);
+  const staff = useSession().user.role === 'admin';
+  const dbs = useData<{ databases: Db[] }>('/api/me/databases', undefined, 30000);
   const key = `itc_canvas_${pid}_${envId}`;
   const [pos, setPos] = useState<Pos>(() => store(key));
-  const [pan, setPan] = useState<[number, number]>([0, 0]);
-  const [zoom, setZoom] = useState(1);
+  const [view, setView] = useState<View>({ x: PAD, y: PAD, z: 1 });
+  const [anim, setAnim] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [closing, setClosing] = useState(false);
   const drag = useRef<{ id: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const board = useRef<HTMLDivElement>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => { setPos(store(key)); setOpen(null); }, [key]);
 
   const names = apps.map((a) => a.name);
   const nodes: Node[] = useMemo(() => [
     ...apps.map((a) => ({ id: a.name, kind: 'app' as const, app: a })),
-    ...(dbs.data?.databases || []).filter((d) => d.attached.some((n) => names.includes(n))).map((d) => ({ id: `db:${d.name}`, kind: 'db' as const, db: d })),
+    // a database belongs here when it was put in this environment, or one of its services is here
+    ...(dbs.data?.databases || []).filter((d) => dbNames.includes(d.name) || d.attached.some((n) => names.includes(n)))
+      .map((d) => ({ id: `db:${d.name}`, kind: 'db' as const, db: d })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [apps, dbs.data]);
-
-  // not placed yet: services in two columns, databases in a third one to their right
-  const at = (n: Node): [number, number] => {
-    if (pos[n.id]) return pos[n.id];
-    const appsN: Node[] = nodes.filter((x) => x.kind === 'app'), dbN: Node[] = nodes.filter((x) => x.kind === 'db');
-    if (n.kind === 'app') { const j = appsN.indexOf(n); return [120 + (j % 2) * (W + 120), 120 + Math.floor(j / 2) * (H + 170)]; }
-    // a database sits under the first service that uses it
-    const owner = appsN.find((x) => n.db.attached.includes(x.id));
-    const j = dbN.indexOf(n);
-    if (owner) { const [ox, oy] = at(owner); const k = dbN.filter((x, i) => i < j && x.kind === 'db' && x.db.attached.includes(owner.id)).length; return [ox + k * (WDB + 40), oy + H + 110]; }
-    return [120 + 2 * (W + 120), 120 + j * (H + 120)];
-  };
-  const byId = Object.fromEntries(nodes.map((n) => [n.id, at(n)]));
+  ], [apps, dbs.data, dbNames.join()]);
+  const byId = useMemo(() => layout(nodes, pos), [nodes, pos]);
   const edges = nodes.flatMap((n) => (n.kind === 'db' ? n.db.attached.filter((a) => names.includes(a)).map((a) => [a, n.id] as const) : []));
+
+  /** Glide the view instead of jumping. */
+  const glide = useCallback((v: View) => { setAnim(true); setView(v); window.setTimeout(() => setAnim(false), 380); }, []);
+
+  /** Every card in view, centred; never zoomed in past 100%. */
+  const fit = useCallback((smooth: boolean) => {
+    const el = board.current;
+    const pts = Object.values(byId);
+    if (!el || !pts.length) return;
+    const bw = el.clientWidth, bh = el.clientHeight;
+    const x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1]));
+    const x1 = Math.max(...pts.map((p) => p[0])) + W, y1 = Math.max(...pts.map((p) => p[1])) + H;
+    const z = clamp(Math.min((bw - PAD * 2) / (x1 - x0), (bh - PAD * 2) / (y1 - y0)), 0.4, 1);
+    const v = { z, x: (bw - (x1 - x0) * z) / 2 - x0 * z, y: (bh - (y1 - y0) * z) / 2 - y0 * z };
+    if (smooth) glide(v); else setView(v);
+  }, [byId, glide]);
+
+  // a new set of cards (first load, another environment, a card added or gone): show them all
+  const ids = nodes.map((n) => n.id).join('|');
+  useEffect(() => { fit(false); }, [ids, envId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the side panel covers the right of the board: glide the chosen card into the strip still visible
+  useEffect(() => {
+    const id = selected ?? open;
+    if (!id) return;
+    const t = window.setTimeout(() => {
+      const el = board.current, side = el?.parentElement?.querySelector('.svc-side');
+      const xy = byId[id];
+      if (!el || !xy) return;
+      const v = viewRef.current;
+      const edge = side ? side.getBoundingClientRect().left - el.getBoundingClientRect().left : el.clientWidth;
+      const left = v.x + xy[0] * v.z, right = left + W * v.z, top = v.y + xy[1] * v.z;
+      const room = edge - 32;
+      let x = v.x;
+      if (right > room || left < 24) x = Math.max(24, (room - W * v.z) / 2) - xy[0] * v.z;
+      const y = top < 24 || top + H * v.z > el.clientHeight - 24 ? (el.clientHeight - H * v.z) / 2 - xy[1] * v.z : v.y;
+      if (x !== v.x || y !== v.y) glide({ ...v, x, y });
+    }, 30);
+    return () => window.clearTimeout(t);
+  }, [selected, open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // wheel pans the board, ctrl/⌘ + wheel (and a trackpad pinch) zooms around the pointer
+  useEffect(() => {
+    const el = board.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as HTMLElement).closest('.svc-side, .pv-ctl, .pv-add')) return;
+      e.preventDefault();
+      setView((v) => {
+        if (!e.ctrlKey && !e.metaKey) return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
+        const r = el.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+        const z = clamp(v.z * Math.exp(-e.deltaY * 0.0025), 0.4, 1.6);
+        return { z, x: px - ((px - v.x) * z) / v.z, y: py - ((py - v.y) * z) / v.z };
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const zoomBy = (f: number) => {
+    const el = board.current;
+    if (!el) return;
+    const v = viewRef.current, px = el.clientWidth / 2, py = el.clientHeight / 2, z = clamp(+(v.z * f).toFixed(2), 0.4, 1.6);
+    glide({ z, x: px - ((px - v.x) * z) / v.z, y: py - ((py - v.y) * z) / v.z });
+  };
 
   function down(e: React.PointerEvent, id: string | null) {
     if (e.button !== 0) return;
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    const [ox, oy] = id ? byId[id] : pan;
+    const [ox, oy] = id ? byId[id] : [view.x, view.y];
     drag.current = { id, sx: e.clientX, sy: e.clientY, ox, oy, moved: false };
   }
   function move(e: React.PointerEvent) {
@@ -81,60 +184,56 @@ export default function ProjectCanvas({ pid, envId, apps, addMenu, selected, onS
     const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
     if (!d.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
     d.moved = true;
-    if (d.id) setPos((p) => ({ ...p, [d.id as string]: [Math.max(0, Math.round(d.ox + dx / zoom)), Math.max(0, Math.round(d.oy + dy / zoom))] }));
-    else setPan([d.ox + dx, d.oy + dy]);
+    if (!d.id) { setView((v) => ({ ...v, x: d.ox + dx, y: d.oy + dy })); return; }
+    // a card stays inside the visible board: it can't be dropped somewhere you'd have to hunt for it
+    const el = board.current!, v = viewRef.current;
+    const x = clamp(d.ox + dx / v.z, (8 - v.x) / v.z, (el.clientWidth - 8 - v.x) / v.z - W);
+    const y = clamp(d.oy + dy / v.z, (8 - v.y) / v.z, (el.clientHeight - 8 - v.y) / v.z - H);
+    setPos((p) => ({ ...p, [d.id as string]: [Math.round(x), Math.round(y)] }));
   }
   function up() {
     const d = drag.current;
     drag.current = null;
     if (!d) return;
-    if (d.id && d.moved) setPos((p) => { save(key, p); return p; });
+    if (d.id && d.moved) setPos((p) => { save(key, { ...byId, ...p }); return { ...byId, ...p }; });
     else if (d.id) pick(d.id);
   }
-  const pick = (id: string) => { if (id.startsWith('db:')) setOpen(id); else { setOpen(null); onSelect(id); } };
+  const closeDb = () => { setClosing(true); window.setTimeout(() => { setClosing(false); setOpen(null); }, 180); };
+  function pick(id: string) {
+    if (id.startsWith('db:')) { onSelect(null); setOpen(open === id ? null : id); return; }
+    setOpen(null);
+    onSelect(selected === id ? null : id);
+  }
   const sel = nodes.find((n) => n.id === open);
-  // the service panel covers the right of the board: slide the chosen card into the part still visible
-  useEffect(() => {
-    const full = board.current?.clientWidth;
-    const w = full && full > 760 ? full - Math.min(900, full * (full > 1100 ? 0.64 : 0.78)) : full;
-    const xy = selected ? byId[selected] : undefined;
-    if (!w || !xy) return;
-    const left = pan[0] + xy[0] * zoom, right = pan[0] + (xy[0] + W) * zoom;
-    // a strip narrower than the card keeps its left edge (name, status) in view
-    if (right > w - 24) setPan([Math.max(24, w - 24 - W * zoom) - xy[0] * zoom, pan[1]]);
-    else if (left < 24) setPan([24 - xy[0] * zoom, pan[1]]);
-  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div ref={board} className="pv-board" onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up}
-      style={{ backgroundPosition: `${pan[0]}px ${pan[1]}px`, backgroundSize: `${22 * zoom}px ${22 * zoom}px` }}>
-      <div className="pv-layer" style={{ transform: `translate(${pan[0]}px, ${pan[1]}px) scale(${zoom})` }}>
+    <div ref={board} className={`pv-board${anim ? ' pv-anim' : ''}`} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up}
+      style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${22 * view.z}px ${22 * view.z}px` }}>
+      <div className="pv-layer" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
         <svg className="pv-edges" width="1" height="1" aria-hidden="true">
-          {edges.map(([a, b]) => {
-            const [x1, y1] = byId[a], [x2, y2] = byId[b];
-            if (x2 >= x1 + W) { // to the right: side to side
-              const ax = x1 + W, ay = y1 + H / 2, bx = x2, by = y2 + H / 2, mx = (ax + bx) / 2;
-              return <path key={a + b} d={`M${ax} ${ay} C ${mx} ${ay}, ${mx} ${by}, ${bx} ${by}`} />;
-            }
-            const ax = x1 + W / 2, ay = y1 + H, bx = x2 + WDB / 2, by = y2, my = (ay + by) / 2;
-            return <path key={a + b} d={`M${ax} ${ay} C ${ax} ${my}, ${bx} ${my}, ${bx} ${by}`} />;
-          })}
+          {edges.map(([a, b]) => byId[a] && byId[b] && (
+            <g key={a + b} className={selected === a || open === b ? 'on' : ''}>
+              <path d={wire(byId[a], byId[b])} />
+            </g>
+          ))}
         </svg>
         {nodes.map((n) => {
           const [x, y] = byId[n.id];
+          const on = n.kind === 'db' ? open === n.id : selected === n.id;
           if (n.kind === 'db') {
+            const up = n.db.state === 'running';
             return (
-              <div key={n.id} role="button" tabIndex={0} className={`pv-node${open === n.id ? ' sel' : ''}`} style={{ left: x, top: y, width: WDB }}
+              <div key={n.id} role="button" tabIndex={0} className={`pv-node pv-node-db${on ? ' sel' : ''}`} style={{ left: x, top: y, width: W, minHeight: H }} aria-pressed={on}
                 onPointerDown={(e) => down(e, n.id)} onKeyDown={(e) => e.key === 'Enter' && pick(n.id)}>
-                <div className="pn-head"><span className="pn-ico"><Database size={18} strokeWidth={1.8} /></span><div className="pn-name truncate">{n.db.name}</div></div>
-                <div className="pn-host">ichki tarmoq · {n.db.kind}</div>
-                <div className={`pn-state ${n.db.state === 'running' ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{n.db.state === 'running' ? 'Online' : n.db.state}</div>
+                <div className="pn-head"><span className="pn-ico pn-ico-db"><Database size={18} strokeWidth={1.8} /></span><div className="pn-name truncate">{n.db.name}</div></div>
+                <div className="pn-host">{n.db.kind === 'redis' ? 'Redis' : 'Postgres'} · ichki tarmoq</div>
+                <div className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{up ? 'Online' : n.db.state}</div>
               </div>
             );
           }
           const a = n.app, Icon = appIcon(a);
           return (
-            <div key={n.id} role="button" tabIndex={0} className={`pv-node${selected === n.id ? ' sel' : ''}`} style={{ left: x, top: y, width: W }} aria-pressed={selected === n.id}
+            <div key={n.id} role="button" tabIndex={0} className={`pv-node${on ? ' sel' : ''}`} style={{ left: x, top: y, width: W, minHeight: H }} aria-pressed={on}
               onPointerDown={(e) => down(e, n.id)} onKeyDown={(e) => e.key === 'Enter' && pick(n.id)}>
               <div className="pn-head"><span className="pn-ico"><Icon size={18} strokeWidth={1.8} /></span><div className="pn-name truncate">{a.name}</div></div>
               <div className={`pn-host truncate${a.url ? ' mono' : ''}`}>{a.url ? host(a.url) : a.public === 0 ? 'ichki tarmoq' : (a.current?.type || a.type || 'servis')}</div>
@@ -143,34 +242,55 @@ export default function ProjectCanvas({ pid, envId, apps, addMenu, selected, onS
           );
         })}
       </div>
-      <div className="pv-add" onPointerDown={(e) => e.stopPropagation()}>{addMenu}</div>
-      <div className="pv-zoom" onPointerDown={(e) => e.stopPropagation()}>
-        <button className="btn tb-ico" aria-label="Kattalashtirish" onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))}><Plus size={16} /></button>
-        <button className="btn tb-ico" aria-label="Kichiklashtirish" onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}><Minus size={16} /></button>
-        <button className="btn tb-ico" aria-label="Hammasini ko'rsatish" onClick={() => { setPan([0, 0]); setZoom(1); }}><Maximize2 size={15} /></button>
+      {onAdd && <div className="pv-add" onPointerDown={(e) => e.stopPropagation()}><button className="btn pv-addbtn" onClick={onAdd}><Plus size={16} />Qo'shish</button></div>}
+      <div className="pv-ctl" onPointerDown={(e) => e.stopPropagation()} role="toolbar" aria-label="Ko'rinish">
+        <button aria-label="Kattalashtirish" title="Kattalashtirish" onClick={() => zoomBy(1.2)}><Plus size={16} /></button>
+        <button aria-label="Kichiklashtirish" title="Kichiklashtirish" onClick={() => zoomBy(1 / 1.2)}><Minus size={16} /></button>
+        <button aria-label="Hammasini ko'rsatish" title="Hammasini ko'rsatish" onClick={() => fit(true)}><Maximize size={15} /></button>
       </div>
-      <div className="pv-hint">Kartalarni suring · bosib tafsilotlarni oching</div>
-      {nodes.length === 0 && <div className="pv-empty">Bu muhitda hali servis yo'q. «Qo'shish» orqali qo'shing.</div>}
-      {sel?.kind === 'db' && <div onPointerDown={(e) => e.stopPropagation()}><DbCard db={sel.db} onClose={() => setOpen(null)} /></div>}
+      {nodes.length === 0 && (
+        <div className="pv-empty" onPointerDown={(e) => e.stopPropagation()}>
+          <b>Bu muhit hali bo'sh</b>
+          <span>GitHub repozitoriy, baza yoki mavjud servisni qo'shing.</span>
+          {onAdd && <button className="btn btn-primary" onClick={onAdd}><Plus size={16} />Qo'shish</button>}
+        </div>
+      )}
+      {sel?.kind === 'db' && <div onPointerDown={(e) => e.stopPropagation()}><DbPanel db={sel.db} staff={staff} leaving={closing} onClose={closeDb} onOpen={(a) => { setOpen(null); onSelect(a); }} /></div>}
     </div>
   );
 }
 
-/** A database over the board: what it is and which services use it. */
-function DbCard({ db, onClose }: { db: Db; onClose: () => void }) {
+/** A database in the same side panel as a service: how to reach it and which services use it. */
+function DbPanel({ db, staff, leaving, onClose, onOpen }: { db: Db; staff: boolean; leaving: boolean; onClose: () => void; onOpen: (app: string) => void }) {
+  const up = db.state === 'running';
   return (
-    <section className="pv-panel pv-dbcard" aria-label="Baza tafsilotlari">
-      <div className="pp-head">
-        <div style={{ minWidth: 0 }}><h2>{db.name}</h2><div className="mono pp-host">{db.kind}://{db.host}:{db.port}</div></div>
-        <button className="btn tb-ico" aria-label="Yopish" onClick={onClose}><X size={16} /></button>
-      </div>
-      <div className="pp-body">
-        <div className="pp-tiles">
-          <div className="pp-tile"><span>Obraz</span><b className="mono">{db.image}</b></div>
-          <div className="pp-tile"><span>RAM</span><b className="mono">{db.mem_mb} MB</b></div>
+    <section className={`svc-side${leaving ? ' out' : ''}`} aria-label={`${db.name} bazasi`}>
+      <header className="svp-head">
+        <span className="svp-ico pn-ico-db"><Database size={20} strokeWidth={1.8} /></span>
+        <h2 className="truncate">{db.name}</h2>
+        <span className="grow" />
+        <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={onClose}><X size={18} /></button>
+      </header>
+      <nav className="svp-tabs" role="tablist"><button role="tab" aria-selected="true">Ma'lumot</button></nav>
+      <div className="svp-body">
+        <div className="svp-pane">
+          <div className="svp-meta">
+            <span className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{up ? 'Online' : db.state}</span>
+            <span>{db.kind === 'redis' ? 'Redis' : 'Postgres'}</span><span className="mono">{db.image}</span><span>{db.mem_mb} MB RAM</span>
+          </div>
+          <div className="svp-card">
+            <div className="svp-kv"><span>Ichki manzil</span><b className="mono">{db.host}:{db.port}</b></div>
+            <div className="svp-kv"><span>Ulash satri</span><b className="mono">DATABASE_URL</b></div>
+            <div className="svp-kv"><span>Yaratilgan</span><b>{ago(db.created_at)}</b></div>
+          </div>
+          <div className="svp-card">
+            <div className="svp-card-h">Ulangan servislar</div>
+            {db.attached.length === 0 ? <div className="svp-card-empty">Hali hech qaysi servisga ulanmagan.</div>
+              : db.attached.map((a) => <button key={a} className="svp-link-row" onClick={() => onOpen(a)}><Monitor size={15} /><span className="grow truncate">{a}</span><span className="dim">ochish →</span></button>)}
+          </div>
+          <p className="hint" style={{ margin: 0 }}>Ulash satri servisning o'zgaruvchilarida <span className="mono">DATABASE_URL</span> sifatida turadi. Baza faqat server ichidan ochiladi.</p>
+          {staff && <div><button className="btn" onClick={() => navigate('/admin/databases')}>Bazalarni boshqarish</button></div>}
         </div>
-        <div className="pp-note">Ulangan servislar: <b>{db.attached.join(', ') || '—'}</b>. Ulash satri ularning env'ida <span className="mono">DATABASE_URL</span> sifatida turadi.</div>
-        <div><button className="btn" onClick={() => navigate('/databases')}>Bazalar sahifasi</button></div>
       </div>
     </section>
   );

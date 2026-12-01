@@ -22,16 +22,17 @@ export function PanelDeploys({ c }: { c: ProjectCtx }) {
         const cm = commitOf(d);
         const back = c.canDeploy && d.state === 'success' && !!d.image && !on;
         return (
-          <div key={d.id} className={`svp-dep${on ? ' on' : ''}`}>
+          <div key={d.id} className={`svp-dep${on ? ' on' : ''}`} role="button" tabIndex={0} title="Tafsilotlar va loglar"
+            onClick={() => c.go(`deployments/${d.id}`)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && c.go(`deployments/${d.id}`)}>
             <div className="svp-dep-row">
               <span className={`svp-badge ${tone}`}>{label}</span>
               <div className="grow" style={{ minWidth: 0 }}>
                 <b className="truncate">{cm?.msg || d.message || (run ? 'Deploy ketmoqda…' : 'Deploy')}</b>
                 <small>{ago(d.started)} · {trigger(d).label}{cm ? <> · <span className="mono">{cm.sha}</span></> : null} · {took(d)}</small>
               </div>
-              <button className="btn btn-sm" onClick={() => c.go(`deployments/${d.id}`)}><FileText size={14} />Loglar</button>
+              <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); c.go(`deployments/${d.id}`); }}><FileText size={14} />Loglar</button>
               {back && <button className="btn btn-sm" disabled={!!c.busy} title="Shu versiyaga qaytish"
-                onClick={() => confirm('Shu versiyaga qaytarilsinmi? Servis shu deploy obrazi bilan qayta ishga tushadi.') && c.act('Qaytarish', `/api/v1/apps/${c.name}/rollback`, { deploy_id: d.id }).catch(() => {})}><Undo2 size={14} />Qaytarish</button>}
+                onClick={(e) => { e.stopPropagation(); if (confirm('Shu versiyaga qaytarilsinmi? Servis shu deploy obrazi bilan qayta ishga tushadi.')) c.act('Qaytarish', `/api/v1/apps/${c.name}/rollback`, { deploy_id: d.id }).catch(() => {}); }}><Undo2 size={14} />Qaytarish</button>}
             </div>
             {on && <div className="svp-dep-foot ok"><CheckCircle2 size={15} />Deploy muvaffaqiyatli · hozir shu versiya ishlayapti</div>}
             {bad && d.error && <div className="svp-dep-foot bad"><XCircle size={15} /><span className="truncate">{d.error}</span></div>}

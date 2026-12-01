@@ -49,13 +49,17 @@ function PlaceSelect({ value, onChange }: { value: string; onChange: (v: string)
 
 function NewDatabase({ kind }: { kind: string }) {
   const [, , label, about] = DB_KINDS.find(([k]) => k === kind) || DB_KINDS[0];
+  const groups = useData<{ projects: Group[] }>('/api/projects');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setErr(null);
-    try { await post('/api/v1/databases', { name, kind }); navigate('/databases'); }
+    // opened from a project's «Qo'shish»: the database goes onto that board, and we go back to it
+    const env = Number(envQuery()) || null;
+    const pid = env ? groups.data?.projects.find((g) => g.envs.some((e) => e.id === env))?.id : undefined;
+    try { await post('/api/v1/databases', { name, kind, ...(env ? { env } : {}) }); navigate(pid ? `/project/${pid}` : '/databases'); }
     catch (x) { setErr(errText(x)); setBusy(false); }
   }
   return (
@@ -86,6 +90,7 @@ function NewServiceForm({ kind }: { kind: Kind }) {
   const [type, setType] = useState(RUNTIMES[kind][0][0]);
   const [size, setSize] = useState(() => Math.max(0, ...PLANS.map((p, i) => (p.mem <= 512 && fits(p) ? i : 0))));
   const [env, setEnv] = useState(envQuery());
+  const groups = useData<{ projects: Group[] }>('/api/projects');
   const [vars, setVars] = useState<[string, string][]>([]);
   const [auto, setAuto] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -121,7 +126,9 @@ function NewServiceForm({ kind }: { kind: Kind }) {
           return;
         }
       }
-      navigate(`/projects/${name}`);
+      // back on the project board, with the new service's deploys open
+      const pid = env ? groups.data?.projects.find((g) => g.envs.some((e) => String(e.id) === env))?.id : undefined;
+      navigate(pid ? `/project/${pid}?s=${encodeURIComponent(name)}` : `/projects/${name}`);
     } catch (x) {
       const m = x instanceof Error ? x.message : String(x);
       setErr(CREATE_ERR[m] || m); setBusy(false);

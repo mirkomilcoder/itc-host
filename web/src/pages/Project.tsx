@@ -70,7 +70,7 @@ function DeployMenu({ disabled, running, act }: { disabled: boolean; running: bo
 }
 
 /** Shown inside the project canvas instead of as its own page: sections switch in place, × closes it. */
-export interface Embed { go: (sub: string) => void; close: () => void }
+export interface Embed { go: (sub: string) => void; close: () => void; leaving?: boolean }
 
 /** `/projects/<service>[/<section>[/<deploy id>]]` — a page, or the side panel of the project canvas (`embed`). */
 export default function Project({ path, embed }: { path: string; embed?: Embed }) {
@@ -84,6 +84,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [fast, setFast] = useState(false);
+  const [drawerOut, setDrawerOut] = useState(false);
   const detail = useData<AppDetail>(`/api/v1/apps/${encodeURIComponent(name)}`, undefined, fast ? 3000 : 10000);
   const list = useData<{ apps: App[] }>('/api/v1/apps', undefined, 20000);
   const groups = useData<{ projects: Group[] }>('/api/projects');
@@ -211,16 +212,17 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   if (canDeploy) ptabs.push(['terminal', 'Konsol', SquareTerminal]);
   if (isOwner) ptabs.push(['settings', 'Sozlamalar', SettingsIcon]);
   const plan = a ? planOf(a.mem_mb, a.cpus) : undefined;
+  const closeDrawer = () => { setDrawerOut(true); window.setTimeout(() => { setDrawerOut(false); go('deployments'); }, 180); };
   const pub = a ? (a.url ? 'Ochiq servis' : 'Ichki servis') : '';
   return (
-    <section className="svc-side" aria-label={`${name} boshqaruvi`}>
+    <section className={`svc-side${embed.leaving ? ' out' : ''}`} aria-label={`${name} boshqaruvi`}>
       <header className="svp-head">
         <span className="svp-ico"><K.icon size={20} strokeWidth={1.8} /></span>
         <h2 className="truncate">{name}</h2>
         <span className="grow" />
         {canDeploy && <DeployMenu disabled={!!busy || running || !a} running={running} act={menuAct} />}
         <button className="btn tb-ico" aria-label="To'liq sahifada ochish" title="To'liq sahifada ochish" onClick={() => navigate(`${base}/${tab}`)}><Maximize2 size={15} /></button>
-        <button className="btn tb-ico" aria-label="Yopish" title="Yopish" onClick={embed.close}><X size={17} /></button>
+        <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={embed.close}><X size={18} /></button>
       </header>
       <nav className="svp-tabs" role="tablist" aria-label={`${name} bo'limlari`}>
         {ptabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => go(k)}>{l}</button>)}
@@ -236,8 +238,8 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
         )}
         <Flash msg={msg} onClose={() => setMsg(null)} />
         {!ctx ? <SkelRows n={4} h={64} /> : (
-          <>
-            {tab === 'deployments' && (sub ? <><button className="linkish svp-back" onClick={() => go('deployments')}>← Barcha deploylar</button><DeploymentDetail c={ctx} id={sub} /></> : <PanelDeploys c={ctx} />)}
+          <div className="svp-pane" key={tab}>
+            {tab === 'deployments' && <PanelDeploys c={ctx} />}
             {tab === 'metrics' && <PanelMetrics c={ctx} />}
             {tab === 'logs' && <RuntimeLogs c={ctx} embedded />}
             {tab === 'variables' && isOwner && <Variables c={ctx} />}
@@ -245,9 +247,11 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
             {tab === 'settings' && isOwner && <ProjectSettings c={ctx} />}
             {tab === 'domains' && <ProjectDomains c={ctx} />}
             {tab === 'files' && canDeploy && <Suspense fallback={<SkelRows n={6} />}><ProjectFiles app={name} canEdit={isOwner} onDeploy={() => { ctx.reload(); go('deployments'); }} /></Suspense>}
-          </>
+          </div>
         )}
       </div>
+      {/* Railway: a deploy opens over the panel, the list stays under it */}
+      {ctx && tab === 'deployments' && sub && <DeploymentDetail key={sub} c={ctx} id={sub} drawer={{ onClose: closeDrawer, leaving: drawerOut }} />}
     </section>
   );
 }
