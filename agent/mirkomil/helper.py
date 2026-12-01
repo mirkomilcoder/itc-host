@@ -423,8 +423,18 @@ def v_tunnel_token(a: dict[str, Any]) -> Any:
     token = str(a.get("token") or "").strip()
     if not token:
         raise VerbError("Cloudflare API token kerak")
-    out = _cf_call(lambda: cloudflare.replace_token(token, str(a.get("domain") or "")))
-    _tunnel_restart()
+    from .paas import engine
+
+    def rehost(hosts_of: Callable[[str], list[str]]) -> None:
+        try:
+            engine.rehost_routes(hosts_of)
+        except engine.DeployError as e:
+            raise cloudflare.CFError(str(e))
+    out = _cf_call(lambda: cloudflare.replace_token(token, str(a.get("domain") or ""), str(a.get("move_from") or ""),
+                                                    rehost=rehost))
+    # a few seconds later: the panel may be talking through this very tunnel, so let the answer get out first
+    import threading
+    threading.Timer(3.0, _tunnel_restart).start()
     return out
 
 

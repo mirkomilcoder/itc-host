@@ -360,8 +360,11 @@ def load_routes() -> dict[str, Any]:
 
 def setup(token: str, domain: str, emails: list[str], root_app: str | None = None,
           requester: Requester | None = None, sites: list[dict[str, str]] | None = None,
-          tunnel_name: str = "") -> dict[str, Any]:
-    """emails empty + sites given: no Cloudflare Access step (the ITC-HOST panel has its own GitHub login)."""
+          tunnel_name: str = "", carry: dict[str, Any] | None = None,
+          rehost: Callable[[Callable[[str], list[str]]], None] | None = None) -> dict[str, Any]:
+    """emails empty + sites given: no Cloudflare Access step (the ITC-HOST panel has its own GitHub login).
+    carry: login_host / apps_domain / hooks_host / aliases to use instead of the saved ones (moving domains).
+    All or nothing: if any step fails, the previous token, tunnel credentials and state are put back."""
     emails = sorted({e.strip().lower() for e in emails if e.strip()})
     if sites is None and not emails:
         raise CFError("kamida bitta to'g'ri email kerak (panelga kira oladiganlar)")
@@ -377,36 +380,104 @@ def setup(token: str, domain: str, emails: list[str], root_app: str | None = Non
     tunnel_name = tunnel_name or f"mirkomil-{domain}"
     tid, tunnel_token = cf.ensure_tunnel(acc, tunnel_name)
     aud = cf.ensure_access_app(acc, f"panel.{domain}", emails) if protect else prev.get("aud", "")
-    _write_secret("api_token", token)
-    _write_secret("tunnel.env", f"TUNNEL_TOKEN={tunnel_token}\n")
     # another Cloudflare account: its zone ids and the outage Worker stay behind in the old one
     same = prev.get("account_id") in (None, acc)
+    kept = {k: prev[k] for k in ("login_host", "apps_domain", "hooks_host", "aliases") if k in prev}
+    kept.update(carry or {})
     state = {"domain": domain, "zone_id": zone, "account_id": acc, "tunnel_id": tid, "tunnel_name": tunnel_name, "team": team,
              "aud": aud, "emails": emails, "root_app": root_app, "panel_host": f"panel.{domain}",
              "panel_access": protect, "sites": sites, "zones": prev.get("zones", {}) if same else {},
-             "login_host": prev.get("login_host", ""), "token_at": int(time.time()),
-             **{k: prev[k] for k in ("apps_domain", "hooks_host", "aliases") if k in prev}}
+             "login_host": "", "token_at": int(time.time()), **kept}
     if same and "watch" in prev:
         state["watch"] = prev["watch"]
     elif (prev.get("watch") or {}).get("enabled"):
         state["watch"] = {"enabled": False, "moved": True}
+    old = {}
+    for name in ("api_token", "tunnel.env"):
+        try:
+            old[name] = (_private() / name).read_text()
+        except OSError:
+            pass
+    _write_secret("api_token", token)
+    _write_secret("tunnel.env", f"TUNNEL_TOKEN={tunnel_token}\n")
     save_state(state)
-    return {**sync(requester=requester), "account_changed": not same}
+    try:
+        if rehost:
+            rehost(lambda app: app_hosts(app, apps_domain(state), state))
+        out = sync(requester=requester)
+    except Exception:
+        for name, text in old.items():
+            _write_secret(name, text)
+        save_state(prev)
+        if rehost and prev.get("tunnel_id"):
+            try:
+                rehost(lambda app: app_hosts(app, apps_domain(prev), prev))
+            except Exception:  # noqa: BLE001 — the original error is the one to report
+                pass
+        raise
+    return {**out, "account_changed": not same}
 
 
-def replace_token(token: str, domain: str = "", requester: Requester | None = None) -> dict[str, Any]:
+def _move_host(h: str, old: str, new: str) -> str:
+    if h == old:
+        return new
+    return h[: -len(old)] + new if h.endswith("." + old) else h
+
+
+def moved_settings(st: dict[str, Any], old: str, new: str) -> dict[str, Any]:
+    """Every host on <old> (panel.old.uz, admin.old.uz, the projects' domain, webhooks, extra domains)
+    rewritten onto <new>; hosts on other domains stay as they are."""
+    mv = lambda h: _move_host(h, old, new)  # noqa: E731
+    out: dict[str, Any] = {"sites": [{**x, "host": mv(x["host"])} for x in st.get("sites") or []],
+                           "login_host": mv(st.get("login_host") or "")}
+    if st.get("apps_domain"):
+        out["apps_domain"] = mv(st["apps_domain"])
+    if st.get("hooks_host"):
+        out["hooks_host"] = mv(st["hooks_host"])
+    if st.get("aliases"):
+        out["aliases"] = {a: [mv(h) for h in hs] for a, hs in st["aliases"].items()}
+    return out
+
+
+def replace_token(token: str, domain: str = "", move_from: str = "", requester: Requester | None = None,
+                  rehost: Callable[[Callable[[str], list[str]]], None] | None = None) -> dict[str, Any]:
     """New API token (rotated, or another Cloudflare account) with everything else kept: panel domains,
-    login domain, projects' domain, extra domains, root project. Nothing is written until the new token
-    has passed every Cloudflare call, so a bad token leaves the working one in place."""
+    login domain, projects' domain, extra domains, root project. move_from: also move every host on that
+    domain onto the new main domain (panel.old.uz -> panel.new.uz). Every host must be visible to the new
+    token before anything is written, and a failure later puts the old token and settings back."""
     prev = load_state()
     if not prev.get("tunnel_id"):
         raise CFError("avval Cloudflare'ni ulang")
     domain = _host(domain) or prev["domain"]
     if not HOST_RE.match(domain):
         raise CFError(f"asosiy domen noto'g'ri: {domain}")
+    st = dict(prev)
+    move_from = _host(move_from)
+    if move_from:
+        if not HOST_RE.match(move_from):
+            raise CFError(f"eski domen noto'g'ri: {move_from}")
+        st.update(moved_settings(st, move_from, domain))
+    sites = clean_sites(st.get("sites")) if st.get("sites") is not None else None
+    hosts = {x["host"] for x in sites or []} | {st.get("login_host") or "", apps_domain({**st, "domain": domain})}
+    hosts |= {st.get("hooks_host") or ""} | {h for hs in (st.get("aliases") or {}).values() for h in hs}
+    cf = CF(token, requester)
+    seen: set[str] = set()
+    missing = []
+    for h in sorted(x for x in hosts if x):
+        if any(h == a or h.endswith("." + a) for a in seen):
+            continue
+        try:
+            seen.add(cf.zone_for(h)[0])
+        except CFError:
+            missing.append(h)
+    if missing:
+        raise CFError("yangi token bu domenlarni ko'rmaydi: " + ", ".join(missing)
+                      + " — ularni yangi domenga ko'chiring yoki avval shu Cloudflare akkauntiga qo'shing")
+    carry = {k: st[k] for k in ("login_host", "apps_domain", "hooks_host", "aliases") if k in st}
     # the same tunnel (by its original name) even when the main domain changes: no orphan left behind
-    return setup(token, domain, prev.get("emails") or [], prev.get("root_app"), requester,
-                 sites=prev.get("sites"), tunnel_name=prev.get("tunnel_name") or f"mirkomil-{prev['domain']}")
+    out = setup(token, domain, prev.get("emails") or [], prev.get("root_app"), requester, sites=sites,
+                tunnel_name=prev.get("tunnel_name") or f"mirkomil-{prev['domain']}", carry=carry, rehost=rehost)
+    return {**out, "login_host": carry.get("login_host", ""), "sites": sites or []}
 
 
 def sync(requester: Requester | None = None) -> dict[str, Any]:

@@ -159,7 +159,7 @@ def test_replace_token_keeps_settings_and_tunnel(env):
     cfm.set_hosting({"hooks_host": "gh.example.uz", "root_app": "shop", "aliases": {"shop": ["www.shop.uz"]}}, requester=api)
     with pytest.raises(CFError):  # a bad token never replaces the working one
         cfm.replace_token("bad token!", requester=api)
-    with pytest.raises(CFError, match="topilmadi"):
+    with pytest.raises(CFError, match="ko'rmaydi"):
         cfm.replace_token("n" * 40, requester=FakeAPI(zone_found=False))
     assert cfm._read_secret("api_token") == TOKEN
     new = "n" * 40
@@ -172,6 +172,52 @@ def test_replace_token_keeps_settings_and_tunnel(env):
     # the same tunnel, looked up by its original name, not a second one for the new domain
     assert ("GET", "/accounts/A/cfd_tunnel?name=mirkomil-example.uz&is_deleted=false") in api.calls[-30:]
     assert len(api.tunnels) == 1 and st["tunnel_name"] == "mirkomil-example.uz"
+
+
+class OnlyZones(FakeAPI):
+    """A token that sees only some domains (another Cloudflare account)."""
+
+    def __init__(self, visible, fail_ingress=False, **kw):
+        super().__init__(**kw)
+        self.visible, self.fail_ingress = set(visible), fail_ingress
+
+    def __call__(self, method, path, body):
+        if path.startswith("/zones?name="):
+            self.calls.append((method, path))
+            return [{"id": "Z", "account": {"id": "A"}}] if path.split("=", 1)[1] in self.visible else []
+        if self.fail_ingress and path.endswith("/configurations"):
+            raise CFError("Cloudflare: 500: boom")
+        return super().__call__(method, path, body)
+
+
+def test_replace_token_to_another_domain_moves_or_refuses(env):
+    old = FakeAPI(access=False)
+    cfm.setup(TOKEN, "example.uz", [], sites=[{"host": "panel.example.uz", "page": "panel"},
+                                              {"host": "dev.example.uz", "page": "developer"}], requester=old)
+    cfm.set_sites([{"host": "panel.example.uz", "page": "panel"}, {"host": "dev.example.uz", "page": "developer"}],
+                  "panel.example.uz", requester=old)
+    cfm.set_hosting({"hooks_host": "gh.example.uz", "aliases": {"shop": ["www.example.uz"]}}, requester=old)
+    before = cfm.load_state()
+    new = "n" * 40
+    # the new token can't see the old domain: refused up front, nothing written
+    with pytest.raises(CFError, match="ko'rmaydi: dev.example.uz, example.uz, gh.example.uz, panel.example.uz, www.example.uz"):
+        cfm.replace_token(new, "itc-host.uz", requester=OnlyZones({"itc-host.uz"}, access=False))
+    assert cfm._read_secret("api_token") == TOKEN and cfm.load_state() == before
+    # a failure after the checks puts the old token, tunnel credentials, state and routes back
+    moved = []
+    with pytest.raises(CFError, match="boom"):
+        cfm.replace_token(new, "itc-host.uz", "example.uz", rehost=lambda f: moved.append(f("shop")),
+                          requester=OnlyZones({"itc-host.uz"}, fail_ingress=True, access=False))
+    assert cfm._read_secret("api_token") == TOKEN and cfm.load_state() == before
+    assert moved == [["shop.itc-host.uz", "www.itc-host.uz"], ["shop.example.uz", "www.example.uz"]]
+    # moving: every host on example.uz goes onto itc-host.uz
+    out = cfm.replace_token(new, "itc-host.uz", "https://Example.uz/", requester=OnlyZones({"itc-host.uz"}, access=False))
+    st = cfm.load_state()
+    assert out["login_host"] == "panel.itc-host.uz" and cfm._read_secret("api_token") == new
+    assert st["sites"] == [{"host": "panel.itc-host.uz", "page": "panel"}, {"host": "dev.itc-host.uz", "page": "developer"}]
+    assert st["login_host"] == "panel.itc-host.uz" and st["hooks_host"] == "gh.itc-host.uz"
+    assert st["aliases"] == {"shop": ["www.itc-host.uz"]} and cfm.apps_domain(st) == "itc-host.uz"
+    assert st["domain"] == "itc-host.uz" and st["tunnel_name"] == "mirkomil-example.uz"
 
 
 def test_sync_removes_only_own_records_and_never_overwrites_foreign(env):

@@ -492,27 +492,68 @@ function AliasEditor({ app, t, onSaved }: { app: App; t: Tunnel; onSaved: () => 
 
 // ---------------------------------------------------------------- page
 
-/** New API token (rotated, expired, or another Cloudflare account); every domain setting is kept. */
+/** Every host the panel uses, so a domain move can be previewed before it happens. */
+function allHosts(t: Tunnel): string[] {
+  const hs = [...(t.sites || []).map((s) => s.host), t.login_host || '', t.apps_domain || '', t.hooks_host || '',
+    ...Object.values(t.aliases || {}).flat()];
+  return [...new Set(hs.filter(Boolean))];
+}
+const parentOf = (h: string) => h.split('.').slice(1).join('.');
+const moveHost = (h: string, from: string, to: string) => (h === from ? to : h.endsWith('.' + from) ? h.slice(0, -from.length) + to : h);
+
+/** New API token (rotated, expired, or another Cloudflare account); every domain setting is kept or moved. */
 function EditTunnel({ t, onClose, onDone }: { t: Tunnel; onClose: () => void; onDone: () => void }) {
   const [token, setToken] = useState('');
   const [domain, setDomain] = useState(t.domain || '');
+  const d = cleanHost(domain);
+  const hosts = allHosts(t);
+  // the old domain: where most of today's hosts live (other than the new main domain)
+  const guess = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const h of hosts) for (const b of [h, parentOf(h)]) if (b.includes('.') && b !== d) n.set(b, (n.get(b) || 0) + (hosts.filter((x) => x === b || x.endsWith('.' + b)).length));
+    return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0]?.[0] || '';
+  }, [hosts.join(","), d]);
+  const offZones = !!t.zones && hosts.some((h) => !zoneOf(h, t.zones));
+  const offered = !!guess && (d !== t.domain || offZones);
+  const [move, setMove] = useState(true);
+  const [from, setFrom] = useState('');
+  const f = cleanHost(from || guess);
+  const moving = offered && move && HOST_RE.test(f) && f !== d;
+  const plan = moving ? hosts.map((h) => [h, moveHost(h, f, d)]).filter(([a, b]) => a !== b) : [];
+  const newLogin = moving ? moveHost(t.login_host || '', f, d) : t.login_host || '';
+  const loginMoves = !!newLogin && newLogin !== t.login_host;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [done, setDone] = useState<{ moved: boolean } | null>(null);
-  const d = cleanHost(domain);
+  const [done, setDone] = useState<{ moved: boolean; login: string } | null>(null);
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      const r = await post<{ account_changed?: boolean }>('/api/v1/tunnel/token', { token: token.trim(), domain: d });
-      setToken(''); setDone({ moved: !!r.account_changed }); onDone();
-    } catch (x) { setErr(errText(x)); } finally { setBusy(false); }
+      const r = await post<{ account_changed?: boolean; login_host?: string }>('/api/v1/tunnel/token',
+        { token: token.trim(), domain: d, move_from: moving ? f : '' });
+      setToken(''); setDone({ moved: !!r.account_changed, login: r.login_host || newLogin }); onDone();
+    } catch (x) {
+      const m = errText(x);
+      // the answer can be cut off when the panel itself is reached through the tunnel being switched
+      setErr(loginMoves && /fetch|network|Gateway/i.test(m)
+        ? `Javob kelmadi — ehtimol tunnel yangi domenga o'tdi. Bir daqiqadan so'ng https://${newLogin} ni oching.` : m);
+    } finally { setBusy(false); }
   }
+
+  const callback = (h: string) => `https://${h}/auth/github/callback`;
   if (done) {
+    const moved = !!done.login && done.login !== t.login_host;
     return (
       <Modal title="Token almashtirildi" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Yopish</button>}>
-        <div className="notice notice-ok">Yangi token saqlandi, tunnel qayta ishga tushirildi. Panel, loyiha va qo'shimcha domenlar o'zgarmadi — DNS 1–2 daqiqada yangilanadi.</div>
-        {done.moved && <div className="notice notice-warn">Token boshqa Cloudflare akkauntiga tegishli. Uzilish ogohlantirishi (Worker) eski akkauntda qoldi — Telegram bot sahifasida uni qayta yoqing, eski akkauntdagi tunnel va Workerni esa Cloudflare'da o'chirib qo'ying.</div>}
+        <div className="notice notice-ok">Yangi token saqlandi. Tunnel bir necha soniyada qayta ulanadi, DNS 1–2 daqiqada yangilanadi.</div>
+        {moved && <div className="notice notice-warn" style={{ flexDirection: 'column', gap: 8 }}>
+          <b>Panel yangi manzilga ko'chdi</b>
+          <span>GitHub → Settings → Developer settings → OAuth Apps → ITC-HOST'da <b>Authorization callback URL</b>ni shunga almashtiring, aks holda internetdan kirib bo'lmaydi:</span>
+          <Copyable text={callback(done.login)} />
+          <span>Keyin yangi manzilda qayta kiring: <a href={`https://${done.login}`} className="mono">https://{done.login}</a>. Eski manzil bir daqiqada ishlamay qoladi (Tailscale orqali kirish doim ishlaydi).</span>
+        </div>}
+        {done.moved && <div className="notice notice-warn">Token boshqa Cloudflare akkauntiga tegishli. Uzilish ogohlantirishini Telegram bot sahifasida qayta yoqing; eski akkauntdagi tunnel va Workerni Cloudflare'da o'chirib qo'yishingiz mumkin.</div>}
       </Modal>
     );
   }
@@ -520,28 +561,49 @@ function EditTunnel({ t, onClose, onDone }: { t: Tunnel; onClose: () => void; on
     <Modal title="Cloudflare ulanishini tahrirlash" onClose={onClose}>
       <form onSubmit={save} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <p className="muted" style={{ margin: '-8px 0 0' }}>
-          Token muddati tugagan, o'chirilgan yoki boshqasiga almashtirmoqchi bo'lsangiz. Panel, admin, dasturchi va loyiha domenlari, kirish domeni va boshqa sozlamalar saqlanib qoladi.
+          Token muddati tugagan, o'chirilgan yoki boshqa Cloudflare akkauntiga o'tmoqchi bo'lsangiz. Yangi token barcha tekshiruvlardan o'tmaguncha hech narsa o'zgarmaydi.
           {t.token_at ? <> Hozirgi token {ago(t.token_at)} saqlangan.</> : null}
         </p>
         <ol className="steps-list" style={{ fontSize: 14.5 }}>
-          <li>dash.cloudflare.com → <b>Manage Account → Account API Tokens → Create</b></li>
-          <li>Ruxsatlar: <span className="mono">Account · Cloudflare Tunnel · Edit</span>, <span className="mono">Zone · DNS · Edit</span>, <span className="mono">Zone · Zone · Edit</span>; ixtiyoriy: <span className="mono">Workers Scripts · Edit</span>, <span className="mono">Workers KV Storage · Edit</span> (uzilish ogohlantirishi uchun)</li>
-          <li>Zone Resources: <b>All zones</b> — barcha domenlaringiz ishlashi uchun</li>
+          <li>dash.cloudflare.com → Profil → <b>API tokens → Create Token</b> (yoki Manage Account → Account API Tokens)</li>
+          <li>Account policy: <span className="mono">Cloudflare Tunnel · Edit</span>; ixtiyoriy <span className="mono">Workers Scripts · Edit</span>, <span className="mono">Workers KV Storage · Edit</span></li>
+          <li>Zone policy, <b>All zones</b>: <span className="mono">Zone · Edit</span>, <span className="mono">DNS · Edit</span></li>
         </ol>
         <div className="field">
           <label htmlFor="et-token">Yangi API token</label>
           <input id="et-token" className="input mono" type="password" autoComplete="off" autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
-          <span className="hint">Token faqat serverda root huquqi bilan saqlanadi va panelga qaytarilmaydi. Yangi token tekshiruvdan o'tmasa, eskisi ishlashda davom etadi.</span>
+          <span className="hint">Token faqat serverda root huquqi bilan saqlanadi va panelga qaytarilmaydi.</span>
         </div>
         <div className="field">
           <label htmlFor="et-domain">Asosiy domen</label>
           <input id="et-domain" className="input" value={domain} onChange={(e) => setDomain(e.target.value)} />
-          <span className="hint">Odatda o'zgartirish shart emas. Yangi token bilan ko'rinadigan domenlardan biri bo'lishi kerak; tunnel o'sha-o'sha qoladi.</span>
+          <span className="hint">Yangi token ko'radigan domen. Boshqa domenga o'tsangiz, pastda hamma manzillarni unga ko'chirish mumkin; tunnel o'sha-o'sha qoladi.</span>
         </div>
+        {offered && (
+          <div className="ns-box">
+            <label style={{ display: 'flex', gap: 10, alignItems: 'center', fontWeight: 600 }}>
+              <input type="checkbox" checked={move} onChange={(e) => setMove(e.target.checked)} />
+              Barcha manzillarni yangi domenga ko'chirish
+            </label>
+            {move && <>
+              <div className="field">
+                <label htmlFor="et-from" style={{ fontSize: 14 }}>Eski domen</label>
+                <input id="et-from" className="input" value={from || guess} onChange={(e) => setFrom(e.target.value)} />
+              </div>
+              {plan.length > 0 ? <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {plan.map(([a, b]) => <span key={a} className="mono" style={{ fontSize: 13.5 }}><span className="dim">{a}</span> → <b>{b}</b></span>)}
+              </div> : <span className="hint">Bu domendagi manzil yo'q.</span>}
+              {loginMoves && <span className="hint" style={{ color: 'var(--warn-text)' }}>
+                <AlertTriangle size={14} style={{ verticalAlign: -2 }} /> Kirish domeni <b>{newLogin}</b> bo'ladi. Saqlagach GitHub OAuth App'da callback URL'ni <span className="mono">{callback(newLogin)}</span> ga almashtirasiz va yangi manzilda qayta kirasiz.
+              </span>}
+            </>}
+            {!move && <span className="hint" style={{ color: 'var(--warn-text)' }}>Ko'chirmasangiz, eski domendagi manzillar yangi token bilan ishlamaydi va saqlash rad etiladi.</span>}
+          </div>
+        )}
         {err && <div className="notice notice-bad" role="alert">{err}</div>}
         <div style={{ display: 'flex', gap: 10, justifyContent: 'space-between' }}>
           <button type="button" className="btn" onClick={onClose}>Bekor qilish</button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !token.trim() || !HOST_RE.test(d)}><KeyRound size={16} />{busy ? 'Tekshirilmoqda… (1 daqiqagacha)' : 'Saqlash'}</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !token.trim() || !HOST_RE.test(d)}><KeyRound size={16} />{busy ? 'Tekshirilmoqda… (1 daqiqagacha)' : moving ? "Saqlash va ko'chirish" : 'Saqlash'}</button>
         </div>
       </form>
     </Modal>
