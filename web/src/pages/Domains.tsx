@@ -315,7 +315,14 @@ function SitesEditor({ t, onSaved }: { t: Tunnel; onSaved: () => void }) {
   }
   async function save() {
     setBusy(true); setMsg(null);
-    try { await post('/api/v1/tunnel/sites', { sites: clean, login_host: loginHost }); setMsg({ ok: true, text: 'Saqlandi — DNS va tunnel yangilandi (1–2 daqiqada ishlaydi)' }); onSaved(); }
+    try {
+      const r = await post<{ dns?: { skipped?: string[] } }>('/api/v1/tunnel/sites', { sites: clean, login_host: loginHost });
+      const skipped = r.dns?.skipped || [];
+      setMsg(skipped.length
+        ? { ok: false, text: `Saqlandi, lekin Cloudflare'da bu nomlarda boshqa DNS yozuvi bor (masalan registratorning A yozuvi), shuning uchun ular hali ochilmaydi: ${skipped.join(', ')}. Cloudflare → DNS → Records'da shu nomdagi yozuvlarni o'chiring va bu yerda yana Saqlash bosing.` }
+        : { ok: true, text: 'Saqlandi — DNS va tunnel yangilandi (1–2 daqiqada ishlaydi)' });
+      onSaved();
+    }
     catch (e) { setMsg({ ok: false, text: errText(e) }); } finally { setBusy(false); }
   }
   const callback = `https://${loginHost || '…'}/auth/github/callback`;
@@ -365,7 +372,7 @@ function SitesEditor({ t, onSaved }: { t: Tunnel; onSaved: () => void }) {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 14 }}>
           {(Object.keys(PAGES) as Page[]).map((p) => <button key={p} className="btn" onClick={() => add(p)}><Plus size={18} />{PAGES[p].label}</button>)}
           <span className="grow" />
-          <button className="btn btn-primary" disabled={busy || bad || !dirty} onClick={save}><Save size={18} />{busy ? 'Saqlanmoqda…' : 'Saqlash'}</button>
+          <button className="btn btn-primary" disabled={busy || bad || (!dirty && msg?.ok !== false)} onClick={save}><Save size={18} />{busy ? 'Saqlanmoqda…' : 'Saqlash'}</button>
         </div>
         {rows.length > 0 && !loginHost && <div className="hint" style={{ marginTop: 8, color: 'var(--warn-text)' }}>Kirish domenini tanlang (umumiy yoki admin panel) — aks holda internetdan login ishlamaydi.</div>}
         <Msg msg={msg} />

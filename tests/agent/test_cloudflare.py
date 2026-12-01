@@ -239,6 +239,18 @@ def test_sync_removes_only_own_records_and_never_overwrites_foreign(env):
     assert set(api.dns) == {"panel.example.uz", "hooks.example.uz", "shop.example.uz"}
 
 
+def test_parked_bare_domain_is_reported_not_overwritten(env):
+    """A registrar's A record on the bare domain: the panel can't take it until the owner deletes it."""
+    api = FakeAPI(access=False)
+    cfm.setup(TOKEN, "example.uz", [], sites=[], requester=api)
+    api.dns["example.uz"] = {"id": "parked", "name": "example.uz", "type": "A", "content": "5.6.7.8", "comment": ""}
+    out = cfm.set_sites([{"host": "example.uz", "page": "panel"}], "example.uz", requester=api)
+    assert out["dns"]["skipped"] == ["example.uz"] and api.dns["example.uz"]["content"] == "5.6.7.8"
+    del api.dns["example.uz"]  # the owner removed it in Cloudflare
+    out = cfm.sync(requester=api)
+    assert "example.uz" in out["dns"]["created"] and api.dns["example.uz"]["comment"] == "mirkomil"
+
+
 def test_setup_errors_are_clear(env):
     with pytest.raises(CFError, match="topilmadi"):
         cfm.setup(TOKEN, "example.uz", ["a@b.uz"], requester=FakeAPI(zone_found=False))

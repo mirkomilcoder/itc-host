@@ -177,28 +177,31 @@ class CF:
 
     # ---- DNS (only our own records) ----
     def dns_records(self, zone: str) -> list[dict[str, Any]]:
-        return self.req("GET", f"/zones/{zone}/dns_records?type=CNAME&per_page=500", None) or []
+        # every type: an A/AAAA record (a registrar's parking page on the bare domain) blocks a CNAME too
+        return self.req("GET", f"/zones/{zone}/dns_records?per_page=500", None) or []
 
     def sync_dns(self, zone: str, tid: str, hosts: list[str], domain: str) -> dict[str, list[str]]:
         target = f"{tid}.cfargotunnel.com"
         # custom domains outside this zone are pointed by their owner (CNAME to <app>.<domain>)
         hosts = [h for h in hosts if h == domain or h.endswith("." + domain)]
-        records = {r["name"]: r for r in self.dns_records(zone)}
+        all_records = self.dns_records(zone)
+        records = {r["name"]: r for r in all_records if r.get("comment") == MARK}
+        foreign = {r["name"] for r in all_records if r.get("comment") != MARK}
         created, skipped, removed = [], [], []
         for h in hosts:
             r = records.get(h)
-            if r is None:
+            if h in foreign:
+                skipped.append(h)  # someone else's record: never overwrite
+            elif r is None:
                 self.req("POST", f"/zones/{zone}/dns_records",
                          {"type": "CNAME", "name": h, "content": target, "proxied": True, "comment": MARK})
                 created.append(h)
-            elif r.get("comment") == MARK and r.get("content") != target:
+            elif r.get("content") != target:
                 self.req("PUT", f"/zones/{zone}/dns_records/{r['id']}",
                          {"type": "CNAME", "name": h, "content": target, "proxied": True, "comment": MARK})
                 created.append(h)
-            elif r.get("comment") != MARK:
-                skipped.append(h)  # someone else's record: never overwrite
         for name, r in records.items():
-            if r.get("comment") == MARK and name not in hosts:
+            if name not in hosts:
                 self.req("DELETE", f"/zones/{zone}/dns_records/{r['id']}", None)
                 removed.append(name)
         return {"created": created, "skipped": skipped, "removed": removed}
