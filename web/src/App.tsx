@@ -153,16 +153,26 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
     .map(([title, items]) => [title, items.filter(([to, , , need]) => can(need) && !(pub && TAILNET_PAGES.includes(to)))] as const)
     .filter(([, items]) => items.length > 0);
   const status = useData<Status>(admin ? '/api/v1/status' : null, undefined, 15000);
-  const bad = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit').length ?? 0;
+  const warns = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit') ?? [];
+  const bad = warns.length;
+  // the red dot means "something new": opening Hodisalar marks today's warnings as seen; a new or worse one brings it back
+  const warnKey = warns.map((c) => `${c.id}:${c.severity}`).sort().join(',');
+  const [seen, setSeen] = useState(() => { try { return localStorage.getItem('itc_seen_alerts') || ''; } catch { return ''; } });
+  const markSeen = (k: string) => { setSeen(k); try { localStorage.setItem('itc_seen_alerts', k); } catch { /* private mode */ } };
+  const unseen = bad > 0 && warnKey !== seen;
   // a project, a service and the new-service flow all live under "Loyihalar"
   const active = path === '/' ? '/' : path.startsWith('/admin/') ? path : /^\/(project|new)(\/|$)/.test(path) ? '/projects' : '/' + path.split('/')[1];
   const navBtn = ([to, label, Icon]: NavItem) => (
     <button key={to} className="nav-item" aria-current={active === to ? 'page' : undefined} onClick={() => navigate(to)}>
       <Icon size={22} strokeWidth={1.9} /><span className="truncate">{label}</span>
-      {to === '/monitoring' && bad > 0 && <span className="badge-dot">{bad}</span>}
+      {to === '/monitoring' && unseen && <span className="badge-dot">{bad}</span>}
     </button>
   );
   useEffect(() => setOpen(false), [path]);
+  useEffect(() => {
+    if (!status.data) return;
+    if (path === '/monitoring' || bad === 0) { if (seen !== warnKey) markSeen(warnKey); }
+  }, [path, warnKey, bad, seen, status.data]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { startPresence(); return stopPresence; }, []);
   useEffect(() => { if (!admin || status.data || status.error) hideSplash(); }, [admin, status.data, status.error]);
 
@@ -219,7 +229,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
             <input id="gq" name="q" placeholder="Qidiruv… (loyiha, bo'lim)" autoComplete="off" />
           </form>
           <span className="grow" />
-          {admin && can('monitoring') && <button className="icon-btn" aria-label="Hodisalar" onClick={() => navigate('/monitoring')}><Bell size={20} />{bad > 0 && <span className="dot-red" />}</button>}
+          {admin && can('monitoring') && <button className="icon-btn" aria-label="Hodisalar" onClick={() => { markSeen(warnKey); navigate('/monitoring'); }}><Bell size={20} />{unseen && <span className="dot-red" />}</button>}
           <button className="user-pill" onClick={() => navigate('/profile')} aria-label="Profil">
             <span className="avatar">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</span>
             <span className="user-name truncate" style={{ maxWidth: 160 }}>{u.name}</span>
