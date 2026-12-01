@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
-  BookOpen, Box, Cpu, FileText, GitBranch, GitCommitHorizontal, HardDrive, KeyRound, MemoryStick, Pause, Play, Rocket,
-  Send, SquareTerminal, Zap,
+  BookOpen, Box, Cpu, FileText, GitBranch, GitCommitHorizontal, HardDrive, History, KeyRound, MemoryStick, Pause, Pencil, Play, Rocket,
+  Send, SquareTerminal, XCircle, Zap,
 } from 'lucide-react';
-import { get, type App, type AppDetail, type Deploy, type Usage } from '../api';
+import { get, type App, type AppDetail, type AuditRow, type Deploy, type Usage } from '../api';
 import { useSession } from '../App';
-import { ago, bytes, useData } from '../data';
+import { ago, bytes, stamp, useData } from '../data';
+import { ACTION } from './Profile';
 import { Card, Empty, ErrorBox, navigate, PageHead, SkelRows, StateChip } from '../ui';
 import { trigger } from './project/deploy';
 
@@ -64,6 +65,66 @@ export function DevDeploys() {
             </button>
           ))}
       </Card>
+    </>
+  );
+}
+
+type ActKind = 'all' | 'deploy' | 'change' | 'failed';
+const kindOfAct = (a: AuditRow): ActKind => (/deploy$|rollback$|control$/.test(a.action) ? 'deploy' : 'change');
+const dayOf = (ts: number) => {
+  const d = new Date(ts * 1000), today = new Date();
+  const y = new Date(); y.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return 'Bugun';
+  if (d.toDateString() === y.toDateString()) return 'Kecha';
+  return d.toLocaleDateString('uz-UZ', { day: 'numeric', month: 'long', year: 'numeric' });
+};
+
+/** Everything the user did in the panel — deploys, settings, projects — by day, newest first. */
+export function DevActivity() {
+  const act = useData<{ audit: AuditRow[] }>('/api/me/activity?limit=300', undefined, 20000);
+  const [filter, setFilter] = useState<ActKind>('all');
+  const rows = act.data?.audit ?? [];
+  const shown = rows.filter((a) => filter === 'all' || (filter === 'failed' ? !a.ok : kindOfAct(a) === filter));
+  const days: [string, AuditRow[]][] = [];
+  for (const a of shown) {
+    const d = dayOf(a.ts);
+    if (days[days.length - 1]?.[0] === d) days[days.length - 1][1].push(a); else days.push([d, [a]]);
+  }
+  const bad = rows.filter((a) => !a.ok).length;
+  // the service a row is about, when there is one: "apps/<name>/…" or a bare name
+  const appOf = (a: AuditRow) => a.target.match(/^apps\/([a-z0-9-]+)/)?.[1];
+  return (
+    <>
+      <PageHead icon={History} title="Faollik" sub="Panelda nima qilganingiz: deploylar, sozlamalar, loyihalar. Har 20 soniyada yangilanadi.">
+        <div className="seg" role="tablist">
+          {([['all', 'Hammasi'], ['deploy', 'Deploylar'], ['change', "O'zgarishlar"], ['failed', `Xatolar · ${bad}`]] as const).map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}>{l}</button>
+          ))}
+        </div>
+      </PageHead>
+      {act.error && <ErrorBox error={act.error} onRetry={act.reload} />}
+      {!act.data ? <Card><SkelRows n={6} h={48} /></Card> : shown.length === 0 ? (
+        <Card><Empty icon={History} title="Hali faollik yo'q"><span>Deploy qilsangiz yoki sozlamani o'zgartirsangiz, shu yerda ko'rinadi.</span></Empty></Card>
+      ) : days.map(([d, list]) => (
+        <section key={d} className="act-day">
+          <div className="act-day-h">{d}</div>
+          <Card>
+            {list.map((a) => {
+              const app = appOf(a);
+              return (
+                <button key={a.id} className="row-line list-btn act-row" disabled={!app} onClick={() => app && navigate(`/projects/${app}`)}>
+                  <span className={`act-ico ${a.ok ? kindOfAct(a) : 'bad'}`}>{!a.ok ? <XCircle size={15} /> : kindOfAct(a) === 'deploy' ? <Rocket size={15} /> : <Pencil size={15} />}</span>
+                  <span className="grow" style={{ minWidth: 0 }}>
+                    <b className="truncate" style={{ display: 'block', fontWeight: 500 }}>{ACTION[a.action] || a.action}{!a.ok && <span className="act-fail"> · bajarilmadi</span>}</b>
+                    {(app || a.target) && <span className="dim truncate mono" style={{ display: 'block', fontSize: 12.5 }}>{app || a.target}</span>}
+                  </span>
+                  <span className="dim" style={{ whiteSpace: 'nowrap', fontSize: 13 }} title={stamp(a.ts)}>{new Date(a.ts * 1000).toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' })}</span>
+                </button>
+              );
+            })}
+          </Card>
+        </section>
+      ))}
     </>
   );
 }

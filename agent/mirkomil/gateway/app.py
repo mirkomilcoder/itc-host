@@ -719,7 +719,11 @@ async def api_me_end_others(req: web.Request) -> web.Response:
 
 
 async def api_me_activity(req: web.Request) -> web.Response:
-    return web.json_response({"audit": req.app[K_PEOPLE].audit(50, gh_id=req[K_SESS].gh_id)})
+    try:
+        n = min(300, max(1, int(req.query.get("limit", "50"))))
+    except ValueError:
+        n = 50
+    return web.json_response({"audit": req.app[K_PEOPLE].audit(n, gh_id=req[K_SESS].gh_id)})
 
 
 async def api_sessions(req: web.Request) -> web.Response:

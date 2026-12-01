@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, ArrowLeftRight, Bell, BookOpen, Bot, ChevronsUpDown, Database, FileText, FolderKanban, FolderOpen, Gauge, Globe, LayoutGrid, Lock,
+  Activity, ArrowLeftRight, Bell, BookOpen, Bot, ChevronsUpDown, Database, FileText, FolderKanban, FolderOpen, Gauge, Globe, History, LayoutGrid, Lock,
   LogOut, Menu, Monitor, Moon, Plus, Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, Sun, UserCog, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo, type Status } from './api';
@@ -31,7 +31,7 @@ const DevDeploys = lazy(() => import('./pages/DevPages').then((m) => ({ default:
 const DevLogs = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevLogs })));
 const DevUsage = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevUsage })));
 const DevGuide = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevGuide })));
-const DevDatabases = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevDatabases })));
+const DevActivity = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevActivity })));
 const DevDomains = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevDomains })));
 const DevServer = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevServer })));
 const DevTeam = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevTeam })));
@@ -57,7 +57,7 @@ type MenuItem = [string, string, LucideIcon, Need, string?];
 /** Developer panel (also the staff's own work area): their services, their server, their share. */
 const DEV_MENU: MenuItem[] = [
   ['/', 'Loyihalar', LayoutGrid, null], ['/deploys', 'Deploylar', Rocket, null], ['/logs', 'Loglar', FileText, null],
-  ['/databases', "Ma'lumotlar bazalari", Database, null], ['/domains', 'Domenlar', Globe, null],
+  ['/domains', 'Domenlar', Globe, null], ['/activity', 'Faollik', History, null],
   ['/server', 'Mening serverim', Server, null, 'Infratuzilma'], ['/usage', 'Resurslar', Gauge, null], ['/terminal', 'Terminal', SquareTerminal, null],
   ['/team', 'Jamoa', Users, null, 'Hisob'], ['/profile', 'Sozlamalar', Settings, null],
 ];
@@ -106,7 +106,7 @@ function route(path: string, admin: boolean, can: (need: Need) => boolean): Reac
     case '/': case '/projects': return <Home_ />;
     case '/deploys': return <DevDeploys />;
     case '/logs': return <DevLogs />;
-    case '/databases': return <DevDatabases />;
+    case '/activity': return <DevActivity />;
     case '/domains': return <DevDomains />;
     case '/server': return <DevServer />;
     case '/usage': return <DevUsage />;
@@ -147,7 +147,7 @@ function PageFallback() {
 
 const MODES: [ThemePref, string, LucideIcon][] = [['dark', "Qorong'i", Moon], ['light', "Yorug'", Sun], ['system', 'Tizim', Monitor]];
 
-/** The account button at the top of the sidebar: profile, theme, sign out. */
+/** The account button at the bottom of the sidebar: profile, theme, sign out. */
 function AccountMenu({ onLogout }: { onLogout: () => void }) {
   const u = useSession().user;
   const [open, setOpen] = useState(false);
@@ -216,6 +216,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
       {to === '/admin/monitoring' && unseen && <span className="badge-dot">{bad}</span>}
     </button>
   );
+  useEffect(() => { if (path === '/databases') { history.replaceState(null, '', '/'); dispatchEvent(new PopStateEvent('popstate')); } }, [path]);
   useEffect(() => { if (admin && MOVED[path]) { history.replaceState(null, '', MOVED[path]); dispatchEvent(new PopStateEvent('popstate')); } }, [admin, path]);
   // staff start in the admin panel; their own work area is one click away
   useEffect(() => {
@@ -265,7 +266,6 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
       {busy && <div className="topline" aria-hidden="true" />}
       <nav className={`side ${open ? 'open' : ''}`} aria-label="Asosiy menyu">
         <Link to={adminView ? '/admin' : '/'} className="brand"><Logo size={38} /><b>ITC-<span>HOST</span></b>{adminView && <span className="brand-tag">Admin</span>}</Link>
-        <AccountMenu onLogout={onLogout} />
         <div className="side-scroll">
           {menu.map(([to, l, I, , sec]) => (
             <div key={to} className="nav-group">
@@ -299,6 +299,8 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           {admin ? <a className="nav-item nav-dim" href={GUIDE} target="_blank" rel="noopener noreferrer"><BookOpen size={18} strokeWidth={1.8} />Qo'llanma</a>
             : navBtn(['/guide', "Qo'llanma", BookOpen])}
         </div>
+        {/* who is signed in sits at the bottom, like Railway and Vercel; its menu opens upward */}
+        <AccountMenu onLogout={onLogout} />
       </nav>
       <div className={`scrim ${open ? 'on' : ''}`} onClick={() => setOpen(false)} aria-hidden="true" />
 

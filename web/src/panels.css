@@ -307,3 +307,18 @@ button.pick-row:hover:not(:disabled) { background: var(--hover); }
 .num-field { display: inline-flex; flex-direction: column; gap: 4px; min-width: 0; }
 .num-field input[aria-invalid='true'] { border-color: var(--bad); }
 .num-hint { font-size: 12px; color: var(--bad-text); }
+
+/* the account button now sits at the bottom of the sidebar: its menu opens upward */
+.side > .acct { margin-top: -10px; }
+.side > .acct .acct-menu { top: auto; bottom: calc(100% + 6px); animation: acct-up .16s ease both; }
+@keyframes acct-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* Faollik: the user's own actions, by day */
+.act-day { display: flex; flex-direction: column; gap: 8px; }
+.act-day-h { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); padding-left: 2px; }
+.act-row:disabled { cursor: default; opacity: 1; }
+.act-row:disabled:hover { background: none; }
+.act-ico { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--hover); color: var(--muted); }
+.act-ico.deploy { background: var(--accent-soft); color: var(--accent-text); }
+.act-ico.bad { background: var(--bad-bg); color: var(--bad-text); }
+.act-fail { color: var(--bad-text); font-weight: 400; }

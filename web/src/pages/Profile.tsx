@@ -9,12 +9,14 @@ import { ConnectNotice, connectUrl } from './GitHubRepos';
 
 interface MySession { created: number; last_seen: number; ip: string; ua: string; current: boolean }
 
-const ACTION: Record<string, string> = {
+export const ACTION: Record<string, string> = {
   login: 'Panelga kirdi', 'login.denied': 'Kirish rad etildi', 'terminal.open': 'Terminal ochdi', 'profile.logout_others': 'Boshqa qurilmalardan chiqdi',
   'api.deploy': 'Deploy qildi', 'api.control': 'Ilovani boshqardi', 'api.rollback': 'Orqaga qaytardi', 'api.apps': 'Loyiha yaratdi', 'api.env': "O'zgaruvchilarni o'zgartirdi",
   'dev.add': "Dasturchi qo'shdi", 'dev.update': 'Dasturchini sozladi', 'dev.remove': "Dasturchini o'chirdi", 'project.share': 'Loyiha ulashdi',
   'admin.add': "Admin qo'shdi", 'admin.remove': 'Adminni olib tashladi', 'github.connect': "GitHub'ni uladi", 'github.disconnect': "GitHub'ni uzdi",
-  'github.deploykey': "Repoga deploy kaliti qo'shdi",
+  'github.deploykey': "Repoga deploy kaliti qo'shdi", 'api.settings': "Sozlamalarni o'zgartirdi", 'api.delete': "O'chirdi",
+  'api.databases': 'Baza yaratdi', 'api.attach': 'Bazani uladi', 'project.create': 'Loyiha ochdi', 'project.rename': "Loyiha nomini o'zgartirdi",
+  'project.delete': "Loyihani o'chirdi", 'project.place': "Servisni ko'chirdi", 'project.env.add': "Muhit qo'shdi", 'api.domains': 'Domen sozladi',
 };
 const MODES: [ThemePref, string, string][] = [
   ['dark', "Qorong'i", 'linear-gradient(135deg,#0A0A0D 50%,#17171D 50%)'],
