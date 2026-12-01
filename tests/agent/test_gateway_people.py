@@ -474,3 +474,44 @@ def test_itc_command_socket_maps_linux_user_to_developer(tmp_path, monkeypatch):
             r = await c.get("/api/me/members")
             assert r.status == 403, uid
     run(tmp_path, s)
+
+
+def test_cron_jobs_only_for_deployers(tmp_path, monkeypatch):
+    from mirkomil.gateway import cron
+
+    ran = []
+
+    async def fake_runner(app_name, cmd):
+        ran.append((app_name, cmd))
+        return 0, "ok\n"
+    monkeypatch.setattr(gw, "cron_runner", fake_runner)
+    assert cron.parse("*/15 9-18 * * 1-5") and not cron.parse("61 * * * *") and not cron.parse("* * *")
+
+    async def s(app, c):
+        dtok, dcsrf = as_dev(app, {"shop": "deploy", "blog": "view"})
+        ck, h = {gw.COOKIE: dtok}, {"Origin": ORIGIN, gw.CSRF_HEADER: dcsrf}
+        job = {"app": "shop", "name": "Tozalash", "cmd": "python manage.py clearsessions", "schedule": "0 3 * * *"}
+        r = await c.post("/api/me/cron", cookies=ck, headers=h, json={**job, "app": "blog"})
+        assert r.status == 403  # only viewing that one
+        r = await c.post("/api/me/cron", cookies=ck, headers=h, json={**job, "schedule": "every day"})
+        assert r.status == 400
+        r = await c.post("/api/me/cron", cookies=ck, headers=h, json=job)
+        j = (await r.json())["job"]
+        assert j["enabled"] and j["next_at"]
+        r = await c.post(f"/api/me/cron/{j['id']}/run", cookies=ck, headers=h)
+        assert r.status == 200
+        await asyncio.sleep(0.1)
+        assert ran == [("shop", "python manage.py clearsessions")]
+        r = await c.get("/api/me/cron", cookies=ck)
+        [got] = (await r.json())["jobs"]
+        assert got["last_code"] == 0 and got["last_out"] == "ok\n"
+        r = await c.post(f"/api/me/cron/{j['id']}", cookies=ck, headers=h, json={"enabled": False})
+        assert (await r.json())["job"]["next_at"] is None
+        app[gw.K_PEOPLE].share("shop", DEV, "view")
+        r = await c.post(f"/api/me/cron/{j['id']}/delete", cookies=ck, headers=h)
+        assert r.status == 404
+        # notification choices are per person
+        r = await c.post("/api/me/notify", cookies=ck, headers=h, json={"failures_only": True, "evil": 1})
+        p = (await r.json())["prefs"]
+        assert p["failures_only"] and p["deploys"] and "evil" not in p
+    run(tmp_path, s)

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy, Github, KeyRound, RefreshCw, Save, Search, Square, Trash2, Webhook } from 'lucide-react';
+import {
+  AlarmClock, Box, Copy, Cpu, GitBranch, Github, Globe, Info, KeyRound, RefreshCw, Save, Search, Square, Trash2, TriangleAlert, Variable, Webhook, type LucideIcon,
+} from 'lucide-react';
 import { get, post } from '../../api';
 import { useSession } from '../../App';
 import { ago, stamp } from '../../data';
@@ -8,6 +10,7 @@ import { memText, planOf, PLANS } from '../../plans';
 import { MoveDialog, placeOf } from '../groups';
 import type { ProjectCtx } from '../Project';
 import { Block, Confirm, Flash, Row } from './parts';
+import { CronList } from '../DevTools';
 
 const TYPES: [string, string][] = [
   ['', 'Avtomatik aniqlash'], ['django', 'Django'], ['fastapi', 'FastAPI'], ['flask', 'Flask'], ['node', 'Node.js'],
@@ -15,10 +18,36 @@ const TYPES: [string, string][] = [
 ];
 const SITE_REQUIRED = ['django', 'fastapi', 'flask', 'static'];
 // Railway's order: where the code comes from first, the dangerous part last
-const SECTIONS: [string, string][] = [
-  ['source', 'Manba'], ['build', 'Build'], ['network', 'Tarmoq'], ['resources', 'Resurslar'],
-  ['env', "O'zgaruvchilar"], ['general', 'Umumiy'], ['danger', 'Xavfli zona'],
+// Render's settings page: a small icon list on the left that follows you as you scroll
+const SECTIONS: [string, string, LucideIcon][] = [
+  ['source', 'Manba', GitBranch], ['build', 'Build', Box], ['network', 'Tarmoq', Globe], ['resources', 'Resurslar', Cpu],
+  ['env', "O'zgaruvchilar", Variable], ['cron', 'Rejali ishlar', AlarmClock], ['general', 'Umumiy', Info], ['danger', 'Xavfli zona', TriangleAlert],
 ];
+
+/** Which section is in view: the first one whose top has passed the upper third of the screen. */
+function useSpy(body: React.RefObject<HTMLDivElement | null>, ids: string[]): [string, (id: string) => void] {
+  const [on, setOn] = useState(ids[0]);
+  const lock = useRef(0);
+  useEffect(() => {
+    const els = ids.map((k) => body.current?.querySelector<HTMLElement>(`#s-${k}`)).filter(Boolean) as HTMLElement[];
+    if (!els.length) return;
+    const seen = new Map<string, boolean>();
+    const io = new IntersectionObserver((list) => {
+      list.forEach((e) => seen.set(e.target.id.slice(2), e.isIntersecting));
+      if (Date.now() < lock.current) return; // a click is scrolling there: don't flicker through the ones in between
+      const first = ids.find((k) => seen.get(k));
+      if (first) setOn(first);
+    }, { rootMargin: '-15% 0px -55% 0px' });
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [body, ids.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (id: string) => {
+    lock.current = Date.now() + 700;
+    setOn(id);
+    document.getElementById(`s-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  return [on, go];
+}
 
 interface Hook { enabled: boolean; url: string | null; deliveries: { ts: number; event: string; result: string; detail: string }[]; secret?: string }
 
@@ -122,6 +151,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
   const [q, setQ] = useState('');
   const [hidden, setHidden] = useState<string[]>([]);
   const body = useRef<HTMLDivElement>(null);
+  const [cur, goTo] = useSpy(body, SECTIONS.map(([k]) => k));
   useEffect(() => {
     const s = q.trim().toLowerCase();
     const off: string[] = [];
@@ -155,8 +185,10 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
         {q && <button className="linkish" onClick={() => setQ('')}>Tozalash</button>}
       </div>
       <nav className="settings-nav" aria-label="Sozlamalar bo'limlari">
-        {SECTIONS.map(([k, l]) => <a key={k} href={`#s-${k}`} className={`${k === 'danger' ? 'danger' : ''}${hidden.includes(k) ? ' off' : ''}`}
-          onClick={(e) => { e.preventDefault(); document.getElementById(`s-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{l}</a>)}
+        {SECTIONS.map(([k, l, Icon]) => (
+          <a key={k} href={`#s-${k}`} aria-current={cur === k ? 'true' : undefined} className={`${k === 'danger' ? 'danger' : ''}${hidden.includes(k) ? ' off' : ''}`}
+            onClick={(e) => { e.preventDefault(); goTo(k); }}><Icon size={16} strokeWidth={1.9} /><span>{l}</span></a>
+        ))}
       </nav>
       <div className="settings-body" ref={body}>
         {msg && <Flash msg={{ ...msg, text: errText(msg.text) }} onClose={() => setMsg(null)} />}
@@ -224,6 +256,10 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
 
         <div id="s-env"><Block title="O'zgaruvchilar">
           <Row label="Muhit o'zgaruvchilari" help="Konteynerga deploy paytida beriladi."><button className="linkish" onClick={() => c.go('variables')}>{a.env.length} ta o'zgaruvchi →</button></Row>
+        </Block></div>
+
+        <div id="s-cron"><Block flush title="Rejali ishlar" sub="Shu servis ichida jadval bo'yicha ishlaydigan buyruqlar: zaxira, hisobot, tozalash.">
+          <CronList app={a.name} />
         </Block></div>
 
         <div id="s-general"><Block title="Umumiy">

@@ -226,6 +226,23 @@ class Links:
     def all(self) -> dict[int, int]:
         return dict(self.db.execute("SELECT gh_id, chat_id FROM telegram").fetchall())
 
+    # what each person wants to hear about; the admin's bot settings still switch a kind off for everyone
+    PREFS = ("deploys", "failures_only", "alerts", "logins", "cron")
+    _PREF_DEFAULT = {"deploys": True, "failures_only": False, "alerts": True, "logins": True, "cron": True}
+
+    def prefs(self, gh_id: int) -> dict[str, bool]:
+        self.db.execute("CREATE TABLE IF NOT EXISTS notify_prefs (gh_id INTEGER PRIMARY KEY, doc TEXT)")
+        r = self.db.execute("SELECT doc FROM notify_prefs WHERE gh_id=?", (gh_id,)).fetchone()
+        try:
+            saved = json.loads(r[0]) if r else {}
+        except ValueError:
+            saved = {}
+        return {k: bool(saved.get(k, d)) for k, d in self._PREF_DEFAULT.items()}
+
+    def set_prefs(self, gh_id: int, changes: dict[str, bool]) -> None:
+        p = {**self.prefs(gh_id), **{k: bool(v) for k, v in changes.items() if k in self.PREFS}}
+        self.db.execute("INSERT OR REPLACE INTO notify_prefs VALUES (?,?)", (gh_id, json.dumps(p)))
+
 
 class Bot:
     def __init__(self, state_dir: Path, people, links: Links, agent_get: AgentGet,
@@ -650,9 +667,15 @@ class Bot:
                 continue
             if not app and not is_alert:
                 continue  # routine admin actions stay in the panel
-            to: set[int] = set(self._admin_chats())
+            who = {g for g in links if self.role_of(g) == "admin"}
             if app:
-                to |= {links[g] for g in links if self.people.role_in(app, g) is not None and self.role_of(g)}
+                who |= {g for g in links if self.people.role_in(app, g) is not None and self.role_of(g)}
+            to: set[int] = set()
+            for g in who:
+                p = self.links.prefs(g)
+                if (is_alert and not p["alerts"]) or (app and not is_alert and (not p["deploys"] or (p["failures_only"] and sev == "info"))):
+                    continue
+                to.add(links[g])
             text = f"{SEV_ICON.get(sev, '•')} <b>{e(ev.get('title', ''))}</b>"
             if ev.get("detail"):
                 text += f"\n{e(str(ev['detail'])[:600])}"
@@ -668,5 +691,16 @@ class Bot:
         if not self._active() or not self.notify_conf()["logins"]:
             return
         link = self.links.of_user(gh_id)
-        if link:
+        if link and self.links.prefs(gh_id)["logins"]:
             await self.send(link["chat_id"], f"🔐 Panelga yangi kirish: {e(where)}\nSiz bo'lmasangiz — Profil → <b>Boshqalaridan chiqish</b>.")
+
+    async def notify_cron(self, job: dict, code: int, tail: str) -> None:
+        """A scheduled job failed: tell whoever made it (if they want to hear about it)."""
+        gh = job.get("created_by")
+        if not self._active() or not gh:
+            return
+        link = self.links.of_user(int(gh))
+        if not link or not self.links.prefs(int(gh))["cron"]:
+            return
+        await self.send(link["chat_id"], f"⏰ <b>Rejali ish xato bilan tugadi</b>: {e(job['name'])}\n"
+                                         f"📁 {e(job['app'])} · kod {code}\n<code>{e(tail[-400:])}</code>")

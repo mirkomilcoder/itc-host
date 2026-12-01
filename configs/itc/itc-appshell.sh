@@ -5,7 +5,8 @@
 # Runs as root through one sudoers rule for the panel gateway's user; the gateway decides WHO may
 # open which project, this script only validates the name and finds the container.
 #
-#   itc-appshell <app>
+#   itc-appshell <app>              interactive shell
+#   itc-appshell <app> --run <cmd>  one command, no tty, 10 minute limit (scheduled jobs)
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -22,6 +23,11 @@ name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["contain
 if [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != "true" ]]; then
   printf '\r\n  Konteyner ishlamayapti — loyihani ishga tushiring yoki qayta Deploy qiling.\r\n\r\n'
   sleep 2; exit 3
+fi
+if [[ "${2:-}" == "--run" ]]; then  # one command for a scheduled job: no tty, 10 minute limit
+  cmd="${3:-}"
+  [[ -n "$cmd" && ${#cmd} -le 500 ]] || die "bad command"
+  exec timeout 600 docker exec -i "$name" sh -c "$cmd" </dev/null
 fi
 printf '\r\n  ITC-HOST · \033[1;35m%s\033[0m konteyneri ichidasiz. Chiqish: exit\r\n\r\n' "$app"
 exec docker exec -it -e TERM=xterm-256color -e COLORTERM=truecolor "$name" \

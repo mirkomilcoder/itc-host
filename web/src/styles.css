@@ -817,3 +817,10 @@ select.pv-env { cursor: pointer; }
 .ac-danger { border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
 .ac-dng, .btn-danger-ghost { color: var(--bad-text); }
 @media (max-width: 760px) { .ac-side { max-width: none; height: auto; position: static; border-right: 0; border-bottom: 1px solid var(--line); } .ac-main { padding: 24px 16px; } }
+
+/* the current page's menu item gets an accent bar that grows in — the eye follows where you went */
+.nav-item { position: relative; }
+.nav-item[aria-current='page']::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--accent); animation: navbar .28s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes navbar { from { transform: scaleY(0); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .nav-item[aria-current='page']::before { animation: none; } }

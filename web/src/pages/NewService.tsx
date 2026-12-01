@@ -24,6 +24,7 @@ const RUNTIMES: Record<Kind, [string, string][]> = {
 /** Instance sizes, like Render's instance types; anything above the developer's share is greyed out. */
 
 const envQuery = () => new URLSearchParams(location.search).get('env') || '';
+const qs = { get: (k: string) => new URLSearchParams(location.search).get(k) };
 
 /** One Render-style form section: title and explanation on the left, controls on the right. */
 function Row({ title, about, children }: { title: string; about?: ReactNode; children: ReactNode }) {
@@ -87,11 +88,13 @@ function NewServiceForm({ kind }: { kind: Kind }) {
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('main');
   const [rootDir, setRootDir] = useState('');
-  const [type, setType] = useState(RUNTIMES[kind][0][0]);
+  // a template (Shablonlar) opens this form with the runtime and starter variables filled in
+  const [type, setType] = useState(() => { const t = qs.get('type'); return RUNTIMES[kind].some(([v]) => v === t) ? t! : RUNTIMES[kind][0][0]; });
   const [size, setSize] = useState(() => Math.max(0, ...PLANS.map((p, i) => (p.mem <= 512 && fits(p) ? i : 0))));
   const [env, setEnv] = useState(envQuery());
   const groups = useData<{ projects: Group[] }>('/api/projects');
-  const [vars, setVars] = useState<[string, string][]>([]);
+  const [vars, setVars] = useState<[string, string][]>(() => (qs.get('vars') || '').split(';').filter((x) => x.includes('='))
+    .map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)] as [string, string]));
   const [auto, setAuto] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);

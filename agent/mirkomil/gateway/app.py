@@ -29,6 +29,8 @@ from .ghlink import GitHubLinks
 from .groups import DEV_MAX_GROUPS, Groups, clean_name
 from .people import LEVELS, MEMBER_ROLES, PERMS, People, clean_perms
 from .bot import Bot, Links
+from . import cron as cronmod
+from .cron import Cron
 from .presence import Presence
 from .sites import Site, Sites
 from .sessions import Session, SessionStore
@@ -57,6 +59,7 @@ K_SITES = web.AppKey("sites", Sites)
 K_HANDOFF = web.AppKey("handoff", dict)
 K_TASKS = web.AppKey("tasks", list)
 K_BOT = web.AppKey("bot", Bot)
+K_CRON = web.AppKey("cron", Cron)
 K_GH = web.AppKey("github", GitHubLinks)
 K_STATES = web.AppKey("states", OAuthStates)
 K_LIMIT = web.AppKey("limit", RateLimiter)
@@ -726,6 +729,116 @@ async def api_me_activity(req: web.Request) -> web.Response:
     return web.json_response({"audit": req.app[K_PEOPLE].audit(n, gh_id=req[K_SESS].gh_id)})
 
 
+# ---------------------------------------------------------------- scheduled jobs (cron)
+
+def _cron_apps(req: web.Request) -> set[str] | None:
+    """Services whose jobs this user may see (None = all, for staff)."""
+    if req[K_ROLE] == "admin":
+        return None
+    return set(req.app[K_PEOPLE].projects_of(req[K_SESS].gh_id))
+
+
+def _cron_can_edit(req: web.Request, app_name: str) -> bool:
+    return req[K_ROLE] == "admin" or req.app[K_PEOPLE].role_in(app_name, req[K_SESS].gh_id) in ("owner", "deploy")
+
+
+def _cron_job(req: web.Request) -> dict:
+    job = req.app[K_CRON].get(int(req.match_info["jid"]))
+    if not job or not _cron_can_edit(req, job["app"]):
+        raise jerr(web.HTTPNotFound, "job")
+    return job
+
+
+def _cron_fields(doc: dict, partial: bool) -> dict:
+    out: dict = {}
+    if "name" in doc or not partial:
+        name = clean_name(doc.get("name"))
+        if not name:
+            raise jerr(web.HTTPBadRequest, "name")
+        out["name"] = name
+    if "cmd" in doc or not partial:
+        cmd = str(doc.get("cmd") or "").strip()
+        if not cmd or len(cmd) > cronmod.CMD_MAX or "\n" in cmd or "\x00" in cmd:
+            raise jerr(web.HTTPBadRequest, "cmd")
+        out["cmd"] = cmd
+    if "schedule" in doc or not partial:
+        sched = " ".join(str(doc.get("schedule") or "").split())
+        if not cronmod.parse(sched):
+            raise jerr(web.HTTPBadRequest, "schedule")
+        out["schedule"] = sched
+    if "enabled" in doc:
+        out["enabled"] = bool(doc["enabled"])
+    return out
+
+
+async def cron_runner(app_name: str, cmd: str) -> tuple[int, str]:
+    if not Path(APPSHELL).exists():
+        return 1, "itc-appshell o'rnatilmagan"
+    proc = await asyncio.create_subprocess_exec("sudo", "-n", APPSHELL, app_name, "--run", cmd,
+                                                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), cronmod.RUN_TIMEOUT + 30)
+    except asyncio.TimeoutError:
+        proc.kill()
+        return 124, "vaqt tugadi (10 daqiqa)"
+    return proc.returncode or 0, out.decode("utf-8", "replace")
+
+
+async def api_cron_list(req: web.Request) -> web.Response:
+    return web.json_response({"jobs": req.app[K_CRON].list(_cron_apps(req))})
+
+
+async def api_cron_add(req: web.Request) -> web.Response:
+    doc = await _json(req)
+    app_name = str(doc.get("app", ""))
+    if not APP_NAME.match(app_name) or not _cron_can_edit(req, app_name):
+        raise jerr(web.HTTPForbidden, "project")
+    f = _cron_fields(doc, partial=False)
+    s: Session = req[K_SESS]
+    try:
+        jid = req.app[K_CRON].add(app_name, f["name"], f["cmd"], f["schedule"], s.gh_id, s.login)
+    except ValueError:
+        raise jerr(web.HTTPConflict, "too_many")
+    audit(req, "cron.add", app_name, f"{f['schedule']} · {f['cmd'][:80]}")
+    return web.json_response({"job": req.app[K_CRON].get(jid)})
+
+
+async def api_cron_update(req: web.Request) -> web.Response:
+    job = _cron_job(req)
+    f = _cron_fields(await _json(req), partial=True)
+    req.app[K_CRON].update(job["id"], **f)
+    audit(req, "cron.update", job["app"], job["name"])
+    return web.json_response({"job": req.app[K_CRON].get(job["id"])})
+
+
+async def api_cron_delete(req: web.Request) -> web.Response:
+    job = _cron_job(req)
+    req.app[K_CRON].delete(job["id"])
+    audit(req, "cron.delete", job["app"], job["name"])
+    return web.json_response({"ok": True})
+
+
+async def api_cron_run(req: web.Request) -> web.Response:
+    job = _cron_job(req)
+    if job["running"]:
+        raise jerr(web.HTTPConflict, "running")
+    audit(req, "cron.run", job["app"], job["name"])
+    t = asyncio.create_task(req.app[K_CRON].run(job["id"], cron_runner, req.app[K_BOT].notify_cron))
+    req.app[K_TASKS].append(t)
+    await asyncio.sleep(0.2)
+    return web.json_response({"job": req.app[K_CRON].get(job["id"])})
+
+
+async def api_me_notify(req: web.Request) -> web.Response:
+    links = req.app[K_BOT].links
+    gh = req[K_SESS].gh_id
+    if req.method == "POST":
+        doc = await _json(req)
+        links.set_prefs(gh, {k: bool(v) for k, v in doc.items() if k in Links.PREFS})
+        audit(req, "notify.prefs")
+    return web.json_response({"prefs": links.prefs(gh), "global": req.app[K_BOT].notify_conf()})
+
+
 async def api_sessions(req: web.Request) -> web.Response:
     return web.json_response({"sessions": req.app[K_SESSIONS].active()})
 
@@ -762,6 +875,7 @@ async def api_agent(req: web.Request) -> web.Response:
         if len(parts) == 3 and parts[0] == "apps" and parts[2] == "delete" and status < 400:
             req.app[K_PEOPLE].forget_app(parts[1])
             req.app[K_GROUPS].forget_app(parts[1])
+            req.app[K_CRON].forget_app(parts[1])
         if len(parts) == 3 and parts[0] == "databases" and parts[2] == "delete" and status < 400:
             req.app[K_GROUPS].place_db(parts[1], None)
         if tail == "databases" and status < 400:  # a new database goes straight onto its project's board
@@ -1511,6 +1625,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_SESSIONS] = SessionStore(cfg.state_dir / "sessions.db", cfg.idle_timeout, cfg.max_age)
     app[K_PEOPLE] = People(cfg.state_dir / "people.db")
     app[K_GROUPS] = Groups(app[K_PEOPLE].db)
+    app[K_CRON] = Cron(app[K_PEOPLE].db)
     app[K_PRESENCE] = Presence()
     app[K_SITES] = Sites(cfg.origin, cfg.state_dir / "sites.json")
     app[K_HANDOFF] = {}
@@ -1538,7 +1653,8 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     async def on_start(a: web.Application) -> None:
         a[K_AGENT] = ClientSession(connector=UnixConnector(path=cfg.agent_socket), timeout=ClientTimeout(total=60))
         a[K_HTTP] = ClientSession(timeout=GH_TIMEOUT, headers={"User-Agent": "ITC-HOST-gateway"})
-        a[K_TASKS] = [asyncio.create_task(refresh_sites(a))]
+        a[K_TASKS] = [asyncio.create_task(refresh_sites(a)),
+                      asyncio.create_task(a[K_CRON].loop(cron_runner, a[K_BOT].notify_cron))]
         if not getattr(cfg, "no_bot", False):
             a[K_TASKS].append(asyncio.create_task(a[K_BOT].run()))
 
@@ -1604,6 +1720,13 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/me/github/disconnect", api_me_github_disconnect)
     r.add_post("/api/me/sessions/end-others", api_me_end_others)
     r.add_get("/api/me/activity", api_me_activity)
+    r.add_get("/api/me/cron", api_cron_list)
+    r.add_post("/api/me/cron", api_cron_add)
+    r.add_post("/api/me/cron/{jid:[0-9]+}", api_cron_update)
+    r.add_post("/api/me/cron/{jid:[0-9]+}/delete", api_cron_delete)
+    r.add_post("/api/me/cron/{jid:[0-9]+}/run", api_cron_run)
+    r.add_get("/api/me/notify", api_me_notify)
+    r.add_post("/api/me/notify", api_me_notify)
     r.add_get("/api/logs", api_logs)
     r.add_get("/api/fs/list", api_fs_list)
     r.add_get("/api/fs/read", api_fs_read)

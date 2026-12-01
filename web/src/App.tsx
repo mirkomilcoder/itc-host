@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, ArrowLeftRight, Bell, BookOpen, Bot, ChevronsUpDown, Database, FileText, FolderKanban, FolderOpen, Gauge, Globe, History, LayoutGrid, Lock,
+  Activity, AlarmClock, ArrowLeftRight, Bell, BellRing, BookOpen, Boxes, Bot, ChevronsUpDown, Database, FileText, FolderKanban, FolderOpen, Gauge, Globe, History, LayoutGrid, Lock,
   LogOut, Menu, Monitor, Moon, Plus, Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, Sun, UserCog, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo, type Status } from './api';
@@ -32,6 +32,9 @@ const DevLogs = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.
 const DevUsage = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevUsage })));
 const DevGuide = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevGuide })));
 const DevActivity = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevActivity })));
+const DevTemplates = lazy(() => import('./pages/DevTools').then((m) => ({ default: m.DevTemplates })));
+const DevCron = lazy(() => import('./pages/DevTools').then((m) => ({ default: m.DevCron })));
+const DevNotify = lazy(() => import('./pages/DevTools').then((m) => ({ default: m.DevNotify })));
 const DevDomains = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevDomains })));
 const DevServer = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevServer })));
 const DevTeam = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevTeam })));
@@ -57,9 +60,9 @@ type MenuItem = [string, string, LucideIcon, Need, string?];
 /** Developer panel (also the staff's own work area): their services, their server, their share. */
 const DEV_MENU: MenuItem[] = [
   ['/', 'Loyihalar', LayoutGrid, null], ['/deploys', 'Deploylar', Rocket, null], ['/logs', 'Loglar', FileText, null],
-  ['/domains', 'Domenlar', Globe, null], ['/activity', 'Faollik', History, null],
+  ['/templates', 'Shablonlar', Boxes, null, 'Ishni tezlashtirish'], ['/cron', 'Rejali ishlar', AlarmClock, null], ['/domains', 'Domenlar', Globe, null],
   ['/server', 'Mening serverim', Server, null, 'Infratuzilma'], ['/usage', 'Resurslar', Gauge, null], ['/terminal', 'Terminal', SquareTerminal, null],
-  ['/team', 'Jamoa', Users, null, 'Hisob'], ['/profile', 'Sozlamalar', Settings, null],
+  ['/activity', 'Faollik', History, null, 'Hisob'], ['/notify', 'Bildirishnomalar', BellRing, null], ['/team', 'Jamoa', Users, null], ['/profile', 'Sozlamalar', Settings, null],
 ];
 /** Admin panel: the whole server, every developer, security and the system itself. */
 const ADMIN_MENU: MenuItem[] = [
@@ -107,6 +110,9 @@ function route(path: string, admin: boolean, can: (need: Need) => boolean): Reac
     case '/deploys': return <DevDeploys />;
     case '/logs': return <DevLogs />;
     case '/activity': return <DevActivity />;
+    case '/templates': return <DevTemplates />;
+    case '/cron': return <DevCron />;
+    case '/notify': return <DevNotify />;
     case '/domains': return <DevDomains />;
     case '/server': return <DevServer />;
     case '/usage': return <DevUsage />;
@@ -285,14 +291,6 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
               <Bar pct={m?.mem} />
             </button>
           )}
-          {!admin && u.limits && (
-            <button className="srv-card" onClick={() => navigate('/usage')}>
-              <span className="srv-row"><span>Sizning ulushingiz</span><span style={{ color: 'var(--ok-text)' }}>● Faol</span></span>
-              <span className="srv-row"><span className="dim">RAM</span><span className="mono">{u.limits.mem_mb} MB</span></span>
-              <span className="srv-row"><span className="dim">CPU</span><span className="mono">{(u.limits.cpu_pct / 100).toString()} yadro</span></span>
-              <span className="srv-row"><span className="dim">Disk</span><span className="mono">{u.limits.disk_gb} GB</span></span>
-            </button>
-          )}
           {admin && (adminView
             ? work && <button className="nav-item nav-switch" onClick={() => navigate('/')}><ArrowLeftRight size={18} strokeWidth={1.8} />Dasturchi paneliga</button>
             : <button className="nav-item nav-switch" onClick={() => navigate('/admin')}><ArrowLeftRight size={18} strokeWidth={1.8} />Admin paneliga</button>)}
@@ -320,7 +318,8 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
             <kbd className="mono">Ctrl K</kbd>
           </form>
           <span className="grow" />
-          {mon && <button className="btn tb-ico" aria-label="Bildirishnomalar" onClick={() => { markSeen(warnKey); navigate('/admin/monitoring'); }}><Bell size={18} strokeWidth={1.8} />{unseen && <span className="dot-red" />}</button>}
+          {mon ? <button className="btn tb-ico" aria-label="Bildirishnomalar" onClick={() => { markSeen(warnKey); navigate('/admin/monitoring'); }}><Bell size={18} strokeWidth={1.8} />{unseen && <span className="dot-red" />}</button>
+            : <button className="btn tb-ico" aria-label="Bildirishnomalar" onClick={() => navigate('/notify')}><Bell size={18} strokeWidth={1.8} /></button>}
           {work && <button className="btn btn-primary" onClick={() => navigate('/new')}><Plus size={16} strokeWidth={2.2} /><span className="tb-new">Yangi loyiha</span></button>}
         </header>
         <Suspense fallback={<PageFallback />}>
