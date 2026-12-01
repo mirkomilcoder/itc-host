@@ -249,7 +249,8 @@ def test_parked_bare_domain_is_reported_not_overwritten(env):
     api.dns["example.uz"] = {"id": "parked", "name": "example.uz", "type": "A", "content": "5.6.7.8", "comment": ""}
     out = cfm.set_sites([{"host": "example.uz", "page": "panel"}], "example.uz", requester=api)
     assert out["dns"]["skipped"] == ["example.uz"] and api.dns["example.uz"]["content"] == "5.6.7.8"
-    del api.dns["example.uz"]  # the owner removed it in Cloudflare
+    # the owner removed it in Cloudflare; the mail records left on the name don't block the CNAME
+    api.dns["example.uz"] = {"id": "mx", "name": "example.uz", "type": "MX", "content": "mail.example.uz", "comment": ""}
     out = cfm.sync(requester=api)
     assert "example.uz" in out["dns"]["created"] and api.dns["example.uz"]["comment"] == "mirkomil"
 

@@ -189,7 +189,8 @@ class CF:
         hosts = [h for h in hosts if h == domain or h.endswith("." + domain)]
         all_records = self.dns_records(zone)
         records = {r["name"]: r for r in all_records if r.get("comment") == MARK}
-        foreign = {r["name"] for r in all_records if r.get("comment") != MARK}
+        # only an address record blocks a CNAME; MX/TXT (mail, SPF) on the bare domain live beside it
+        foreign = {r["name"] for r in all_records if r.get("comment") != MARK and r.get("type", "A") in ("A", "AAAA", "CNAME")}
         created, skipped, removed = [], [], []
         for h in hosts:
             r = records.get(h)
