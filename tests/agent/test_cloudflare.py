@@ -152,6 +152,28 @@ def test_setup_is_idempotent(env):
     assert len(api.tunnels) == 1 and len(api.apps) == 1 and len(api.policies["APP"]) == 1
 
 
+def test_replace_token_keeps_settings_and_tunnel(env):
+    api = FakeAPI(access=False)
+    cfm.setup(TOKEN, "example.uz", [], sites=[{"host": "panel.example.uz", "page": "panel"}], requester=api)
+    cfm.set_sites([{"host": "panel.example.uz", "page": "panel"}], "panel.example.uz", requester=api)
+    cfm.set_hosting({"hooks_host": "gh.example.uz", "root_app": "shop", "aliases": {"shop": ["www.shop.uz"]}}, requester=api)
+    with pytest.raises(CFError):  # a bad token never replaces the working one
+        cfm.replace_token("bad token!", requester=api)
+    with pytest.raises(CFError, match="topilmadi"):
+        cfm.replace_token("n" * 40, requester=FakeAPI(zone_found=False))
+    assert cfm._read_secret("api_token") == TOKEN
+    new = "n" * 40
+    out = cfm.replace_token(new, "Other.uz", requester=api)
+    assert out["configured"] and not out["account_changed"]
+    st = cfm.load_state()
+    assert cfm._read_secret("api_token") == new and st["domain"] == "other.uz" and st["token_at"]
+    assert st["sites"] == [{"host": "panel.example.uz", "page": "panel"}] and st["login_host"] == "panel.example.uz"
+    assert st["hooks_host"] == "gh.example.uz" and st["root_app"] == "shop" and st["aliases"] == {"shop": ["www.shop.uz"]}
+    # the same tunnel, looked up by its original name, not a second one for the new domain
+    assert ("GET", "/accounts/A/cfd_tunnel?name=mirkomil-example.uz&is_deleted=false") in api.calls[-30:]
+    assert len(api.tunnels) == 1 and st["tunnel_name"] == "mirkomil-example.uz"
+
+
 def test_sync_removes_only_own_records_and_never_overwrites_foreign(env):
     api = FakeAPI()
     api.dns["shop.example.uz"] = {"id": "foreign", "name": "shop.example.uz", "content": "1.2.3.4", "comment": ""}

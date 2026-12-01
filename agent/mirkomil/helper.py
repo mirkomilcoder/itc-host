@@ -417,6 +417,17 @@ def v_tunnel_setup(a: dict[str, Any]) -> Any:
     return out
 
 
+def v_tunnel_token(a: dict[str, Any]) -> Any:
+    """Replace the Cloudflare API token (and optionally the main domain), keeping every domain setting."""
+    from . import cloudflare
+    token = str(a.get("token") or "").strip()
+    if not token:
+        raise VerbError("Cloudflare API token kerak")
+    out = _cf_call(lambda: cloudflare.replace_token(token, str(a.get("domain") or "")))
+    _tunnel_restart()
+    return out
+
+
 def v_tunnel_sites(a: dict[str, Any]) -> Any:
     """Which domain opens which ITC-HOST page (+ the login domain); routes and DNS follow."""
     from . import cloudflare
@@ -554,6 +565,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "tunnel.sites": v_tunnel_sites,
     "tunnel.public": v_tunnel_public,
     "tunnel.hosting": v_tunnel_hosting,
+    "tunnel.token": v_tunnel_token,
     "tunnel.watch": v_tunnel_watch,
     "app.deploykey": v_app_deploykey,
     "app.remote_head": v_app_remote_head,

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, Check, CheckCircle2, Cloud, Code2, Copy, Crown, ExternalLink, Globe, KeyRound, LayoutDashboard, LogIn,
-  Plus, RefreshCw, Rocket, Save, Server, Trash2, Webhook, X, type LucideIcon,
+  Pencil, Plus, RefreshCw, Rocket, Save, Server, Trash2, Webhook, X, type LucideIcon,
 } from 'lucide-react';
 import { post, type App } from '../api';
 import { ago, useData } from '../data';
@@ -13,7 +13,7 @@ interface Tunnel {
   configured: boolean; service?: string; status?: string; connections?: number; domain?: string;
   sites?: SiteRow[] | null; login_host?: string; hosts?: string[]; error?: string;
   apps_domain?: string; hooks_host?: string; root_app?: string | null; aliases?: Record<string, string[]>;
-  zones?: string[]; target?: string;
+  zones?: string[]; target?: string; token_at?: number | null;
 }
 interface Hosting { apps_domain: string; hooks_host: string; root_app: string | null; aliases: Record<string, string[]> }
 
@@ -492,12 +492,69 @@ function AliasEditor({ app, t, onSaved }: { app: App; t: Tunnel; onSaved: () => 
 
 // ---------------------------------------------------------------- page
 
+/** New API token (rotated, expired, or another Cloudflare account); every domain setting is kept. */
+function EditTunnel({ t, onClose, onDone }: { t: Tunnel; onClose: () => void; onDone: () => void }) {
+  const [token, setToken] = useState('');
+  const [domain, setDomain] = useState(t.domain || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState<{ moved: boolean } | null>(null);
+  const d = cleanHost(domain);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setErr('');
+    try {
+      const r = await post<{ account_changed?: boolean }>('/api/v1/tunnel/token', { token: token.trim(), domain: d });
+      setToken(''); setDone({ moved: !!r.account_changed }); onDone();
+    } catch (x) { setErr(errText(x)); } finally { setBusy(false); }
+  }
+  if (done) {
+    return (
+      <Modal title="Token almashtirildi" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Yopish</button>}>
+        <div className="notice notice-ok">Yangi token saqlandi, tunnel qayta ishga tushirildi. Panel, loyiha va qo'shimcha domenlar o'zgarmadi — DNS 1–2 daqiqada yangilanadi.</div>
+        {done.moved && <div className="notice notice-warn">Token boshqa Cloudflare akkauntiga tegishli. Uzilish ogohlantirishi (Worker) eski akkauntda qoldi — Telegram bot sahifasida uni qayta yoqing, eski akkauntdagi tunnel va Workerni esa Cloudflare'da o'chirib qo'ying.</div>}
+      </Modal>
+    );
+  }
+  return (
+    <Modal title="Cloudflare ulanishini tahrirlash" onClose={onClose}>
+      <form onSubmit={save} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <p className="muted" style={{ margin: '-8px 0 0' }}>
+          Token muddati tugagan, o'chirilgan yoki boshqasiga almashtirmoqchi bo'lsangiz. Panel, admin, dasturchi va loyiha domenlari, kirish domeni va boshqa sozlamalar saqlanib qoladi.
+          {t.token_at ? <> Hozirgi token {ago(t.token_at)} saqlangan.</> : null}
+        </p>
+        <ol className="steps-list" style={{ fontSize: 14.5 }}>
+          <li>dash.cloudflare.com → <b>Manage Account → Account API Tokens → Create</b></li>
+          <li>Ruxsatlar: <span className="mono">Account · Cloudflare Tunnel · Edit</span>, <span className="mono">Zone · DNS · Edit</span>, <span className="mono">Zone · Zone · Edit</span>; ixtiyoriy: <span className="mono">Workers Scripts · Edit</span>, <span className="mono">Workers KV Storage · Edit</span> (uzilish ogohlantirishi uchun)</li>
+          <li>Zone Resources: <b>All zones</b> — barcha domenlaringiz ishlashi uchun</li>
+        </ol>
+        <div className="field">
+          <label htmlFor="et-token">Yangi API token</label>
+          <input id="et-token" className="input mono" type="password" autoComplete="off" autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
+          <span className="hint">Token faqat serverda root huquqi bilan saqlanadi va panelga qaytarilmaydi. Yangi token tekshiruvdan o'tmasa, eskisi ishlashda davom etadi.</span>
+        </div>
+        <div className="field">
+          <label htmlFor="et-domain">Asosiy domen</label>
+          <input id="et-domain" className="input" value={domain} onChange={(e) => setDomain(e.target.value)} />
+          <span className="hint">Odatda o'zgartirish shart emas. Yangi token bilan ko'rinadigan domenlardan biri bo'lishi kerak; tunnel o'sha-o'sha qoladi.</span>
+        </div>
+        {err && <div className="notice notice-bad" role="alert">{err}</div>}
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'space-between' }}>
+          <button type="button" className="btn" onClick={onClose}>Bekor qilish</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !token.trim() || !HOST_RE.test(d)}><KeyRound size={16} />{busy ? 'Tekshirilmoqda… (1 daqiqagacha)' : 'Saqlash'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 const TABS: [string, string][] = [['overview', 'Umumiy'], ['panel', 'Panel domenlari'], ['hosting', 'Loyihalar hostingi'], ['projects', 'Loyiha domenlari'], ['zones', 'Cloudflare domenlari']];
 
 export default function Domains() {
   const tunnel = useData<Tunnel>('/api/v1/tunnel', undefined, 30000);
   const apps = useData<{ apps: App[]; domain: string }>('/api/v1/apps', undefined, 30000);
   const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('tab') || 'overview');
+  const [editing, setEditing] = useState(false);
   const t = tunnel.data;
   const list = useMemo(() => apps.data?.apps || [], [apps.data]);
   const reload = () => { tunnel.reload(); apps.reload(); };
@@ -514,8 +571,11 @@ export default function Domains() {
             <span className="muted">{t.connections ?? 0} ta ulanish · {(t.hosts || []).length} ta manzil{t.zones ? ` · akkauntda ${t.zones.length} ta domen` : ''}</span></span>
           <StateChip state={t.service === 'active' && t.status === 'healthy' ? 'running' : t.service === 'active' ? 'building' : 'stopped'}
             label={t.service === 'active' ? (t.status === 'healthy' ? 'Tunnel ishlayapti' : 'Tunnel ulanmoqda') : "Tunnel o'chiq"} />
+          <button className="btn btn-sm" onClick={() => setEditing(true)}><Pencil size={15} />Tahrirlash</button>
         </div>
-        {t.error && <div className="notice notice-warn">{t.error}</div>}
+        {t.error && <div className="notice notice-warn" style={{ alignItems: 'center' }}><span className="grow">{t.error}</span>
+          {/token|Token|1000|Authentication/.test(t.error) && <button className="btn btn-sm" onClick={() => setEditing(true)}><KeyRound size={15} />Tokenni almashtirish</button>}</div>}
+        {editing && <EditTunnel t={t} onClose={() => setEditing(false)} onDone={reload} />}
         <div className="tabs" role="tablist">
           {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => go(k)}>{l}</button>)}
         </div>

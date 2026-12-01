@@ -359,7 +359,8 @@ def load_routes() -> dict[str, Any]:
 # ---------------------------------------------------------------- operations (helper verbs)
 
 def setup(token: str, domain: str, emails: list[str], root_app: str | None = None,
-          requester: Requester | None = None, sites: list[dict[str, str]] | None = None) -> dict[str, Any]:
+          requester: Requester | None = None, sites: list[dict[str, str]] | None = None,
+          tunnel_name: str = "") -> dict[str, Any]:
     """emails empty + sites given: no Cloudflare Access step (the ITC-HOST panel has its own GitHub login)."""
     emails = sorted({e.strip().lower() for e in emails if e.strip()})
     if sites is None and not emails:
@@ -373,17 +374,39 @@ def setup(token: str, domain: str, emails: list[str], root_app: str | None = Non
     cf.verify(acc)
     protect = bool(emails) and prev.get("panel_access", True)
     team = cf.team_domain(acc) if protect else prev.get("team", "")
-    tid, tunnel_token = cf.ensure_tunnel(acc, f"mirkomil-{domain}")
+    tunnel_name = tunnel_name or f"mirkomil-{domain}"
+    tid, tunnel_token = cf.ensure_tunnel(acc, tunnel_name)
     aud = cf.ensure_access_app(acc, f"panel.{domain}", emails) if protect else prev.get("aud", "")
     _write_secret("api_token", token)
     _write_secret("tunnel.env", f"TUNNEL_TOKEN={tunnel_token}\n")
-    state = {"domain": domain, "zone_id": zone, "account_id": acc, "tunnel_id": tid, "team": team,
+    # another Cloudflare account: its zone ids and the outage Worker stay behind in the old one
+    same = prev.get("account_id") in (None, acc)
+    state = {"domain": domain, "zone_id": zone, "account_id": acc, "tunnel_id": tid, "tunnel_name": tunnel_name, "team": team,
              "aud": aud, "emails": emails, "root_app": root_app, "panel_host": f"panel.{domain}",
-             "panel_access": protect, "sites": sites, "zones": prev.get("zones", {}),
-             "login_host": prev.get("login_host", ""),
-             **{k: prev[k] for k in ("apps_domain", "hooks_host", "aliases", "watch") if k in prev}}
+             "panel_access": protect, "sites": sites, "zones": prev.get("zones", {}) if same else {},
+             "login_host": prev.get("login_host", ""), "token_at": int(time.time()),
+             **{k: prev[k] for k in ("apps_domain", "hooks_host", "aliases") if k in prev}}
+    if same and "watch" in prev:
+        state["watch"] = prev["watch"]
+    elif (prev.get("watch") or {}).get("enabled"):
+        state["watch"] = {"enabled": False, "moved": True}
     save_state(state)
-    return sync(requester=requester)
+    return {**sync(requester=requester), "account_changed": not same}
+
+
+def replace_token(token: str, domain: str = "", requester: Requester | None = None) -> dict[str, Any]:
+    """New API token (rotated, or another Cloudflare account) with everything else kept: panel domains,
+    login domain, projects' domain, extra domains, root project. Nothing is written until the new token
+    has passed every Cloudflare call, so a bad token leaves the working one in place."""
+    prev = load_state()
+    if not prev.get("tunnel_id"):
+        raise CFError("avval Cloudflare'ni ulang")
+    domain = _host(domain) or prev["domain"]
+    if not HOST_RE.match(domain):
+        raise CFError(f"asosiy domen noto'g'ri: {domain}")
+    # the same tunnel (by its original name) even when the main domain changes: no orphan left behind
+    return setup(token, domain, prev.get("emails") or [], prev.get("root_app"), requester,
+                 sites=prev.get("sites"), tunnel_name=prev.get("tunnel_name") or f"mirkomil-{prev['domain']}")
 
 
 def sync(requester: Requester | None = None) -> dict[str, Any]:
@@ -693,7 +716,8 @@ def status(requester: Requester | None = None) -> dict[str, Any]:
         return {"configured": False}
     out = {k: st.get(k) for k in ("domain", "panel_host", "hosts", "emails", "root_app", "team", "sites", "login_host")}
     out.update(configured=True, panel_access=st.get("panel_access", True), apps_domain=apps_domain(st),
-               hooks_host=hooks_host(st), aliases=st.get("aliases") or {}, target=f"{st['tunnel_id']}.cfargotunnel.com")
+               hooks_host=hooks_host(st), aliases=st.get("aliases") or {}, target=f"{st['tunnel_id']}.cfargotunnel.com",
+               token_at=st.get("token_at"))
     try:
         cf = CF(_read_secret("api_token"), requester)
         out.update(cf.tunnel_status(st["account_id"], st["tunnel_id"]))

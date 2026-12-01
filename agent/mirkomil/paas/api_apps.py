@@ -530,6 +530,19 @@ def register(api: Any, state: Any) -> None:
                      ", ".join(f"{s['host']}→{s['page']}" for s in res.get("sites", [])), actor=p.user)
         return res
 
+    @api.route("POST", "/v1/tunnel/token", role="admin")
+    async def tunnel_token(p: Peer, _q: dict[str, str], b: Any) -> Any:
+        """New Cloudflare API token (never logged or returned); domains and settings stay as they are."""
+        b = b if isinstance(b, dict) else {}
+        token = str(b.get("token") or "").strip()
+        if not token:
+            raise HttpError(400, "token kerak")
+        res = await h("tunnel.token", {"token": token, "domain": str(b.get("domain") or "")}, timeout=180)
+        db.add_event("action", "warn" if res.get("account_changed") else "info",
+                     "Cloudflare API token almashtirildi" + (" (boshqa akkaunt)" if res.get("account_changed") else ""),
+                     "", actor=p.user)
+        return res
+
     @api.route("POST", "/v1/tunnel/hosting", role="admin")
     async def tunnel_hosting(p: Peer, _q: dict[str, str], b: Any) -> Any:
         """Where projects live: <name>.<apps_domain>, the webhook host, the root project and extra domains."""
