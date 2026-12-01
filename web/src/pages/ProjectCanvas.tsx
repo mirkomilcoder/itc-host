@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Database, Layers, Lock, Maximize, Minus, Monitor, Plus, X } from 'lucide-react';
+import { FrameworkLogo } from '../framework';
 import type { App, Database as Db } from '../api';
 import { ago, useData } from '../data';
 import { navigate } from '../ui';
@@ -235,7 +236,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
           return (
             <div key={n.id} role="button" tabIndex={0} className={`pv-node${on ? ' sel' : ''}`} style={{ left: x, top: y, width: W, minHeight: H }} aria-pressed={on}
               onPointerDown={(e) => down(e, n.id)} onKeyDown={(e) => e.key === 'Enter' && pick(n.id)}>
-              <div className="pn-head"><span className="pn-ico"><Icon size={18} strokeWidth={1.8} /></span><div className="pn-name truncate">{a.name}</div></div>
+              <div className="pn-head"><span className="pn-ico"><FrameworkLogo type={a.current?.type || a.type} size={30} fallback={<Icon size={18} strokeWidth={1.8} />} /></span><div className="pn-name truncate">{a.name}</div></div>
               <div className={`pn-host truncate${a.url ? ' mono' : ''}`}>{a.url ? host(a.url) : a.public === 0 ? 'ichki tarmoq' : (a.current?.type || a.type || 'servis')}</div>
               <NodeState a={a} />
             </div>

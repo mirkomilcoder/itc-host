@@ -3,6 +3,7 @@ import {
   Boxes, ChevronDown, Copy, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Gauge, Maximize2, Play, RotateCcw, Rocket,
   Settings as SettingsIcon, Square, SquareTerminal, X,
 } from 'lucide-react';
+import { FrameworkLogo } from '../framework';
 import { post, type App, type AppDetail, type Group, type MemberRole } from '../api';
 import { useData } from '../data';
 import { ErrorBox, navigate, Skel, SkelRows } from '../ui';
@@ -239,7 +240,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   return (
     <section className={`svc-side${embed.leaving ? ' out' : ''}`} aria-label={`${name} boshqaruvi`}>
       <header className="svp-head">
-        <span className="svp-ico"><K.icon size={20} strokeWidth={1.8} /></span>
+        <span className="svp-ico"><FrameworkLogo type={a?.current?.type || a?.type} size={34} fallback={<K.icon size={20} strokeWidth={1.8} />} /></span>
         <h2 className="truncate">{name}</h2>
         <span className="grow" />
         {canDeploy && <DeployMenu disabled={!!busy || running || !a} running={running} act={menuAct} />}
