@@ -12,6 +12,9 @@ Environment=PYTHONPATH=/opt/mirkomil/src/agent PYTHONDONTWRITEBYTECODE=1 ITC_GAT
 ExecStart=/usr/bin/python3 -m mirkomil gateway
 StateDirectory=itc-host
 StateDirectoryMode=0700
+# /run/itc-host/dev.sock: the `itc` command in developers' terminals (identity from SO_PEERCRED)
+RuntimeDirectory=itc-host
+RuntimeDirectoryMode=0755
 Restart=always
 RestartSec=3
 StartLimitIntervalSec=0

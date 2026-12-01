@@ -25,7 +25,8 @@ function nameFor(repo: string, taken: Set<string>): string {
 
 /** Deploy straight away with the defaults the design promises: type, port and domain are detected. */
 async function quickDeploy(repoUrl: string, name: string, branch: string, priv: string | null, small: boolean) {
-  const body: Record<string, unknown> = { name, repo: repoUrl, branch, type: null, root_dir: '', mem_mb: small ? 256 : 512, cpus: small ? 0.25 : 0.5, autodeploy: true, env: {} };
+  // a developer gets Standart, or the biggest smaller plan their share still fits (the gateway decides)
+  const body: Record<string, unknown> = { name, repo: repoUrl, branch, type: null, root_dir: '', ...(small ? {} : { mem_mb: 512, cpus: 0.5 }), autodeploy: true, env: {} };
   if (priv) body.deploy = false; // the deploy key goes on the repo first
   await post('/api/v1/apps', body);
   if (envQuery()) await post('/api/projects/place', { app: name, env: Number(envQuery()) }).catch(() => undefined);
@@ -179,7 +180,7 @@ export default function NewPicker() {
   const apps = useData<{ apps: App[] }>('/api/v1/apps');
   const taken = new Set((apps.data?.apps || []).map((a) => a.name));
   const deployed = new Set((apps.data?.apps || []).map((a) => a.repo.replace(/^(https:\/\/|git@)github\.com[/:]/, '').replace(/\.git$/, '').toLowerCase()));
-  const small = !!u.limits && u.limits.mem_mb < 512;
+  const small = !!u.limits; // developers: size picked by the gateway from what their share has left
   const SRC: [Src, string, typeof Github][] = [['github', 'GitHub repo', Github], ['url', 'Ochiq repo havolasi', Link2],
     ...(admin ? [['db', "Ma'lumotlar bazasi", Database] as [Src, string, typeof Github]] : []), ['empty', "Bo'sh loyiha", Boxes]];
   return (

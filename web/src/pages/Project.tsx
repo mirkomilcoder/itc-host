@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
-  Boxes, ChevronDown, Copy, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Play, RotateCcw, Rocket,
-  Settings as SettingsIcon, Square, SquareTerminal,
+  Boxes, ChevronDown, Copy, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Maximize2, Play, RotateCcw, Rocket,
+  Settings as SettingsIcon, Square, SquareTerminal, X,
 } from 'lucide-react';
 import { post, type App, type AppDetail, type Group, type MemberRole } from '../api';
 import { useData } from '../data';
@@ -67,8 +67,11 @@ function DeployMenu({ disabled, running, act }: { disabled: boolean; running: bo
   );
 }
 
-/** `/projects/<service>[/<section>[/<deploy id>]]` */
-export default function Project({ path }: { path: string }) {
+/** Shown inside the project canvas instead of as its own page: sections switch in place, × closes it. */
+export interface Embed { go: (sub: string) => void; close: () => void }
+
+/** `/projects/<service>[/<section>[/<deploy id>]]` — a page, or the side panel of the project canvas (`embed`). */
+export default function Project({ path, embed }: { path: string; embed?: Embed }) {
   const [rawName, rawTab = 'overview', sub] = path.split('/');
   const name = decodeURIComponent(rawName);
   const tab: Tab = TABS.includes(rawTab as Tab) ? rawTab as Tab : 'overview';
@@ -90,7 +93,7 @@ export default function Project({ path }: { path: string }) {
   const canDeploy = role === 'owner' || role === 'deploy';
   const isOwner = role === 'owner';
   const base = `/projects/${encodeURIComponent(name)}`;
-  const go = (s: string) => navigate(s && s !== 'overview' ? `${base}/${s}` : base);
+  const go = (s: string) => (embed ? embed.go(s) : navigate(s && s !== 'overview' ? `${base}/${s}` : base));
   const place = placeOf(groups.data?.projects, name);
 
   async function act<T>(label: string, p: string, body?: unknown): Promise<T> {
@@ -122,7 +125,7 @@ export default function Project({ path }: { path: string }) {
 
   const back = place ? `/project/${place.group.id}` : '/projects';
   const backLabel = place ? place.group.name : 'Loyihalar';
-  if (detail.error && !a) return <><ErrorBox error={detail.error} onRetry={detail.reload} /><button className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => navigate(back)}>{backLabel}</button></>;
+  if (detail.error && !a) return <div className={embed ? 'svc-side svc-side-pad' : undefined}><ErrorBox error={detail.error} onRetry={detail.reload} /><button className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => (embed ? embed.close() : navigate(back))}>{embed ? 'Yopish' : backLabel}</button></div>;
 
   const K = KINDS[a ? kindOf(a) : 'web'];
   const items: SubItem[] = [['overview', 'Umumiy', LayoutDashboard], ['deployments', 'Deploylar', Rocket], ['logs', 'Loglar', FileText]];
@@ -139,10 +142,9 @@ export default function Project({ path }: { path: string }) {
     reload: () => { detail.reload(); list.reload(); }, groups: groups.data?.projects || [], reloadGroups: groups.reload,
   } : null;
 
-  return (
-    <SubLayout back={back} backLabel={backLabel} title={name} icon={K.icon} active={tab} onPick={go}
-      groups={[['', items], ['Boshqaruv', manage]]}>
-      {place && <div className="svc-crumbs"><Boxes size={16} /><span>{place.group.name}</span><span className="dim">›</span><span>{place.env.name}</span><span className="dim">›</span><K.icon size={15} /><span>{name}</span></div>}
+  const body = (
+    <>
+      {place && !embed && <div className="svc-crumbs"><Boxes size={16} /><span>{place.group.name}</span><span className="dim">›</span><span>{place.env.name}</span><span className="dim">›</span><K.icon size={15} /><span>{name}</span></div>}
 
       <header className="svc-head">
         <div className="grow" style={{ minWidth: 0 }}>
@@ -194,6 +196,23 @@ export default function Project({ path }: { path: string }) {
           {tab === 'settings' && <ProjectSettings c={ctx} />}
         </div>
       )}
-    </SubLayout>
+    </>
+  );
+  if (!embed) {
+    return <SubLayout back={back} backLabel={backLabel} title={name} icon={K.icon} active={tab} onPick={go} groups={[['', items], ['Boshqaruv', manage]]}>{body}</SubLayout>;
+  }
+  return (
+    <section className="svc-side" aria-label={`${name} boshqaruvi`}>
+      <div className="svc-side-bar">
+        <nav className="svc-side-tabs" aria-label={`${name} bo'limlari`}>
+          {[...items, ...manage].map(([k, l, I]) => (
+            <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => go(k)}><I size={15} strokeWidth={1.9} />{l}</button>
+          ))}
+        </nav>
+        <button className="btn tb-ico" aria-label="To'liq sahifada ochish" title="To'liq sahifada ochish" onClick={() => navigate(tab === 'overview' ? base : `${base}/${tab}`)}><Maximize2 size={15} /></button>
+        <button className="btn tb-ico" aria-label="Yopish" title="Yopish" onClick={embed.close}><X size={16} /></button>
+      </div>
+      <div className="svc-side-body">{body}</div>
+    </section>
   );
 }

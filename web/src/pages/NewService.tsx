@@ -4,6 +4,7 @@ import { post, type Group } from '../api';
 import { useData } from '../data';
 import { navigate } from '../ui';
 import { useSession } from '../App';
+import { memText, PLANS, type Plan } from '../plans';
 import { DB_KINDS, errText, KINDS, type Kind } from './groups';
 import { ConnectNotice, RepoPicker, type Repo } from './GitHubRepos';
 import NewPicker from './NewPicker';
@@ -21,7 +22,6 @@ const RUNTIMES: Record<Kind, [string, string][]> = {
 };
 
 /** Instance sizes, like Render's instance types; anything above the developer's share is greyed out. */
-const SIZES: [string, number, number][] = [['Kichik', 256, 0.25], ['Standart', 512, 0.5], ["O'rta", 1024, 1], ['Katta', 2048, 2], ['Juda katta', 4096, 4]];
 
 const envQuery = () => new URLSearchParams(location.search).get('env') || '';
 
@@ -76,7 +76,7 @@ function NewServiceForm({ kind }: { kind: Kind }) {
   const K = KINDS[kind];
   const lim = useSession().user.limits;
   const maxMem = lim?.mem_mb ?? 16384, maxCpu = lim ? lim.cpu_pct / 100 : 16;
-  const fits = ([, m, c]: [string, number, number]) => m <= maxMem && c <= maxCpu;
+  const fits = (p: Plan) => p.mem <= maxMem && p.cpu <= maxCpu + 1e-9;
   const [repo, setRepo] = useState('');
   const [src, setSrc] = useState<'github' | 'url'>('github');
   const [picked, setPicked] = useState<Repo | null>(null);
@@ -84,7 +84,7 @@ function NewServiceForm({ kind }: { kind: Kind }) {
   const [branch, setBranch] = useState('main');
   const [rootDir, setRootDir] = useState('');
   const [type, setType] = useState(RUNTIMES[kind][0][0]);
-  const [size, setSize] = useState(() => (fits(SIZES[1]) ? 1 : 0));
+  const [size, setSize] = useState(() => Math.max(0, ...PLANS.map((p, i) => (p.mem <= 512 && fits(p) ? i : 0))));
   const [env, setEnv] = useState(envQuery());
   const [vars, setVars] = useState<[string, string][]>([]);
   const [auto, setAuto] = useState(true);
@@ -96,7 +96,7 @@ function NewServiceForm({ kind }: { kind: Kind }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setErr(null);
-    const [, mem_mb, cpus] = SIZES[size];
+    const { mem: mem_mb, cpu: cpus } = PLANS[size];
     const body: Record<string, unknown> = {
       name, repo: repo.trim(), branch: branch.trim() || 'main', type: type || null, root_dir: rootDir.trim(),
       mem_mb, cpus, autodeploy: auto, env: Object.fromEntries(vars.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v])),
@@ -177,9 +177,9 @@ function NewServiceForm({ kind }: { kind: Kind }) {
       <div className="card card-pad">
         <Row title="Resurslar" about={lim ? `Sizning ulushingiz: ${maxMem} MB RAM · ${maxCpu.toFixed(1)} CPU.` : 'Servisga ajratiladigan RAM va CPU.'}>
           <div className="size-grid" role="radiogroup" aria-label="Resurs hajmi">
-            {SIZES.map((s, i) => (
-              <button key={s[0]} type="button" role="radio" aria-checked={size === i} className="size-card" disabled={!fits(s)} onClick={() => setSize(i)}>
-                <b>{s[0]}</b><span className="num">{s[1] >= 1024 ? `${s[1] / 1024} GB` : `${s[1]} MB`} RAM</span><span className="num dim">{s[2]} CPU</span>
+            {PLANS.map((s, i) => (
+              <button key={s.id} type="button" role="radio" aria-checked={size === i} className="size-card" disabled={!fits(s)} onClick={() => setSize(i)}>
+                <b>{s.name}</b><span className="num">{memText(s.mem)} RAM · {s.cpu} CPU</span><span className="dim">{s.fits}</span>
               </button>
             ))}
           </div>

@@ -47,6 +47,8 @@ class Config:
     state_dir: Path = Path("/var/lib/itc-host")
     fs_roots: tuple[Path, ...] = field(default_factory=tuple)
     agent_socket: str = "/run/mirkomil/api.sock"
+    # local socket for the `itc` command in developers' terminals (identity from the kernel, not a cookie)
+    dev_socket: str = "/run/itc-host/dev.sock"
     idle_timeout: int = 2 * 3600
     max_age: int = 12 * 3600
 
@@ -83,4 +85,5 @@ def load(path: Path = ENV_FILE) -> Config:
         web_root=Path(env.get("ITC_WEB_ROOT", "/usr/share/itc-host/web")),
         state_dir=Path(env.get("ITC_STATE", "/var/lib/itc-host")),
         fs_roots=tuple(Path(p) for p in roots.split(":") if p),
+        dev_socket=env.get("ITC_DEV_SOCKET", "/run/itc-host/dev.sock"),
     )

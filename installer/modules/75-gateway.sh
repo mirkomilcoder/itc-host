@@ -63,6 +63,7 @@ gw_tls() {
 gw_devenv() {
   install -m 0755 -o root -g root "$MK_SRC/configs/itc/itc-devenv.sh" /usr/local/sbin/itc-devenv
   install -m 0755 -o root -g root "$MK_SRC/configs/itc/itc-appshell.sh" /usr/local/sbin/itc-appshell
+  install -m 0755 -o root -g root "$MK_SRC/configs/itc/itc-cli.py" /usr/local/bin/itc
   getent group itc-devs >/dev/null || run groupadd --system itc-devs
   local rule=/etc/sudoers.d/itc-gateway tmp
   tmp="$(mktemp)"

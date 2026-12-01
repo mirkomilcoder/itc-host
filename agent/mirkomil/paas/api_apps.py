@@ -86,7 +86,7 @@ def _validate_settings(b: dict[str, Any], partial: bool = False) -> dict[str, An
     for key, lo, hi, cast in (("port", 0, 65535, int), ("mem_mb", 64, 16384, int), ("cpus", 0.1, 16, float)):
         if key in b or not partial:
             try:
-                v = cast(b.get(key) if b.get(key) is not None else {"port": 0, "mem_mb": 512, "cpus": 1.0}[key])
+                v = cast(b.get(key) if b.get(key) is not None else {"port": 0, "mem_mb": 512, "cpus": 0.5}[key])
             except (TypeError, ValueError):
                 raise HttpError(400, f"{key} noto'g'ri")
             if not lo <= v <= hi:

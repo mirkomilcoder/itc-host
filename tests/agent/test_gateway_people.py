@@ -77,10 +77,10 @@ def test_developer_cannot_reach_admin_parts(tmp_path):
         r = await c.post("/api/admin/users", cookies=ck, headers=h, json={"login": "x"})
         assert r.status == 403
         # own new project: bounded by the developer's own share (defaults 100% CPU, 1024 MB)
-        r = await c.post("/api/v1/apps", cookies=ck, headers=h, json={"name": "x", "repo": "r", "mem_mb": 4096})
+        r = await c.post("/api/v1/apps", cookies=ck, headers=h, json={"name": "x", "repo": "r", "mem_mb": 2048, "cpus": 2})
         assert r.status == 403 and (await r.json())["error"] == "over_quota_mem"
-        r = await c.post("/api/v1/apps", cookies=ck, headers=h, json={"name": "y", "repo": "r", "cpus": 2})
-        assert r.status == 403 and (await r.json())["error"] == "over_quota_cpu"
+        r = await c.post("/api/v1/apps", cookies=ck, headers=h, json={"name": "y", "repo": "r", "mem_mb": 700, "cpus": 0.3})
+        assert r.status == 400 and (await r.json())["error"] == "plan"  # only the standard plans
         r = await c.post("/api/v1/apps", cookies=ck, headers=h, json={"name": "../etc", "repo": "r"})
         assert r.status == 400
         r = await c.get("/api/me/usage", cookies=ck)
@@ -89,7 +89,7 @@ def test_developer_cannot_reach_admin_parts(tmp_path):
 
 
 def test_developer_share_is_for_all_projects_together(tmp_path):
-    """1024 MB share: 700 MB already used elsewhere leaves 324 MB; lowering a project is always allowed."""
+    """1024 MB share: 700 MB already used elsewhere leaves 324 MB; sizes are plans; lowering is always allowed."""
     class Req(dict):
         app = {}
     import json as _json
@@ -102,13 +102,19 @@ def test_developer_share_is_for_all_projects_together(tmp_path):
     def cap(doc, creating=False, taken=(700, 0.5, 0, 0.0)):
         return _json.loads(gw.dev_capped(req, _json.dumps(doc).encode(), creating, taken))
 
-    assert cap({"mem_mb": 300})["mem_mb"] == 300
+    assert cap({"mem_mb": 256, "cpus": 0.25}) == {"mem_mb": 256, "cpus": 0.25}  # Kichik fits
     with pytest.raises(aiohttp.web.HTTPForbidden):
-        cap({"mem_mb": 400})
+        cap({"mem_mb": 512, "cpus": 0.5})  # Standart does not
     with pytest.raises(aiohttp.web.HTTPForbidden):
-        cap({"cpus": 0.6})
-    assert cap({"name": "new", "repo": "r"}, creating=True) == {"name": "new", "repo": "r", "mem_mb": 324, "cpus": 0.5}
-    assert cap({"mem_mb": 512}, taken=(900, 0.5, 900, 0.5))["mem_mb"] == 512  # lowering an over-share project
+        cap({"mem_mb": 256, "cpus": 0.25}, taken=(0, 0.8, 0, 0.0))  # CPU share used up
+    with pytest.raises(aiohttp.web.HTTPBadRequest):
+        cap({"mem_mb": 300, "cpus": 0.3})  # not a plan
+    with pytest.raises(aiohttp.web.HTTPBadRequest):
+        cap({"mem_mb": 512}, taken=(0, 0.0, 256, 0.25))  # half a plan: 512 MB with 0.25 CPU
+    # no size given: Standart when it fits, else the biggest smaller plan that does
+    assert cap({"name": "new", "repo": "r"}, creating=True) == {"name": "new", "repo": "r", "mem_mb": 256, "cpus": 0.25}
+    assert cap({"name": "new", "repo": "r"}, creating=True, taken=(0, 0.0, 0, 0.0))["mem_mb"] == 512
+    assert cap({"mem_mb": 512, "cpus": 0.5}, taken=(900, 0.5, 900, 0.5))["mem_mb"] == 512  # lowering an over-share project
 
 
 def test_owner_role_covers_everything_in_own_project(tmp_path):
@@ -433,4 +439,31 @@ def test_developer_sees_only_own_databases_server_and_team(tmp_path, monkeypatch
         otok, _ = login(app)
         r = await c.get("/api/me/databases", cookies={gw.COOKIE: otok})
         assert len((await r.json())["databases"]) == 2
+    run(tmp_path, s)
+
+
+def test_itc_command_socket_maps_linux_user_to_developer(tmp_path, monkeypatch):
+    """`itc` in a terminal: the kernel's peer uid -> Linux user dev<N> -> developer N, with developer rights only."""
+    import sys
+    import types
+    assert gw.dev_of_user("dev77") == 77 and gw.dev_of_user("dev") is None and gw.dev_of_user("root") is None
+    users = {1077: "dev77", 1078: "dev78", 1000: "server"}
+    fake = types.SimpleNamespace(getpwuid=lambda uid: types.SimpleNamespace(pw_name=users[uid]) if uid in users else (_ for _ in ()).throw(KeyError(uid)))
+    monkeypatch.setitem(sys.modules, "pwd", fake)
+    caller = {"uid": 1077}
+    monkeypatch.setattr(gw, "peer_uid", lambda req: caller["uid"])
+
+    async def s(app, c):
+        app[gw.K_PEOPLE].add(DEV, "dev1", "Dev", "", "mirkomilcoder")
+        r = await c.get("/api/me/members")  # no cookie, no Origin: the socket identity is enough
+        assert r.status == 200 and (await r.json())["projects"] == []
+        for path in ("/api/admin/users", "/api/v1/status", "/api/session", "/api/fs/list", "/api/terminal"):
+            r = await c.get(path)
+            assert r.status == 403, path
+        r = await c.post("/api/v1/apps/shop/deploy")  # not their project: the normal developer check says no
+        assert r.status == 403
+        for uid in (1078, 1000, 4242):  # not a developer / the admin's own user / no such user
+            caller["uid"] = uid
+            r = await c.get("/api/me/members")
+            assert r.status == 403, uid
     run(tmp_path, s)

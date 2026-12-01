@@ -4,6 +4,7 @@ import { get, post } from '../../api';
 import { useSession } from '../../App';
 import { ago, stamp } from '../../data';
 import { navigate } from '../../ui';
+import { memText, planOf, PLANS } from '../../plans';
 import { MoveDialog, placeOf } from '../groups';
 import type { ProjectCtx } from '../Project';
 import { Block, Confirm, Flash, Row } from './parts';
@@ -126,6 +127,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
   const errText = (m: string) => ({
     over_quota_mem: "RAM ulushingiz yetmaydi — boshqa loyihalaringiz bilan birga ulushdan oshib ketadi",
     over_quota_cpu: "CPU ulushingiz yetmaydi — boshqa loyihalaringiz bilan birga ulushdan oshib ketadi",
+    plan: "Faqat standart rejalardan birini tanlash mumkin",
   }[m] || m);
 
   return (
@@ -173,13 +175,21 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
           <Row label="Domenlar"><button className="linkish" onClick={() => c.go('domains')}>Domenlar bo'limida →</button></Row>
         </Block></div>
 
-        <div id="s-resources"><Block title="Resurslar" sub={lim ? `Ulushingiz: ${maxMem} MB RAM · ${maxCpu} yadro CPU` : undefined}>
-          <Row label={`Xotira: ${f.mem_mb} MB`} help="Konteyner shu chegaradan oshsa, Docker uni qayta ishga tushiradi.">
-            <input type="range" min={128} max={Math.min(4096, maxMem)} step={64} value={f.mem_mb} onChange={(e) => setF({ ...f, mem_mb: +e.target.value })} aria-label="Xotira" />
-          </Row>
-          <Row label={`CPU: ${f.cpus} yadro`}>
-            <input type="range" min={0.25} max={Math.min(4, maxCpu)} step={0.25} value={f.cpus} onChange={(e) => setF({ ...f, cpus: +e.target.value })} aria-label="CPU" />
-          </Row>
+        <div id="s-resources"><Block title="Resurs rejasi" sub={lim ? `Ulushingiz: ${memText(maxMem)} RAM · ${maxCpu} yadro CPU — barcha servislaringiz uchun birga` : undefined}>
+          <div className="plan-pick" role="radiogroup" aria-label="Resurs rejasi">
+            {PLANS.map((p) => {
+              const on = p.mem === f.mem_mb && Math.abs(p.cpu - f.cpus) < 1e-9;
+              const over = p.mem > maxMem || p.cpu > maxCpu + 1e-9;
+              return (
+                <button key={p.id} type="button" role="radio" aria-checked={on} className="size-card" disabled={over || !c.isOwner}
+                  title={over ? 'Ulushingizdan katta' : undefined} onClick={() => setF({ ...f, mem_mb: p.mem, cpus: p.cpu })}>
+                  <b>{p.name}</b><span className="num">{memText(p.mem)} RAM · {p.cpu} CPU</span><span className="dim">{p.fits}</span>
+                </button>
+              );
+            })}
+          </div>
+          {!planOf(init.mem_mb, init.cpus) && <p className="hint" style={{ margin: '10px 0 0' }}>Hozirgi hajm ({init.mem_mb} MB · {init.cpus} CPU) standart rejalarga kirmaydi — bittasini tanlang.</p>}
+          <p className="hint" style={{ margin: '10px 0 0' }}>Konteyner RAM chegarasidan oshsa, Docker uni qayta ishga tushiradi. Yangi reja keyingi deploydan kuchga kiradi.</p>
         </Block></div>
 
         <div id="s-deploy"><Block title="Deploy">

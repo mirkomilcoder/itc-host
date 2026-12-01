@@ -46,7 +46,7 @@ case "$cmd" in
     systemctl set-property --runtime "$slice" "CPUQuota=${cpu}%" "MemoryMax=${mem}M" "MemorySwapMax=0" "TasksMax=256" >/dev/null 2>&1 || true
     exec systemd-run --quiet --scope --collect --slice="$slice" -p "CPUQuota=${cpu}%" -p "MemoryMax=${mem}M" -p TasksMax=256 -- \
       setpriv --reuid="$user" --regid=itc-devs --init-groups --reset-env --inh-caps=-all \
-      bash -c 'cd "$HOME" && export TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 PS1="\[\e[1;35m\]itc\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ " && exec bash -i'
+      bash -c 'cd "$HOME" && export TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 PS1="\[\e[1;35m\]itc\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ " && { command -v itc >/dev/null && printf "\n  Servislaringiz: \033[1mitc ls\033[0m · barcha buyruqlar: \033[1mitc help\033[0m\n\n"; true; } && exec bash -i'
     ;;
   usage)
     [[ -d "$home" ]] || { echo 0; exit 0; }

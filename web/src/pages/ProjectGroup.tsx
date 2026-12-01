@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Activity, ArrowRightLeft, Bell, Boxes, Layers, List, Moon, Pencil, Plus, Search, Settings, Sun, Trash2, Workflow } from 'lucide-react';
 import { post, type App, type Group } from '../api';
 import { useSession } from '../App';
@@ -6,6 +6,11 @@ import { ago, useData } from '../data';
 import { Card, Empty, ErrorBox, Link, Logo, Modal, navigate, setThemePref, SkelRows, useTheme } from '../ui';
 import { errText, MoveDialog, ServiceTable } from './groups';
 import ProjectCanvas from './ProjectCanvas';
+
+const Project = lazy(() => import('./Project'));
+
+/** The open service (`name[/section[/id]]`), kept in `?s=` so a reload or a shared link opens it again. */
+const svcParam = () => new URLSearchParams(location.search).get('s') || null;
 
 /** Small one-field dialog: add / rename an environment, rename the project. */
 function NameDialog({ title, label, initial, action, onClose, onSave }: {
@@ -152,6 +157,12 @@ export default function ProjectGroup({ id }: { id: string }) {
   const [q, setQ] = useState('');
   const [dialog, setDialog] = useState<null | 'env' | 'existing'>(null);
   const [moving, setMoving] = useState<App | null>(null);
+  const [svc, setSvcState] = useState<string | null>(svcParam);
+  const setSvc = (v: string | null) => {
+    setSvcState(v);
+    history.replaceState(null, '', `/project/${id}${v ? `?s=${encodeURIComponent(v)}` : ''}`);
+  };
+  const svcName = svc?.split('/')[0] ?? null;
   const p = g.data;
   const reload = () => { g.reload(); groups.reload(); apps.reload(); };
   useEffect(() => { document.getElementById('splash')?.remove(); }, []);
@@ -176,7 +187,7 @@ export default function ProjectGroup({ id }: { id: string }) {
         </div>
         <div className="pv-tools">
           {me.role === 'admin' && <button className="btn tb-ico" aria-label="Faollik" title="Faollik" onClick={() => navigate('/admin/audit')}><Activity size={17} /></button>}
-          {me.role === 'admin' && <button className="btn tb-ico" aria-label="Bildirishnomalar" onClick={() => navigate('/monitoring')}><Bell size={17} /></button>}
+          {me.role === 'admin' && <button className="btn tb-ico" aria-label="Bildirishnomalar" onClick={() => navigate('/admin/monitoring')}><Bell size={17} /></button>}
           <button className="btn tb-ico" aria-label={theme === 'dark' ? "Yorug' rejim" : "Qorong'i rejim"} onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button>
           <button className="pv-av" aria-label="Profil" onClick={() => navigate('/profile')}>{me.avatar ? <img src={me.avatar} alt="" /> : me.login[0]?.toUpperCase()}</button>
         </div>
@@ -197,11 +208,17 @@ export default function ProjectGroup({ id }: { id: string }) {
                     <input placeholder={`${env.name} ichida qidirish`} value={q} onChange={(e) => setQ(e.target.value.toLowerCase())} /></label>
                   {p.can_manage && <AddMenu env={env.id} onPick={setDialog} />}
                 </div>
-                {inEnv.length ? <div className="card">{shown.length ? <ServiceTable apps={shown} onMove={p.can_manage ? setMoving : undefined} /> : <Empty title="Topilmadi" />}</div>
+                {inEnv.length ? <div className="card">{shown.length ? <ServiceTable apps={shown} onMove={p.can_manage ? setMoving : undefined} onOpen={(n) => setSvc(n)} /> : <Empty title="Topilmadi" />}</div>
                   : <Empty icon={Boxes} title={`${env.name} bo'sh`}><span>Yangi servis yarating yoki mavjud servisni shu muhitga ko'chiring.</span></Empty>}
               </div>
-            ) : <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} addMenu={p.can_manage ? <AddMenu env={env.id} onPick={setDialog} /> : null} />}
+            ) : <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} addMenu={p.can_manage ? <AddMenu env={env.id} onPick={setDialog} /> : null}
+                selected={svcName} onSelect={(n) => setSvc(n === svcName ? null : n)} />}
         </div>
+        {svc && svcName && (
+          <Suspense fallback={<div className="svc-side svc-side-pad"><SkelRows n={6} /></div>}>
+            <Project key={svcName} path={svc} embed={{ go: (sub) => setSvc(sub && sub !== 'overview' ? `${svcName}/${sub}` : svcName), close: () => setSvc(null) }} />
+          </Suspense>
+        )}
       </div>
 
       {p && dialog === 'env' && <NameDialog title="Muhit qo'shish" label="Muhit nomi (masalan: Staging)" initial="" action="Qo'shish" onClose={() => setDialog(null)}

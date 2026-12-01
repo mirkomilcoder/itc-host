@@ -9,9 +9,13 @@ import json
 import secrets
 import logging
 import mimetypes
+import os
 import re
+import signal
+import socket
 import ssl
 import stat
+import struct
 import time
 from pathlib import Path
 from typing import Any
@@ -82,6 +86,9 @@ DEV_APP_ACTIONS = {
     ("POST", "deploykey"): "owner", ("POST", "delete"): "owner",
 }
 DEV_MAX_APPS = 10
+# Service sizes a developer chooses from (RAM MB, CPU cores) — same list as web/src/plans.ts.
+# Mikro: static sites · Kichik: bots, small APIs · Standart: most web apps · O'rta/Katta: heavy apps.
+PLANS = {"mikro": (128, 0.1), "kichik": (256, 0.25), "standart": (512, 0.5), "orta": (1024, 1.0), "katta": (2048, 2.0)}
 DEVENV = "/usr/local/sbin/itc-devenv"
 APPSHELL = "/usr/local/sbin/itc-appshell"
 # the only paths a developer reaches outside /api/v1/apps; everything else is the owner's
@@ -174,9 +181,53 @@ def jerr(cls, code: str):
 
 # ---------------------------------------------------------------- middleware
 
+def peer_uid(req: web.Request) -> int | None:
+    """Linux uid of the process on the other end of the local dev socket; None for TCP (browsers)."""
+    sock = req.transport.get_extra_info("socket") if req.transport else None
+    unix, cred = getattr(socket, "AF_UNIX", None), getattr(socket, "SO_PEERCRED", None)
+    if sock is None or unix is None or cred is None or sock.family != unix:
+        return None
+    return struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, cred, struct.calcsize("3i")))[1]
+
+
+def dev_of_user(name: str) -> int | None:
+    """Linux user "dev<N>" (made by itc-devenv) is the developer with GitHub id N."""
+    m = re.fullmatch(r"dev([0-9]{1,12})", name)
+    return int(m[1]) if m else None
+
+
+# what the `itc` command may reach: the developer's own services and numbers, nothing else
+DEV_SOCKET_PATHS = ("/api/v1/apps", "/api/me/usage", "/api/me/server", "/api/me/databases", "/api/me/members")
+
+
+async def via_dev_socket(req: web.Request, handler, uid: int):
+    """`itc` in a developer's terminal: the kernel says which Linux user called; that user's developer
+    gets exactly the panel's developer rights (same project checks, same CPU/RAM share)."""
+    import pwd
+    try:
+        gh_id = dev_of_user(pwd.getpwuid(uid).pw_name)
+    except KeyError:
+        gh_id = None
+    people = req.app[K_PEOPLE]
+    if gh_id is None or not people.is_developer(gh_id):
+        raise jerr(web.HTTPForbidden, "not_developer")
+    if not req.path.startswith(DEV_SOCKET_PATHS) or req.headers.get("Upgrade"):
+        raise jerr(web.HTTPForbidden, "path")
+    me = people.get(gh_id) or {}
+    req[K_SESS] = Session(gh_id, me.get("login", ""), me.get("name", ""), me.get("avatar", ""), "", 0, 0)
+    req[K_ROLE] = "developer"
+    req[K_LEVEL] = ""
+    resp = await handler(req)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @web.middleware
 async def security(req: web.Request, handler):
     path = req.path
+    uid = peer_uid(req)
+    if uid is not None:
+        return await via_dev_socket(req, handler, uid)
     site = req.app[K_SITES].of(req.host)
     if site is None and path != "/healthz":  # unknown Host: never let a request pick its own origin
         raise web.HTTPMisdirectedRequest(text="ITC-HOST: noma'lum domen")
@@ -781,9 +832,20 @@ def dev_capped(req: web.Request, body: bytes, creating: bool, taken=(0, 0.0, 0, 
         if sum(1 for r in req.app[K_PEOPLE].projects_of(req[K_SESS].gh_id).values() if r == "owner") >= DEV_MAX_APPS:
             raise jerr(web.HTTPForbidden, "too_many_projects")
     used_mem, used_cpu, cur_mem, cur_cpu = taken
-    if creating:
-        doc.setdefault("mem_mb", max(128, min(512, mem_cap - used_mem)))
-        doc.setdefault("cpus", max(0.1, round(min(1.0, cpu_cap - used_cpu), 2)))
+    if creating and doc.get("mem_mb") is None and doc.get("cpus") is None:
+        # no plan picked: Standart, or the biggest smaller one that still fits what is left
+        fit = [p for p in PLANS.values() if p[0] <= 512 and used_mem + p[0] <= mem_cap and used_cpu + p[1] <= cpu_cap + 1e-9]
+        doc["mem_mb"], doc["cpus"] = fit[-1] if fit else PLANS["mikro"]
+    if "mem_mb" in doc or "cpus" in doc:
+        # developers pick one of the standard plans, never an arbitrary size
+        pair = (doc.get("mem_mb", cur_mem), doc.get("cpus", cur_cpu))
+        try:
+            pair = (int(pair[0]), float(pair[1]))
+        except (TypeError, ValueError):
+            raise jerr(web.HTTPBadRequest, "json")
+        if pair not in PLANS.values():
+            raise jerr(web.HTTPBadRequest, "plan")
+        doc["mem_mb"], doc["cpus"] = pair
     try:
         # lowering a project is always fine; raising it must fit in what the other projects leave
         if doc.get("mem_mb") is not None and int(doc["mem_mb"]) > cur_mem and used_mem + int(doc["mem_mb"]) > mem_cap:
@@ -1548,5 +1610,24 @@ def main() -> None:
         ctx.load_cert_chain(cfg.tls_cert, cfg.tls_key)
     else:
         log.warning("no TLS certificate configured: serving plain HTTP on %s:%s", cfg.listen_host, cfg.listen_port)
-    web.run_app(build_app(cfg), host=cfg.listen_host, port=cfg.listen_port, ssl_context=ctx,
-                access_log=None, print=None, shutdown_timeout=5)
+    asyncio.run(serve(build_app(cfg), cfg, ctx))
+
+
+async def serve(app: web.Application, cfg: cfgmod.Config, ctx: ssl.SSLContext | None) -> None:
+    """The panel on TCP, plus the local socket the `itc` command talks to (when its directory exists)."""
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    await web.TCPSite(runner, cfg.listen_host, cfg.listen_port, ssl_context=ctx).start()
+    sock = Path(cfg.dev_socket) if cfg.dev_socket else None
+    if sock and sock.parent.is_dir():
+        sock.unlink(missing_ok=True)
+        await web.UnixSite(runner, str(sock)).start()
+        os.chmod(sock, 0o666)  # anyone may connect; who they are comes from SO_PEERCRED, not from the request
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    try:
+        await stop.wait()
+    finally:
+        await runner.cleanup()

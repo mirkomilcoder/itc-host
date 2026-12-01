@@ -13,6 +13,16 @@ gwuser="$(systemctl show -p User --value itc-gateway)"
 # 1) developer environments: one root script + exactly one sudoers rule for the gateway user
 install -m 0755 -o root -g root "$src/configs/itc/itc-devenv.sh" /usr/local/sbin/itc-devenv
 install -m 0755 -o root -g root "$src/configs/itc/itc-appshell.sh" /usr/local/sbin/itc-appshell
+# `itc` command in developers' terminals; it talks to the gateway's local socket in /run/itc-host
+[[ -f "$src/configs/itc/itc-cli.py" ]] && install -m 0755 -o root -g root "$src/configs/itc/itc-cli.py" /usr/local/bin/itc
+dropin=/etc/systemd/system/itc-gateway.service.d
+install -d -m 0755 "$dropin"
+printf '# Managed by mirkomil-server
+[Service]
+RuntimeDirectory=itc-host
+RuntimeDirectoryMode=0755
+' >"$dropin/50-dev-socket.conf"
+systemctl daemon-reload
 getent group itc-devs >/dev/null || groupadd --system itc-devs
 rule="$(mktemp)"
 printf '# Managed by mirkomil-server — ITC-HOST developer environments\n%s ALL=(root) NOPASSWD: /usr/local/sbin/itc-devenv, /usr/local/sbin/itc-appshell\n' "$gwuser" >"$rule"
