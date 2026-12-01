@@ -23,6 +23,9 @@ WEB_TYPES = {"dockerfile", "django", "fastapi", "flask", "node", "static"}
 #              a bot with a webhook server → site, a polling bot → private,
 #              Node with a web server → site, a Dockerfile with EXPOSE → site
 SITE_REQUIRED = {"django", "fastapi", "flask", "static"}
+# a Dockerfile's CMD/ENTRYPOINT that serves HTTP even without EXPOSE
+DOCKER_WEB_RE = re.compile(r"\$\{?PORT\b|\b(?:uvicorn|gunicorn|hypercorn|daphne|waitress-serve|nginx|caddy|httpd)\b"
+                           r"|runserver|http\.server|flask\s+run|next\s+start|\bserve\s+-|--host[= ]0\.0\.0\.0", re.I)
 SITE_DEFAULT = {"bot": False, "node": True, "dockerfile": True}
 
 
@@ -186,10 +189,16 @@ def detect_site(root: Path, kind: str) -> tuple[bool | None, str]:
             return False, f"bot ({bot}) — sayt kerak emas"
         return None, ""
     if kind == "dockerfile":
-        m = re.search(r"^\s*EXPOSE\s+(\d+)", _read(root / "Dockerfile"), re.M | re.I)
+        text = _read(root / "Dockerfile")
+        m = re.search(r"^\s*EXPOSE\s+(\d+)", text, re.M | re.I)
         if m:
             return True, f"Dockerfile'da EXPOSE {m.group(1)}"
-        return False, "Dockerfile'da EXPOSE yo'q — fon jarayoni deb hisoblanadi"
+        # no EXPOSE, but the start command is a web server (uvicorn main:app --port ${PORT:-10000}, ...)
+        start = "\n".join(re.findall(r"^\s*(?:CMD|ENTRYPOINT)\b(.*)$", text, re.M | re.I))
+        web = DOCKER_WEB_RE.search(start)
+        if web:
+            return True, f"ishga tushirish buyrug'ida veb-server bor ({web.group(0).strip()})"
+        return False, "Dockerfile'da EXPOSE ham, veb-server ham yo'q — fon jarayoni deb hisoblanadi"
     return None, ""
 
 

@@ -52,6 +52,9 @@ def test_dockerfile_expose_decides(tmp_path):
     b = _repo(tmp_path / "b", {"Dockerfile": "FROM alpine\nCMD [\"worker\"]\n"})
     assert detect(a).site is True and "3000" in detect(a).site_reason
     assert detect(b).site is False
+    # no EXPOSE, but the start command serves HTTP on $PORT (watchparty)
+    c = _repo(tmp_path / "c", {"Dockerfile": 'FROM python:3.11-slim\nCMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-10000}"]\n'})
+    assert detect(c).site is True and "uvicorn" in detect(c).site_reason
 
 
 def test_web_frameworks_are_always_sites(tmp_path):
