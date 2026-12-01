@@ -308,3 +308,42 @@ def test_outage_watch_script_shape():
     js = cfm.WATCH_JS
     assert "async scheduled(" in js and "env.KV.put" in js and "env.BOT_TOKEN" in js
     assert js.count("env.KV.put") == 3  # writes only on state changes (free KV: 1000 writes/day)
+
+
+def test_add_domain_to_cloudflare_and_check_nameservers(monkeypatch):
+    ZID = "a" * 32
+    made: dict = {}
+
+    def api(method, path, body):
+        if method == "POST" and path == "/zones":
+            if body["name"] == "taken.uz":
+                raise CFError("Cloudflare: 1061: taken.uz already exists")
+            made.update(body)
+            return {"id": ZID, "name": body["name"], "status": "pending", "plan": {"name": "Free Website"},
+                    "name_servers": ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"], "original_name_servers": ["ns1.ahost.uz"]}
+        if path == f"/zones/{ZID}" and method == "GET":
+            return {"id": ZID, "name": "new.uz", "status": "active", "account": {"id": "A"}}
+        if path == "/zones/" + "b" * 32:
+            return {"id": "b" * 32, "account": {"id": "OTHER"}}
+        if path.startswith("/zones?account.id=A"):
+            return [{"id": ZID, "name": "new.uz", "status": "pending", "name_servers": ["ada.ns.cloudflare.com"]}]
+        raise AssertionError((method, path))
+
+    monkeypatch.setattr(cfm, "_read_secret", lambda name: TOKEN)
+    monkeypatch.setattr(cfm, "load_state", lambda: {})
+    with pytest.raises(CFError, match="avval"):
+        cfm.zones(requester=api)
+    monkeypatch.setattr(cfm, "load_state", lambda: {"account_id": "A", "domain": "example.uz"})
+    z = cfm.add_zone(" https://www.New.uz/ ", requester=api)
+    assert made == {"name": "new.uz", "account": {"id": "A"}, "type": "full", "jump_start": True}
+    assert z["status"] == "pending" and z["name_servers"][0] == "ada.ns.cloudflare.com" and z["plan"] == "Free Website"
+    with pytest.raises(CFError, match="allaqachon"):
+        cfm.add_zone("taken.uz", requester=api)
+    with pytest.raises(CFError, match="noto'g'ri"):
+        cfm.add_zone("not a domain", requester=api)
+    assert cfm.zones(requester=api)["zones"][0]["name"] == "new.uz"
+    assert cfm.check_zone(ZID, requester=api)["status"] == "active"
+    with pytest.raises(CFError):
+        cfm.check_zone("b" * 32, requester=api)  # another account's zone
+    with pytest.raises(CFError):
+        cfm.check_zone("../x", requester=api)

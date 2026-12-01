@@ -4,6 +4,7 @@ import { get, post } from '../../api';
 import { useSession } from '../../App';
 import { ago, stamp } from '../../data';
 import { navigate } from '../../ui';
+import { MoveDialog, placeOf } from '../groups';
 import type { ProjectCtx } from '../Project';
 import { Block, Confirm, Flash, Row } from './parts';
 
@@ -94,6 +95,8 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [danger, setDanger] = useState<'stop' | 'delete' | null>(null);
+  const [moving, setMoving] = useState(false);
+  const place = placeOf(c.groups, a.name);
   const sig = JSON.stringify(init);
   useEffect(() => { setF(JSON.parse(sig)); }, [sig]);
   const changed = (Object.keys(init) as (keyof typeof init)[]).filter((k) => f[k] !== init[k]);
@@ -107,7 +110,10 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
     catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); } finally { setBusy(false); }
   }
   const saveForm = () => save(Object.fromEntries(changed.map((k) => [k, k === 'type' ? f.type || null : f[k]])), "Saqlandi — o'zgarishlar keyingi deploydan kuchga kiradi");
-  const errText = (m: string) => ({ over_quota_mem: "RAM ulushingizdan ko'p", over_quota_cpu: "CPU ulushingizdan ko'p" }[m] || m);
+  const errText = (m: string) => ({
+    over_quota_mem: "RAM ulushingiz yetmaydi — boshqa loyihalaringiz bilan birga ulushdan oshib ketadi",
+    over_quota_cpu: "CPU ulushingiz yetmaydi — boshqa loyihalaringiz bilan birga ulushdan oshib ketadi",
+  }[m] || m);
 
   return (
     <div className="settings">
@@ -120,6 +126,10 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
 
         <div id="s-general"><Block title="Umumiy">
           <Row label="Loyiha nomi" help="Subdomen va konteyner nomi shundan olinadi; o'zgartirib bo'lmaydi."><code className="mono">{a.name}</code></Row>
+          <Row label="Loyiha va muhit" help="Servis qaysi loyiha va muhitda ko'rinishi. Manzil va konteyner o'zgarmaydi.">
+            <span className="inline">{place ? <span>{place.group.name} / {place.env.name}</span> : <span className="dim">Loyihasiz</span>}
+              <button className="btn btn-sm" onClick={() => setMoving(true)}>Ko'chirish</button></span>
+          </Row>
           <Row label="Yaratgan"><span>@{a.created_by} · <span title={stamp(a.created_at)}>{ago(a.created_at)}</span></span></Row>
           <Row label="Sizning huquqingiz"><span>{c.admin ? 'Super admin' : { owner: 'Egasi', deploy: 'Deploy', view: "Ko'rish" }[c.role]}</span></Row>
         </Block></div>
@@ -180,7 +190,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
                 <button className="btn btn-sm btn-danger" onClick={() => setDanger('stop')}><Square size={14} />To'xtatish</button>
               </Row>
             )}
-            <Row label="Loyihani o'chirish" help="Konteynerlar, obrazlar, deploy tarixi, o'zgaruvchilar va marshrut butunlay o'chiriladi. Qaytarib bo'lmaydi.">
+            <Row label="Loyihani o'chirish" help="Konteyner, sayt manzili, deploylar, obrazlar, env va paneldagi fayl tahrirlari butunlay o'chadi. GitHub'dagi repo o'zgarmaydi. Qaytarib bo'lmaydi.">
               <button className="btn btn-sm btn-solid-danger" onClick={() => setDanger('delete')}><Trash2 size={14} />Loyihani o'chirish</button>
             </Row>
           </div>
@@ -195,6 +205,8 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
         </div>
       )}
 
+      {moving && <MoveDialog app={a.name} groups={c.groups} current={place?.env.id ?? null} onClose={() => setMoving(false)}
+        onMoved={() => { setMoving(false); c.reload(); c.reloadGroups(); }} />}
       {danger === 'stop' && (
         <Confirm title="Servis to'xtatilsinmi?" action="To'xtatish" danger onClose={() => setDanger(null)}
           onConfirm={() => c.act("To'xtatish", `/api/v1/apps/${c.name}/control`, { op: 'stop' })}>

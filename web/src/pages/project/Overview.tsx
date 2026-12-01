@@ -136,7 +136,7 @@ export default function Overview({ c }: { c: ProjectCtx }) {
         {c.canDeploy && (
           <Block title="Tezkor amallar">
             <div className="quick">
-              <button className="btn btn-sm" disabled={!!c.busy || latest?.state === 'running'} onClick={c.deploy}><Rocket size={15} />Qayta deploy</button>
+              <button className="btn btn-sm" disabled={!!c.busy || latest?.state === 'running'} onClick={() => c.deploy()}><Rocket size={15} />Qayta deploy</button>
               {a.current?.container && <button className="btn btn-sm" disabled={!!c.busy} onClick={() => c.act('Qayta ishga tushirish', `/api/v1/apps/${c.name}/control`, { op: 'restart' }).catch(() => {})}><RotateCcw size={15} />Restart</button>}
               {a.current?.container && (running
                 ? <button className="btn btn-sm" disabled={!!c.busy} onClick={() => c.act("To'xtatish", `/api/v1/apps/${c.name}/control`, { op: 'stop' }).catch(() => {})}><Square size={15} />To'xtatish</button>

@@ -25,6 +25,7 @@ export function serviceState(a: Pick<App, 'last_deploy' | 'stats' | 'current'>, 
 /** Who/what started a deploy: guardian's poller ("auto"), the GitHub webhook ("github") or a panel user. */
 export function trigger(d: Deploy): { label: string; detail: string } {
   if (d.rollback) return { label: 'Rollback', detail: d.by };
+  if (d.local) return { label: 'Panel tahrirlari', detail: `@${d.by}` };
   if (d.by === 'auto') return { label: 'Avto-deploy', detail: 'yangi commit topildi' };
   if (d.by === 'github') return { label: 'GitHub push', detail: 'webhook' };
   return { label: 'Qo\'lda', detail: `@${d.by}` };

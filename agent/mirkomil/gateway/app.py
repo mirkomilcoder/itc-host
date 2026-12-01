@@ -21,7 +21,8 @@ from aiohttp import ClientSession, ClientTimeout, UnixConnector, web
 
 from . import config as cfgmod
 from .guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
-from .people import MEMBER_ROLES, People
+from .groups import DEV_MAX_GROUPS, Groups, clean_name
+from .people import LEVELS, MEMBER_ROLES, PERMS, People, clean_perms
 from .bot import Bot, Links
 from .presence import Presence
 from .sites import Site, Sites
@@ -45,6 +46,7 @@ CSP = (
 K_CFG = web.AppKey("cfg", cfgmod.Config)
 K_SESSIONS = web.AppKey("sessions", SessionStore)
 K_PEOPLE = web.AppKey("people", People)
+K_GROUPS = web.AppKey("groups", Groups)
 K_PRESENCE = web.AppKey("presence", Presence)
 K_SITES = web.AppKey("sites", Sites)
 K_HANDOFF = web.AppKey("handoff", dict)
@@ -57,6 +59,7 @@ K_HTTP = web.AppKey("http", ClientSession)
 # per-request session (RequestKey exists in aiohttp >= 3.12; plain str key before that)
 K_SESS = web.RequestKey("session", Session) if hasattr(web, "RequestKey") else "session"
 K_ROLE = web.RequestKey("role", str) if hasattr(web, "RequestKey") else "role"
+K_LEVEL = web.RequestKey("level", str) if hasattr(web, "RequestKey") else "level"
 K_SITE = web.RequestKey("site", Site) if hasattr(web, "RequestKey") else "site"
 PRE_COOKIE = "__Host-itc_pre"
 HANDOFF_TTL = 60
@@ -69,6 +72,7 @@ APP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 # what a developer may do inside a project shared with them: (method, sub-path) -> minimum member role
 DEV_APP_ACTIONS = {
     ("GET", ""): "view", ("GET", "logs"): "view", ("GET", "deploys/*"): "view",
+    ("GET", "files"): "deploy", ("GET", "file"): "deploy", ("POST", "files"): "owner",
     ("POST", "deploy"): "deploy", ("POST", "control"): "deploy", ("POST", "rollback"): "deploy",
     # their own projects: everything, like a GitHub repo owner
     ("POST", "settings"): "owner", ("POST", "env"): "owner", ("POST", "env/reveal"): "owner",
@@ -80,7 +84,7 @@ DEVENV = "/usr/local/sbin/itc-devenv"
 APPSHELL = "/usr/local/sbin/itc-appshell"
 # the only paths a developer reaches outside /api/v1/apps; everything else is the owner's
 DEV_PATHS = ("/api/session", "/auth/logout", "/api/terminal", "/api/presence")
-DEV_PREFIXES = ("/api/v1/apps", "/api/me/", "/api/apps/")
+DEV_PREFIXES = ("/api/v1/apps", "/api/me/", "/api/apps/", "/api/projects")
 
 
 def client_ip(req: web.Request) -> str:
@@ -109,13 +113,52 @@ def current(req: web.Request) -> Session | None:
 
 
 def role_of(app: web.Application, gh_id: int) -> str | None:
-    """admin = the owner (ITC_ALLOWED_GITHUB_IDS) or the super admin the owner added,
-    developer = added by an admin, else nobody."""
+    """admin = panel staff (the owner, a super admin or an admin), developer = added by staff, else nobody."""
     if gh_id in app[K_CFG].allowed_ids or app[K_PEOPLE].is_admin(gh_id):
         return "admin"
     if app[K_PEOPLE].is_developer(gh_id):
         return "developer"
     return None
+
+
+def staff_of(app: web.Application, gh_id: int) -> tuple[str, frozenset[str]] | None:
+    """(level, perms): owner and super admins hold every perm; an admin only the ones it was given."""
+    if gh_id in app[K_CFG].allowed_ids:
+        return "owner", frozenset(PERMS)
+    return app[K_PEOPLE].staff(gh_id)
+
+
+def bot_role(app: web.Application, gh_id: int) -> str | None:
+    """The bot shows server-wide info, so an admin counts as staff there only with projects + monitoring."""
+    role = role_of(app, gh_id)
+    if role == "admin":
+        st = staff_of(app, gh_id)
+        if st is None or not {"projects", "monitoring"} <= st[1]:
+            return None
+    return role
+
+
+# what a limited admin needs for a path: a perm, "" = any staff, None = owner / super admins only
+STAFF_ANY = ("/api/session", "/auth/logout", "/api/presence", "/api/me/")
+PERM_PATHS = (
+    ("/api/v1/apps", "projects"), ("/api/v1/databases", "projects"), ("/api/apps/", "projects"), ("/api/projects", "projects"),
+    ("/api/v1/history", "monitoring"), ("/api/v1/events", "monitoring"), ("/api/logs", "monitoring"),
+    ("/api/v1/tunnel", "domains"), ("/api/terminal", "terminal"), ("/api/fs/", "files"),
+    ("/api/admin/users", "developers"), ("/api/admin/share", "developers"), ("/api/admin/members", "developers"),
+    ("/api/admin/bot", "bot"), ("/api/admin/audit", "audit"), ("/api/sessions", "sessions"),
+    ("/api/v1/users", "sessions"),
+)
+
+
+def admin_may(method: str, path: str, perms: frozenset[str]) -> bool:
+    if path in STAFF_ANY or path.startswith("/api/me/") or (method == "GET" and path == "/api/v1/status"):
+        return True
+    if method == "GET" and path == "/api/v1/apps" and "developers" in perms:
+        return True  # the developers page lists projects to share
+    for prefix, perm in PERM_PATHS:
+        if path == prefix or path.startswith(prefix if prefix.endswith("/") else prefix + "/"):
+            return perm in perms
+    return False
 
 
 def audit(req: web.Request, action: str, target: str = "", detail: str = "", ok: bool = True) -> None:
@@ -147,6 +190,13 @@ async def security(req: web.Request, handler):
             raise web.HTTPUnauthorized(text='{"error":"login"}', content_type="application/json")
         if role != "admin" and path not in DEV_PATHS and not path.startswith(DEV_PREFIXES):
             raise web.HTTPForbidden(text='{"error":"admin"}', content_type="application/json")
+        level = ""
+        if role == "admin":
+            st = staff_of(req.app, sess.gh_id)
+            level = st[0] if st else "admin"
+            if level == "admin" and not admin_may(req.method, path, st[1] if st else frozenset()):
+                raise web.HTTPForbidden(text='{"error":"perm"}', content_type="application/json")
+        req[K_LEVEL] = level
         if role == "admin" and site.page == "developer" and path not in ("/api/session", "/auth/logout", "/api/presence"):
             raise web.HTTPForbidden(text='{"error":"developer_portal"}', content_type="application/json")
         if site.public and (path.startswith(TAILNET_ONLY) or (path == "/api/terminal" and role == "admin")):
@@ -340,6 +390,9 @@ async def api_session(req: web.Request) -> web.Response:
     site: Site = req[K_SITE]
     me: dict = {"role": req[K_ROLE], "owner": s.gh_id in req.app[K_CFG].allowed_ids,
                 "site": {"page": site.page, "public": site.public}}
+    if me["role"] == "admin":
+        st = staff_of(req.app, s.gh_id)
+        me.update(level=st[0] if st else "admin", perms=sorted(st[1]) if st else [])
     if me["role"] == "developer":
         d = next((d for d in req.app[K_PEOPLE].developers() if d["gh_id"] == s.gh_id), {})
         me.update(limits={k: d.get(k) for k in ("cpu_pct", "mem_mb", "disk_gb")}, projects=d.get("projects", {}))
@@ -503,7 +556,8 @@ async def api_agent(req: web.Request) -> web.Response:
             raise web.HTTPRequestEntityTooLarge(max_size=MAX_BODY, actual_size=req.content_length or 0)
         body = await req.read()
         if dev and (tail == "apps" or tail.endswith("/settings")):
-            body = dev_capped(req, body, creating=tail == "apps")
+            body = dev_capped(req, body, creating=tail == "apps",
+                              taken=await dev_taken(req, None if tail == "apps" else tail.split("/")[1]))
     url = "http://agent/v1/" + tail
     async with req.app[K_AGENT].request(
         req.method, url, params=req.query, data=body, headers={"Content-Type": "application/json"} if body else None
@@ -512,12 +566,18 @@ async def api_agent(req: web.Request) -> web.Response:
         status = r.status
     if req.method == "POST":
         detail = ""
-        if body and len(body) < 300 and b"secret" not in body.lower() and not tail.endswith("/env"):
+        if body and len(body) < 300 and b"secret" not in body.lower() and not tail.endswith(("/env", "/files")):
             detail = body.decode(errors="replace")
         audit(req, "api." + tail.split("/")[-1], tail, detail, ok=status < 400)
         parts = tail.split("/")
         if len(parts) == 3 and parts[0] == "apps" and parts[2] == "delete" and status < 400:
             req.app[K_PEOPLE].forget_app(parts[1])
+            req.app[K_GROUPS].forget_app(parts[1])
+        if tail == "apps" and status < 400:
+            try:
+                req.app[K_GROUPS].set_creator(str(json.loads(body)["name"]), req[K_SESS].gh_id, req[K_SESS].login)
+            except (ValueError, TypeError, KeyError):
+                pass
     if dev and req.method == "GET" and status == 200 and tail.count("/") == 1:  # one project: say what they may do
         try:
             doc = json.loads(data)
@@ -525,6 +585,8 @@ async def api_agent(req: web.Request) -> web.Response:
             data = json.dumps(doc).encode()
         except (ValueError, TypeError):
             pass
+    if not dev and tail == "apps" and req.method == "GET" and status == 200:
+        data = mark_owners(req, data)
     if dev and tail == "apps" and status == 200:
         if req.method == "GET":
             data = only_shared(req, data)
@@ -533,8 +595,44 @@ async def api_agent(req: web.Request) -> web.Response:
     return web.Response(body=data, status=status, content_type="application/json")
 
 
-def dev_capped(req: web.Request, body: bytes, creating: bool) -> bytes:
-    """A developer's project never gets more CPU/RAM than the developer's own share."""
+async def dev_taken(req: web.Request, editing: str | None) -> tuple[int, float, int, float]:
+    """RAM/CPU already given to the developer's own other projects, plus what `editing` has now."""
+    mine = {n for n, r in req.app[K_PEOPLE].projects_of(req[K_SESS].gh_id).items() if r == "owner"}
+    try:
+        async with req.app[K_AGENT].get("http://agent/v1/apps") as r:
+            apps = (await r.json()).get("apps", []) if r.status == 200 else []
+    except Exception:  # noqa: BLE001  agent down: the request itself fails right after
+        apps = []
+    mem = cpu = cur_mem = cur_cpu = 0
+    for a in apps:
+        if a.get("name") not in mine:
+            continue
+        m, c = int(a.get("mem_mb") or 0), float(a.get("cpus") or 0)
+        if a["name"] == editing:
+            cur_mem, cur_cpu = m, c
+        else:
+            mem, cpu = mem + m, cpu + c
+    return mem, cpu, cur_mem, cur_cpu
+
+
+def mark_owners(req: web.Request, data: bytes) -> bytes:
+    """Staff: whose each service is, so "Loyihalar" shows one's own and "Barcha loyihalar" everyone's.
+    Services made before creators were recorded belong to their developer owner, else to the server owner."""
+    known = {**req.app[K_PEOPLE].app_owners(), **req.app[K_GROUPS].creators()}
+    me, owner_level = req[K_SESS].gh_id, req[K_LEVEL] == "owner"
+    try:
+        doc = json.loads(data)
+        for a in doc.get("apps", []):
+            who = known.get(a.get("name"))
+            a["owner"] = {"gh_id": who[0], "login": who[1]} if who else {"gh_id": None, "login": None}
+            a["mine"] = who[0] == me if who else owner_level
+    except (ValueError, TypeError, AttributeError):
+        return data
+    return json.dumps(doc).encode()
+
+
+def dev_capped(req: web.Request, body: bytes, creating: bool, taken=(0, 0.0, 0, 0.0)) -> bytes:
+    """A developer's projects together never get more CPU/RAM than the developer's own share."""
     try:
         doc = json.loads(body or b"{}")
     except ValueError:
@@ -548,12 +646,15 @@ def dev_capped(req: web.Request, body: bytes, creating: bool) -> bytes:
             raise jerr(web.HTTPBadRequest, "name")
         if sum(1 for r in req.app[K_PEOPLE].projects_of(req[K_SESS].gh_id).values() if r == "owner") >= DEV_MAX_APPS:
             raise jerr(web.HTTPForbidden, "too_many_projects")
-        doc.setdefault("mem_mb", min(512, mem_cap))
-        doc.setdefault("cpus", min(1.0, cpu_cap))
+    used_mem, used_cpu, cur_mem, cur_cpu = taken
+    if creating:
+        doc.setdefault("mem_mb", max(128, min(512, mem_cap - used_mem)))
+        doc.setdefault("cpus", max(0.1, round(min(1.0, cpu_cap - used_cpu), 2)))
     try:
-        if doc.get("mem_mb") is not None and int(doc["mem_mb"]) > mem_cap:
+        # lowering a project is always fine; raising it must fit in what the other projects leave
+        if doc.get("mem_mb") is not None and int(doc["mem_mb"]) > cur_mem and used_mem + int(doc["mem_mb"]) > mem_cap:
             raise jerr(web.HTTPForbidden, "over_quota_mem")
-        if doc.get("cpus") is not None and float(doc["cpus"]) > cpu_cap:
+        if doc.get("cpus") is not None and float(doc["cpus"]) > cur_cpu and used_cpu + float(doc["cpus"]) > cpu_cap + 1e-9:
             raise jerr(web.HTTPForbidden, "over_quota_cpu")
     except (TypeError, ValueError):
         raise jerr(web.HTTPBadRequest, "json")
@@ -623,7 +724,8 @@ async def github_user(req: web.Request, login: str) -> dict:
     return gh
 
 
-MAX_ADMINS = 2  # the owner + one more
+MAX_SUPERS = 5  # the owner + four super admins
+MAX_STAFF_ADMINS = 30
 
 
 def owner_only(req: web.Request) -> None:
@@ -631,22 +733,50 @@ def owner_only(req: web.Request) -> None:
         raise jerr(web.HTTPForbidden, "owner_only")
 
 
+def may_manage(req: web.Request, level: str) -> None:
+    """Only the owner touches super admins; the owner and super admins manage admins."""
+    if level == "super":
+        owner_only(req)
+    elif req[K_LEVEL] not in ("owner", "super"):
+        raise jerr(web.HTTPForbidden, "super_only")
+
+
+def room_for(req: web.Request, level: str) -> None:
+    cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
+    if level == "super" and len(cfg.allowed_ids) + len(people.admins("super")) >= MAX_SUPERS:
+        raise jerr(web.HTTPConflict, "admins_full")
+    if level == "admin" and len(people.admins("admin")) >= MAX_STAFF_ADMINS:
+        raise jerr(web.HTTPConflict, "staff_full")
+
+
+def wanted_level(doc: dict) -> str:
+    level = doc.get("level", "admin")
+    if level not in LEVELS:
+        raise jerr(web.HTTPBadRequest, "level")
+    return level
+
+
 async def admin_admins(req: web.Request) -> web.Response:
     cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
+    if req[K_LEVEL] not in ("owner", "super"):
+        raise jerr(web.HTTPForbidden, "super_only")
     online = set(req.app[K_PRESENCE].online())
     extra = people.admins()
     for a in extra:
         a["online"] = a["gh_id"] in online
-    return web.json_response({"owner_ids": sorted(cfg.allowed_ids), "admins": extra,
-                              "max": MAX_ADMINS, "can_manage": req[K_SESS].gh_id in cfg.allowed_ids})
+    owner = req[K_LEVEL] == "owner"
+    return web.json_response({"owner_ids": sorted(cfg.allowed_ids), "admins": extra, "max": MAX_SUPERS,
+                              "perms": list(PERMS), "can_manage": owner, "can_manage_supers": owner,
+                              "can_manage_admins": True})
 
 
 async def admin_add_admin(req: web.Request) -> web.Response:
-    owner_only(req)
     cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
-    if len(cfg.allowed_ids) + len(people.admins()) >= MAX_ADMINS:
-        raise jerr(web.HTTPConflict, "admins_full")
-    login = str((await _json(req)).get("login", "")).strip().lstrip("@")
+    doc = await _json(req)
+    level = wanted_level(doc)
+    may_manage(req, level)
+    room_for(req, level)
+    login = str(doc.get("login", "")).strip().lstrip("@")
     if not GH_LOGIN.match(login):
         raise jerr(web.HTTPBadRequest, "login")
     gh = await github_user(req, login)
@@ -654,17 +784,62 @@ async def admin_add_admin(req: web.Request) -> web.Response:
         raise jerr(web.HTTPConflict, "already_admin")
     was_dev = people.is_developer(gh["id"])
     people.add_admin(gh["id"], str(gh["login"])[:64], str(gh.get("name") or gh["login"])[:80],
-                     str(gh.get("avatar_url", ""))[:300], req[K_SESS].login)
+                     str(gh.get("avatar_url", ""))[:300], req[K_SESS].login, level, doc.get("perms"))
     req.app[K_SESSIONS].delete_user(gh["id"])  # re-login picks up the new role
+    req.app[K_BOT].admins_changed()
     if was_dev:
         await devenv("lock", gh["id"])
-    audit(req, "admin.add", "@" + str(gh["login"]))
+    audit(req, "admin.add", "@" + str(gh["login"]), level)
     return web.json_response({"ok": True, "gh_id": gh["id"], "login": gh["login"]})
 
 
-async def admin_remove_admin(req: web.Request) -> web.Response:
-    owner_only(req)
+async def admin_update_admin(req: web.Request) -> web.Response:
+    """Change an admin's perms, or (owner only) move someone between admin and super admin."""
+    people = req.app[K_PEOPLE]
     gh_id = int(req.match_info["gh_id"])
+    st = people.staff(gh_id)
+    if st is None:
+        raise jerr(web.HTTPNotFound, "user")
+    doc = await _json(req)
+    level = doc.get("level", st[0])
+    if level not in LEVELS:
+        raise jerr(web.HTTPBadRequest, "level")
+    may_manage(req, st[0])
+    may_manage(req, level)
+    if level != st[0]:
+        room_for(req, level)
+    perms = doc.get("perms")
+    people.set_admin(gh_id, level, clean_perms(perms) if perms is not None else None)
+    req.app[K_BOT].admins_changed()
+    audit(req, "admin.update", str(gh_id), json.dumps({"level": level, "perms": perms})[:300])
+    return web.json_response({"ok": True})
+
+
+async def admin_promote_user(req: web.Request) -> web.Response:
+    """Turn an existing developer into an admin or super admin (no GitHub lookup: the row already has it)."""
+    people = req.app[K_PEOPLE]
+    doc = await _json(req) if req.can_read_body else {}
+    level = wanted_level({"level": "super", **doc})
+    may_manage(req, level)
+    gh_id = int(req.match_info["gh_id"])
+    d = people.get(gh_id)
+    if d is None:
+        raise jerr(web.HTTPNotFound, "user")
+    room_for(req, level)
+    people.add_admin(gh_id, d["login"], d["name"], d["avatar"], req[K_SESS].login, level, doc.get("perms"))
+    req.app[K_SESSIONS].delete_user(gh_id)  # re-login picks up the new role
+    req.app[K_BOT].admins_changed()
+    await devenv("lock", gh_id)
+    audit(req, "admin.promote", "@" + d["login"], level)
+    return web.json_response({"ok": True})
+
+
+async def admin_remove_admin(req: web.Request) -> web.Response:
+    gh_id = int(req.match_info["gh_id"])
+    st = req.app[K_PEOPLE].staff(gh_id)
+    if st is None:
+        raise jerr(web.HTTPNotFound, "user")
+    may_manage(req, st[0])
     if not req.app[K_PEOPLE].remove_admin(gh_id):
         raise jerr(web.HTTPNotFound, "user")
     req.app[K_SESSIONS].delete_user(gh_id)
@@ -789,6 +964,145 @@ async def admin_audit(req: web.Request) -> web.Response:
     except ValueError:
         n = 200
     return web.json_response({"audit": req.app[K_PEOPLE].audit(n, req.query.get("login", "")[:64])})
+
+
+# ---------------------------------------------------------------- projects (groups of services)
+
+def _project_view(req: web.Request, p: dict) -> dict | None:
+    """Admins see every project. A developer sees their own projects, and others' only where a
+    service is shared with them — and then only those services. None = not visible."""
+    if req[K_ROLE] == "admin":
+        return {**p, "can_manage": True}
+    gh_id = req[K_SESS].gh_id
+    mine = req.app[K_PEOPLE].projects_of(gh_id)
+    envs = [{**e, "apps": [a for a in e["apps"] if a in mine]} for e in p["envs"]]
+    own = p["created_by"] == gh_id
+    if not own and not any(e["apps"] for e in envs):
+        return None
+    return {**p, "envs": envs, "can_manage": own}
+
+
+def _project(req: web.Request, manage: bool = False) -> dict:
+    p = req.app[K_GROUPS].get(int(req.match_info["pid"]))
+    view = _project_view(req, p) if p else None
+    if not view:
+        raise jerr(web.HTTPNotFound, "project")
+    if manage and not view["can_manage"]:
+        raise jerr(web.HTTPForbidden, "project")
+    return view
+
+
+def _name(doc: dict, key: str = "name", default: str | None = None) -> str:
+    name = clean_name(doc.get(key) or default)
+    if not name:
+        raise jerr(web.HTTPBadRequest, key)
+    return name
+
+
+async def projects_list(req: web.Request) -> web.Response:
+    """Staff see their own projects; ?scope=all (owner and super admins) shows everyone's."""
+    groups = req.app[K_GROUPS].all()
+    if req[K_ROLE] == "admin":
+        if req.query.get("scope") == "all":
+            if req[K_LEVEL] not in ("owner", "super"):
+                raise jerr(web.HTTPForbidden, "super")
+        else:
+            groups = [p for p in groups if p["created_by"] == req[K_SESS].gh_id]
+    views = (_project_view(req, p) for p in groups)
+    return web.json_response({"projects": [v for v in views if v]})
+
+
+async def projects_create(req: web.Request) -> web.Response:
+    doc = await _json(req)
+    name, env = _name(doc), _name(doc, "env", "Production")
+    s: Session = req[K_SESS]
+    if req[K_ROLE] != "admin" and req.app[K_GROUPS].created_by(s.gh_id) >= DEV_MAX_GROUPS:
+        raise jerr(web.HTTPForbidden, "too_many_groups")
+    pid = req.app[K_GROUPS].create(name, env, s.gh_id, s.login)
+    audit(req, "project.create", name, env)
+    return web.json_response({"ok": True, "project": _project_view(req, req.app[K_GROUPS].get(pid))})
+
+
+async def project_get(req: web.Request) -> web.Response:
+    return web.json_response(_project(req))
+
+
+async def project_rename(req: web.Request) -> web.Response:
+    p = _project(req, manage=True)
+    name = _name(await _json(req))
+    req.app[K_GROUPS].rename(p["id"], name)
+    audit(req, "project.rename", p["name"], name)
+    return web.json_response({"ok": True})
+
+
+async def project_delete(req: web.Request) -> web.Response:
+    p = _project(req, manage=True)
+    req.app[K_GROUPS].delete(p["id"])
+    audit(req, "project.delete", p["name"])
+    return web.json_response({"ok": True})
+
+
+async def project_env_add(req: web.Request) -> web.Response:
+    p = _project(req, manage=True)
+    name = _name(await _json(req))
+    eid = req.app[K_GROUPS].add_env(p["id"], name)
+    if eid is None:
+        raise jerr(web.HTTPBadRequest, "too_many_envs")
+    audit(req, "project.env.add", p["name"], name)
+    return web.json_response({"ok": True, "id": eid})
+
+
+def _env_of(req: web.Request, p: dict) -> dict:
+    eid = int(req.match_info["eid"])
+    env = next((e for e in p["envs"] if e["id"] == eid), None)
+    if not env:
+        raise jerr(web.HTTPNotFound, "env")
+    return env
+
+
+async def project_env_rename(req: web.Request) -> web.Response:
+    p = _project(req, manage=True)
+    env, name = _env_of(req, p), _name(await _json(req))
+    req.app[K_GROUPS].rename_env(env["id"], name)
+    audit(req, "project.env.rename", p["name"], f"{env['name']} -> {name}")
+    return web.json_response({"ok": True})
+
+
+async def project_env_delete(req: web.Request) -> web.Response:
+    p = _project(req, manage=True)
+    env = _env_of(req, p)
+    if not req.app[K_GROUPS].delete_env(env["id"]):
+        raise jerr(web.HTTPBadRequest, "last_env")
+    audit(req, "project.env.delete", p["name"], env["name"])
+    return web.json_response({"ok": True})
+
+
+async def projects_place(req: web.Request) -> web.Response:
+    """Move a service into an environment (env = id) or out of every project (env = null).
+    A developer moves only services they own, and only into their own projects."""
+    doc = await _json(req)
+    app_name = str(doc.get("app", ""))
+    if not APP_NAME.match(app_name):
+        raise jerr(web.HTTPBadRequest, "app")
+    s: Session = req[K_SESS]
+    dev = req[K_ROLE] != "admin"
+    if dev and req.app[K_PEOPLE].role_in(app_name, s.gh_id) != "owner":
+        raise jerr(web.HTTPForbidden, "project")
+    groups = req.app[K_GROUPS]
+    eid = doc.get("env")
+    target = "—"
+    if eid is not None:
+        try:
+            found = groups.env(int(eid))
+        except (TypeError, ValueError):
+            found = None
+        p = groups.get(found[0]) if found else None
+        if not p or (dev and p["created_by"] != s.gh_id):
+            raise jerr(web.HTTPNotFound, "env")
+        eid, target = int(eid), f"{p['name']} / {found[1]}"
+    groups.place(app_name, eid)
+    audit(req, "project.place", app_name, target)
+    return web.json_response({"ok": True})
 
 
 # ---------------------------------------------------------------- journal logs
@@ -948,6 +1262,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_CFG] = cfg
     app[K_SESSIONS] = SessionStore(cfg.state_dir / "sessions.db", cfg.idle_timeout, cfg.max_age)
     app[K_PEOPLE] = People(cfg.state_dir / "people.db")
+    app[K_GROUPS] = Groups(app[K_PEOPLE].db)
     app[K_PRESENCE] = Presence()
     app[K_SITES] = Sites(cfg.origin, cfg.state_dir / "sites.json")
     app[K_HANDOFF] = {}
@@ -960,7 +1275,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
             return None
 
     app[K_BOT] = Bot(cfg.state_dir, app[K_PEOPLE], Links(app[K_PEOPLE].db), agent_get,
-                     lambda gh_id: role_of(app, gh_id), lambda: app[K_SITES].login_origin)
+                     lambda gh_id: bot_role(app, gh_id), lambda: app[K_SITES].login_origin)
     watch_tasks: set[asyncio.Task] = set()
 
     def admins_changed() -> None:
@@ -999,15 +1314,26 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_route("POST", "/api/v1/{tail:.+}", api_agent)
     r.add_get("/api/admin/admins", admin_admins)
     r.add_post("/api/admin/admins", admin_add_admin)
+    r.add_post("/api/admin/admins/{gh_id:[0-9]+}", admin_update_admin)
     r.add_post("/api/admin/admins/{gh_id:[0-9]+}/delete", admin_remove_admin)
     r.add_get("/api/admin/users", admin_users)
     r.add_post("/api/admin/users", admin_add_user)
     r.add_post("/api/admin/users/{gh_id:[0-9]+}", admin_update_user)
     r.add_post("/api/admin/users/{gh_id:[0-9]+}/delete", admin_delete_user)
+    r.add_post("/api/admin/users/{gh_id:[0-9]+}/promote", admin_promote_user)
     r.add_post("/api/admin/share", admin_share)
     r.add_get("/api/admin/members", admin_members)
     r.add_get("/api/admin/audit", admin_audit)
     r.add_get("/api/presence", api_presence)
+    r.add_get("/api/projects", projects_list)
+    r.add_post("/api/projects", projects_create)
+    r.add_post("/api/projects/place", projects_place)
+    r.add_get("/api/projects/{pid:[0-9]+}", project_get)
+    r.add_post("/api/projects/{pid:[0-9]+}", project_rename)
+    r.add_post("/api/projects/{pid:[0-9]+}/delete", project_delete)
+    r.add_post("/api/projects/{pid:[0-9]+}/envs", project_env_add)
+    r.add_post("/api/projects/{pid:[0-9]+}/envs/{eid:[0-9]+}", project_env_rename)
+    r.add_post("/api/projects/{pid:[0-9]+}/envs/{eid:[0-9]+}/delete", project_env_delete)
     r.add_get("/api/me/usage", api_me_usage)
     r.add_get("/api/me/telegram", api_me_telegram)
     r.add_post("/api/me/telegram/link", api_me_telegram_link)

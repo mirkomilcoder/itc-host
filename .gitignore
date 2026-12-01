@@ -4,3 +4,5 @@ panel/dist/
 .vite/
 .claude/
 web/dist/
+__pycache__/
+*.pyc

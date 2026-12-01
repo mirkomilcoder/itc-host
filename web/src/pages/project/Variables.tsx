@@ -202,7 +202,7 @@ export default function Variables({ c }: { c: ProjectCtx }) {
       {msg && (
         <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'}`} role="status" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
           <span className="grow">{msg.text}</span>
-          {msg.redeploy && <button className="btn btn-sm btn-primary" disabled={!!c.busy} onClick={() => { setMsg(null); c.deploy(); }}><Rocket size={15} />Hozir qayta deploy</button>}
+          {msg.redeploy && <button className="btn btn-sm btn-primary" disabled={!!c.busy} onClick={() => { setMsg(null); c.deploy(true); }}><Rocket size={15} />Hozir qayta deploy</button>}
           <button className="btn btn-ghost btn-sm" onClick={() => setMsg(null)}>Yopish</button>
         </div>
       )}

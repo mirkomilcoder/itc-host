@@ -70,7 +70,7 @@ export default function Deployments({ c }: { c: ProjectCtx }) {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ID, commit, muallif…" />
         </label>
         <span className="grow" />
-        {c.canDeploy && <button className="btn btn-sm btn-primary" disabled={!!c.busy || building} onClick={c.deploy}><Play size={15} />Oxirgi commitni deploy qilish</button>}
+        {c.canDeploy && <button className="btn btn-sm btn-primary" disabled={!!c.busy || building} onClick={() => c.deploy()}><Play size={15} />Oxirgi commitni deploy qilish</button>}
       </div>
 
       <Block title="Deploylar tarixi" sub={`Oxirgi ${all.length} ta deploy saqlanadi. Qatorni bosing — build loglari, bosqichlar va metama'lumot.`} flush>

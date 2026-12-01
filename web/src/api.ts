@@ -3,11 +3,26 @@
 export type Role = 'admin' | 'developer';
 export type MemberRole = 'view' | 'deploy' | 'owner';
 export interface Limits { cpu_pct: number; mem_mb: number; disk_gb: number }
-export interface AdminRow { gh_id: number; login: string; name: string; avatar: string; added_by: string; added_at: number; last_login: number | null; online: boolean }
+export type Level = 'owner' | 'super' | 'admin';
+export type Perm = 'projects' | 'monitoring' | 'developers' | 'domains' | 'terminal' | 'files' | 'bot' | 'audit' | 'sessions';
+/** What each admin permission opens, in the order the panel shows them. */
+export const PERMS: [Perm, string, string][] = [
+  ['projects', 'Loyihalar va bazalar', "Loyihalarni ko'rish, yaratish, deploy, env, bazalar"],
+  ['monitoring', 'Monitoring va loglar', 'Server holati, grafiklar, hodisalar, server loglari'],
+  ['developers', 'Dasturchilar', "Dasturchi qo'shish, limit va loyiha ruxsatlari"],
+  ['domains', 'Domenlar', 'Cloudflare domenlari va SSL'],
+  ['terminal', 'Server terminali', 'Serverda buyruq bajarish'],
+  ['files', 'Fayllar', "Server fayllarini ko'rish"],
+  ['bot', 'Telegram bot', 'Bot tokeni va ogohlantirishlar'],
+  ['audit', 'Faoliyat jurnali', 'Kim nima qilganini ko\'rish'],
+  ['sessions', 'Sessiyalar', 'Serverdagi kirishlar va foydalanuvchilar'],
+];
+export interface AdminRow { gh_id: number; login: string; name: string; avatar: string; added_by: string; added_at: number; last_login: number | null; online: boolean; level: 'super' | 'admin'; perms: Perm[] }
 export interface Usage { used: number | null; limit: number; ready: boolean; projects_owned: number; projects_max: number }
 export interface User {
   id: number; login: string; name: string; avatar: string; role: Role; owner: boolean;
   site?: { page: 'panel' | 'developer'; public: boolean };
+  level?: Level; perms?: Perm[]; // panel staff only
   limits?: Limits; projects?: Record<string, MemberRole>; // developer only
 }
 export interface Developer extends Limits {
@@ -74,7 +89,7 @@ export interface Check { id: string; severity: 'ok' | 'warn' | 'crit' | 'info'; 
 export interface Status {
   hostname: string; brand: string; domain: string; uptime: number; os: string; ip: string; tailscale_ip: string | null;
   score: number; status: string; telegram: boolean; mode?: string;
-  metrics: { cpu: number | null; mem: number | null; disk: number | null; load1: number | null; rx_bps: number | null; tx_bps: number | null; temp: number | null; cores: number; mem_total: number; mem_used: number; swap_used: number };
+  metrics: { cpu: number | null; mem: number | null; disk: number | null; load1: number | null; rx_bps: number | null; tx_bps: number | null; temp: number | null; cores: number; mem_total: number; mem_used: number; mem_installed?: number | null; swap_used: number };
   checks: Check[];
 }
 export type Series = [number, number][];
@@ -84,16 +99,21 @@ export interface Deploy {
   id: string; app: string; by: string; state: string; step: string; started: number; finished?: number; commit?: string; message?: string; error?: string;
   /** written by the deploy job: full sha, detected type, site flag, image tag, public URL */
   commit_sha?: string; type?: string; web?: boolean; port?: number; image?: string; url?: string; root_dir?: string; site_reason?: string;
-  branch?: string; rollback?: boolean; // newer deploys only
+  branch?: string; rollback?: boolean; local?: boolean; // newer deploys only
 }
 export interface App {
   name: string; repo: string; branch: string; type: string | null; port: number; mem_mb: number; cpus: number; autodeploy?: number;
-  created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null; my_role?: MemberRole;
+  created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null; my_role?: MemberRole; public?: number | null;
+  owner?: { gh_id: number | null; login: string | null }; mine?: boolean; // staff only: who created it, and whether it was me
   current: { deploy_id?: string; type?: string; web?: boolean; container?: string; image?: string; port?: number; commit?: string }; last_deploy: Deploy | null;
   stats: { cpu?: string; mem?: string; memPerc?: string } | null;
 }
 export interface EnvKey { key: string; length: number }
-export interface AppDetail extends App { deploys: Deploy[]; env: EnvKey[]; root_dir?: string; public?: number | null }
+export interface AppDetail extends App { deploys: Deploy[]; env: EnvKey[]; root_dir?: string; public?: number | null; local_edits?: boolean }
 export interface Database { name: string; kind: string; image: string; mem_mb: number; created_by: string; created_at: number; attached: string[]; state: string; host: string; port: number }
 export interface LogRow { ts: number; pri: number; src: string; unit: string; msg: string }
 export interface FsItem { name: string; dir: boolean; link: boolean; size: number; mtime: number; mode: string }
+
+// ---- projects: Render-style groups of services, split into environments (gateway /api/projects) ----
+export interface GroupEnv { id: number; name: string; created_at: number; apps: string[] }
+export interface Group { id: number; name: string; created_by: number; created_login: string; created_at: number; can_manage: boolean; envs: GroupEnv[] }

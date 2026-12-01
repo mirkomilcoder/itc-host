@@ -1,6 +1,6 @@
 import { Server, ShieldCheck } from 'lucide-react';
 import type { Status } from '../api';
-import { bytes, duration, pct, rate, useData } from '../data';
+import { bytes, duration, ramText, rate, useData } from '../data';
 import { Card, ErrorBox, PageHead, Ring, Skel, SkelRows } from '../ui';
 
 const CHECK_TEXT: Record<string, string> = { ok: 'Yaxshi', warn: 'Diqqat', crit: 'Xavfli', info: 'Ma\'lumot' };
@@ -30,7 +30,7 @@ export default function Servers() {
             <span className="stat-icon"><Server size={26} /></span>
             <div className="grow">
               <h2 style={{ fontSize: 20 }}>{s?.hostname || <Skel w={120} h={22} />}</h2>
-              <span className="muted">{s ? `${s.os} · ${m?.cores} yadro · ${bytes(m?.mem_total)} RAM` : <Skel w={260} h={14} />}</span>
+              <span className="muted">{s ? `${s.os} · ${m?.cores} yadro · RAM ${ramText(m)}` : <Skel w={260} h={14} />}</span>
             </div>
             {s && <span className="chip chip-ok"><span className="dot" style={{ background: 'var(--ok)' }} />Online · {duration(s.uptime)}</span>}
           </div>
@@ -66,7 +66,6 @@ export default function Servers() {
           ))}
         </Card>
       </div>
-      <p className="dim" style={{ margin: 0, fontSize: 12.5 }}>CPU {pct(m?.cpu, 1)} · bir nechta server qo'shish keyingi versiyada.</p>
     </>
   );
 }

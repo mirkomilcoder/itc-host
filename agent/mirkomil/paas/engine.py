@@ -85,6 +85,8 @@ def validate_spec(s: dict[str, Any]) -> dict[str, Any]:
         "public": None if s.get("public") is None else bool(s.get("public")),
         # project folder inside the repo (monorepo); "" = repo root or found automatically
         "root_dir": str(s.get("root_dir") or "").strip().strip("/"),
+        # build from the code edited in the panel (apps/<app>/src) instead of a fresh clone
+        "local": bool(s.get("local")),
     }
     if not valid_root_dir(out["root_dir"]):
         raise DeployError("papka nomi noto'g'ri (masalan: bot yoki apps/web)")
@@ -242,7 +244,8 @@ class Job:
         self.log_path = self.dir / "log"
         self.status: dict[str, Any] = {"id": spec["deploy_id"], "app": spec["app"], "by": spec["by"],
                                        "state": "running", "step": "start", "started": int(time.time()),
-                                       "branch": spec.get("branch", ""), "rollback": bool(spec.get("image"))}
+                                       "branch": spec.get("branch", ""), "rollback": bool(spec.get("image")),
+                                       "local": bool(spec.get("local"))}
         write_shared(self.log_path, "")
         self.save()
 
@@ -484,17 +487,25 @@ def deploy(spec_path: Path) -> int:
             web = is_public(det_type, spec["public"], site_auto)
             commit = prev.get("commit", "")
         else:
-            job.step("clone", f"Kod yuklanmoqda: {spec['repo']} ({spec['branch']})")
             src = adir / "src"
-            shutil.rmtree(src, ignore_errors=True)
-            out = sh(job, ["git", *GIT_SAFE, "clone", "--depth", "1", "--single-branch", "--branch", spec["branch"],
-                           "--no-recurse-submodules", "--", spec["repo"], str(src)], timeout=600,
-                     env=git_env(app, spec["repo"]), check=False)
-            if not (src / ".git").is_dir():
-                raise DeployError(clone_error(out, spec["repo"], spec["branch"]))
-            os.chmod(src, 0o700)
-            commit = quiet(["git", "-C", str(src), "log", "-1", "--format=%h %s"]).stdout.strip()[:200]
-            job.status["commit_sha"] = quiet(["git", "-C", str(src), "rev-parse", "HEAD"]).stdout.strip()[:40]
+            if spec["local"]:
+                job.step("clone", "Paneldagi tahrirlangan koddan (GitHub'dan yuklanmaydi)")
+                if not (src / ".git").is_dir() or src.is_symlink():
+                    raise DeployError("tahrirlangan kod topilmadi — GitHub'dan oddiy deploy qiling")
+                base = quiet(["git", "-C", str(src), "log", "-1", "--format=%h"]).stdout.strip()[:12]
+                commit = f"{base} + paneldagi tahrirlar"
+            else:
+                job.step("clone", f"Kod yuklanmoqda: {spec['repo']} ({spec['branch']})")
+                shutil.rmtree(src, ignore_errors=True)
+                (adir / "local-edits").unlink(missing_ok=True)
+                out = sh(job, ["git", *GIT_SAFE, "clone", "--depth", "1", "--single-branch", "--branch", spec["branch"],
+                               "--no-recurse-submodules", "--", spec["repo"], str(src)], timeout=600,
+                         env=git_env(app, spec["repo"]), check=False)
+                if not (src / ".git").is_dir():
+                    raise DeployError(clone_error(out, spec["repo"], spec["branch"]))
+                os.chmod(src, 0o700)
+                commit = quiet(["git", "-C", str(src), "log", "-1", "--format=%h %s"]).stdout.strip()[:200]
+                job.status["commit_sha"] = quiet(["git", "-C", str(src), "rev-parse", "HEAD"]).stdout.strip()[:40]
             job.log(f"commit: {commit}")
 
             job.step("detect", "Loyiha turi aniqlanmoqda")

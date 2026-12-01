@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Activity, Clock, Crown, Github, Laptop, LogOut, MonitorSmartphone, ShieldCheck, Smartphone, UserRound } from 'lucide-react';
 import { post, type AuditRow } from '../api';
-import { useSession } from '../App';
+import { roleName, useSession } from '../App';
 import { ago, stamp, useData } from '../data';
 import { Card, Empty, PageHead, SkelRows } from '../ui';
 import TelegramCard from './TelegramCard';
@@ -28,7 +28,7 @@ export default function Profile() {
   const sessions = useData<{ sessions: MySession[] }>('/api/me/sessions', undefined, 30000);
   const activity = useData<{ audit: AuditRow[] }>('/api/me/activity', undefined, 30000);
   const [msg, setMsg] = useState('');
-  const roleLabel = u.owner ? 'Server egasi' : u.role === 'admin' ? 'Super admin' : 'Dasturchi';
+  const roleLabel = roleName(u);
   const others = (sessions.data?.sessions || []).filter((x) => !x.current).length;
 
   async function endOthers() {

@@ -254,6 +254,31 @@ def v_app_logs(a: dict[str, Any]) -> Any:
     return (p.stdout + p.stderr)[-300_000:]
 
 
+def v_app_files(a: dict[str, Any]) -> Any:
+    """List a folder or read one file of the project's code (op: list | read)."""
+    from .paas import files
+    app, op, path = _app(a), str(a.get("op", "")), str(a.get("path", ""))
+    try:
+        if op == "list":
+            return {**files.list_dir(app, path), "local_edits": files.has_local_edits(app)}
+        if op == "read":
+            return files.read_file(app, path)
+    except (files.FileError, OSError) as e:
+        raise VerbError(str(e) if isinstance(e, files.FileError) else "faylni o'qib bo'lmadi")
+    raise VerbError("op: list | read")
+
+
+def v_app_files_write(a: dict[str, Any]) -> Any:
+    from .paas import files
+    app, content = _app(a), a.get("content")
+    if not isinstance(content, str):
+        raise VerbError("content kerak")
+    try:
+        return files.write_file(app, str(a.get("path", "")), content)
+    except (files.FileError, OSError) as e:
+        raise VerbError(str(e) if isinstance(e, files.FileError) else "faylni yozib bo'lmadi")
+
+
 def v_app_delete(a: dict[str, Any]) -> Any:
     from .paas import engine
     app = _app(a)
@@ -415,6 +440,17 @@ def v_tunnel_access(a: dict[str, Any]) -> Any:
     return _cf_call(lambda: cloudflare.set_panel_access(bool(a.get("enabled"))))
 
 
+def v_tunnel_zones(a: dict[str, Any]) -> Any:
+    """Domains in the Cloudflare account: list, add (Cloudflare's "Add a domain"), re-check nameservers."""
+    from . import cloudflare
+    op = a.get("op") or "list"
+    if op == "add":
+        return _cf_call(lambda: cloudflare.add_zone(str(a.get("name") or ""), bool(a.get("scan", True))))
+    if op == "check":
+        return _cf_call(lambda: cloudflare.check_zone(str(a.get("id") or "")))
+    return _cf_call(cloudflare.zones)
+
+
 def v_tunnel_sync(_a: dict[str, Any]) -> Any:
     from . import cloudflare
     return _cf_call(cloudflare.sync)
@@ -497,6 +533,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "user.groups": v_user_groups,
     "tunnel.setup": v_tunnel_setup,
     "tunnel.sync": v_tunnel_sync,
+    "tunnel.zones": v_tunnel_zones,
     "tunnel.access": v_tunnel_access,
     "tunnel.status": v_tunnel_status,
     "tunnel.sites": v_tunnel_sites,
@@ -515,6 +552,8 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "app.control": v_app_control,
     "app.logs": v_app_logs,
     "app.delete": v_app_delete,
+    "app.files": v_app_files,
+    "app.files.write": v_app_files_write,
     "app.stats": v_app_stats,
     "docker.container": v_docker_container,
     "docker.logs": v_docker_logs,
@@ -568,7 +607,7 @@ def handle_request(raw: bytes, uid: int, allowed: set[int]) -> dict[str, Any]:
 
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
-        raw = self.rfile.readline(64 * 1024)
+        raw = self.rfile.readline(1024 * 1024)  # an edited project file can be up to 192 KB
         resp = handle_request(raw, peer_uid(self.request), self.server.allowed)  # type: ignore[attr-defined]
         self.wfile.write(json.dumps(resp).encode() + b"\n")
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Activity } from 'lucide-react';
 import type { History, Status } from '../api';
-import { bytes, duration, rate, useData } from '../data';
+import { bytes, duration, ramText, rate, useData } from '../data';
 import { AreaChart, Card, Skel } from '../ui';
 
 type Metric = 'cpu' | 'mem' | 'disk' | 'rx_bps' | 'temp';
@@ -62,7 +62,7 @@ export default function LiveChart() {
           <AreaChart key={metric + range} series={series} height={300} max={m.max} unit={m.unit} color={m.color}
             format={metric === 'rx_bps' ? (v) => rate(v) : undefined} />
         ) : <Skel h={300} r={12} />}
-        {s && <div className="dim" style={{ fontSize: 13.5 }}>{s.metrics.cores} yadro · RAM {bytes(s.metrics.mem_used)} / {bytes(s.metrics.mem_total)} · yuklama {s.metrics.load1?.toFixed(2) ?? '—'}</div>}
+        {s && <div className="dim" style={{ fontSize: 13.5 }}>{s.metrics.cores} yadro · RAM {bytes(s.metrics.mem_used)} band · jami {ramText(s.metrics)} · yuklama {s.metrics.load1?.toFixed(2) ?? '—'}</div>}
       </div>
     </Card>
   );

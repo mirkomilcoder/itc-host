@@ -1,22 +1,7 @@
 /* Project / deployment module: denser than the dashboard, Railway-like rows, same tokens as styles.css. */
 .project { display: flex; flex-direction: column; gap: 18px; min-width: 0; container: project / inline-size; }
-.crumbs { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--dim); flex-wrap: wrap; }
-.crumbs a { color: var(--muted); }
-.crumbs a:hover { color: var(--text); }
-.crumbs span { color: var(--text); }
-.phead { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
-.phead-mark { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: #C9B8FF; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 15px; flex: none; border: 1px solid #33276A; }
-.phead-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.phead-title h1 { font-size: 24px; font-weight: 750; letter-spacing: -0.02em; }
-.phead-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; font-size: 13.5px; color: var(--muted); }
-.phead-meta > * { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.phead-meta a { color: var(--muted); }
-.phead-meta a:hover { color: var(--text); }
-.phead-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.ptabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
-.ptabs a { padding: 10px 14px; color: var(--muted); font-weight: 600; font-size: 14.5px; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s ease, border-color .15s ease; }
-.ptabs a:hover { color: var(--text); }
-.ptabs a[aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent-2); }
+button.svc-status { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+button.svc-status:hover { border-color: var(--line-2); }
 
 .status { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
 .status i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: currentColor; }

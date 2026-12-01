@@ -1,5 +1,6 @@
 """Owner vs developer: what a developer can reach, and the owner's admin API."""
 import asyncio
+import json
 
 import pytest
 
@@ -87,6 +88,29 @@ def test_developer_cannot_reach_admin_parts(tmp_path):
     run(tmp_path, s)
 
 
+def test_developer_share_is_for_all_projects_together(tmp_path):
+    """1024 MB share: 700 MB already used elsewhere leaves 324 MB; lowering a project is always allowed."""
+    class Req(dict):
+        app = {}
+    import json as _json
+    p = People(tmp_path / "p.db")
+    p.add(DEV, "dev1", "Dev", "", "boss")  # 1024 MB, 100% CPU
+    req = Req()
+    req.app = {gw.K_PEOPLE: p}
+    req[gw.K_SESS] = type("S", (), {"gh_id": DEV})()
+
+    def cap(doc, creating=False, taken=(700, 0.5, 0, 0.0)):
+        return _json.loads(gw.dev_capped(req, _json.dumps(doc).encode(), creating, taken))
+
+    assert cap({"mem_mb": 300})["mem_mb"] == 300
+    with pytest.raises(aiohttp.web.HTTPForbidden):
+        cap({"mem_mb": 400})
+    with pytest.raises(aiohttp.web.HTTPForbidden):
+        cap({"cpus": 0.6})
+    assert cap({"name": "new", "repo": "r"}, creating=True) == {"name": "new", "repo": "r", "mem_mb": 324, "cpus": 0.5}
+    assert cap({"mem_mb": 512}, taken=(900, 0.5, 900, 0.5))["mem_mb"] == 512  # lowering an over-share project
+
+
 def test_owner_role_covers_everything_in_own_project(tmp_path):
     from mirkomil.gateway.people import MEMBER_ROLES
     assert MEMBER_ROLES.index("owner") > MEMBER_ROLES.index("deploy") > MEMBER_ROLES.index("view")
@@ -133,31 +157,125 @@ def test_owner_shares_and_audits(tmp_path):
 
 
 def test_second_super_admin(tmp_path):
-    """Owner (gateway.env) + at most one admin it adds; only the owner manages admins."""
+    """Owner (gateway.env) + at most four admins it adds; only the owner manages admins."""
     async def s(app, c):
         people = app[gw.K_PEOPLE]
         people.add_admin(55, "second", "Second", "", "mirkomilcoder")
+        for i in range(56, 59):
+            people.add_admin(i, f"a{i}", "", "", "mirkomilcoder")
         tok, csrf = login(app, gh_id=55)
         ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
         me = (await (await c.get("/api/session", cookies=ck)).json())["user"]
         assert me["role"] == "admin" and me["owner"] is False
         r = await c.get("/api/admin/users", cookies=ck)
         assert r.status == 200  # a full super admin...
-        r = await c.post("/api/admin/admins", cookies=ck, headers=h, json={"login": "third"})
-        assert r.status == 403  # ...but cannot add admins
-        r = await c.post("/api/admin/admins/42/delete", cookies=ck, headers=h)
-        assert r.status == 403  # nor remove anyone
+        r = await c.post("/api/admin/admins", cookies=ck, headers=h, json={"login": "third", "level": "super"})
+        assert r.status == 403  # ...but cannot add super admins
+        r = await c.post("/api/admin/admins/56/delete", cookies=ck, headers=h)
+        assert r.status == 403  # nor remove one
         otok, ocsrf = login(app)
         ock, oh = {gw.COOKIE: otok}, {"Origin": ORIGIN, gw.CSRF_HEADER: ocsrf}
         body = await (await c.get("/api/admin/admins", cookies=ock)).json()
-        assert body["can_manage"] and len(body["admins"]) == 1 and body["max"] == 2
-        r = await c.post("/api/admin/admins", cookies=ock, headers=oh, json={"login": "third"})
-        assert r.status == 409  # owner + 1 = full, before even asking GitHub
+        assert body["can_manage"] and len(body["admins"]) == 4 and body["max"] == 5
+        r = await c.post("/api/admin/admins", cookies=ock, headers=oh, json={"login": "sixth", "level": "super"})
+        assert r.status == 409  # owner + 4 = full, before even asking GitHub
         r = await c.post("/api/admin/admins/55/delete", cookies=ock, headers=oh)
         assert r.status == 200
         r = await c.get("/api/session", cookies=ck)
         assert r.status == 401  # removed admin is logged out at once
     run(tmp_path, s)
+
+
+def test_promote_developer_to_super_admin(tmp_path):
+    """Owner turns a developer into a super admin straight from the developers list."""
+    async def s(app, c):
+        people = app[gw.K_PEOPLE]
+        people.add(77, "dev", "Dev", "", "mirkomilcoder")
+        people.add(78, "dev2", "Dev2", "", "mirkomilcoder")
+        dtok, dcsrf = login(app, gh_id=77)
+        otok, ocsrf = login(app)
+        ock, oh = {gw.COOKIE: otok}, {"Origin": ORIGIN, gw.CSRF_HEADER: ocsrf}
+        people.add_admin(55, "second", "Second", "", "mirkomilcoder")
+        atok, acsrf = login(app, gh_id=55)
+        r = await c.post("/api/admin/users/77/promote", cookies={gw.COOKIE: atok},
+                         headers={"Origin": ORIGIN, gw.CSRF_HEADER: acsrf})
+        assert r.status == 403  # only the owner promotes
+        r = await c.post("/api/admin/users/77/promote", cookies=ock, headers=oh)
+        assert r.status == 200
+        assert people.is_admin(77) and not people.is_developer(77)
+        assert (await c.get("/api/session", cookies={gw.COOKIE: dtok})).status == 401  # re-login as admin
+        assert [d["gh_id"] for d in (await (await c.get("/api/admin/users", cookies=ock)).json())["developers"]] == [78]
+        r = await c.post("/api/admin/users/999/promote", cookies=ock, headers=oh)
+        assert r.status == 404
+        for i in (56, 57):
+            people.add_admin(i, f"a{i}", "", "", "mirkomilcoder")
+        r = await c.post("/api/admin/users/78/promote", cookies=ock, headers=oh)
+        assert r.status == 409 and people.is_developer(78)  # owner + 4 = full
+    run(tmp_path, s)
+
+
+def test_admin_levels_and_perms(tmp_path):
+    """Super admin manages admins (not super admins); an admin reaches only its perms."""
+    async def s(app, c):
+        people = app[gw.K_PEOPLE]
+        people.add_admin(55, "boss", "Boss", "", "mirkomilcoder")  # super by default
+        people.add_admin(60, "ops", "Ops", "", "boss", "admin", None)  # default perms
+        people.add(77, "dev", "Dev", "", "mirkomilcoder")
+        stok, scsrf = login(app, gh_id=55)
+        sk, sh = {gw.COOKIE: stok}, {"Origin": ORIGIN, gw.CSRF_HEADER: scsrf}
+        atok, _ = login(app, gh_id=60)
+        ak = {gw.COOKIE: atok}
+
+        me = (await (await c.get("/api/session", cookies=ak)).json())["user"]
+        assert me["role"] == "admin" and me["level"] == "admin" and me["perms"] == ["monitoring", "projects"]
+        sme = (await (await c.get("/api/session", cookies=sk)).json())["user"]
+        assert sme["level"] == "super" and len(sme["perms"]) == len(gw.PERMS)
+        # the admin: projects + monitoring only
+        for path in ("/api/fs/list", "/api/terminal", "/api/admin/users", "/api/admin/audit", "/api/admin/bot",
+                     "/api/v1/tunnel", "/api/sessions", "/api/admin/admins", "/api/v1/settings"):
+            assert (await c.get(path, cookies=ak)).status == 403, path
+        assert gw.admin_may("GET", "/api/v1/apps/shop", frozenset({"projects"}))
+        assert gw.admin_may("GET", "/api/v1/history", frozenset({"monitoring"}))
+        assert not gw.admin_may("GET", "/api/v1/appsx", frozenset({"projects"}))
+        assert gw.admin_may("GET", "/api/v1/status", frozenset())
+
+        # super admin: give the admin the developers page, then promote a developer to admin
+        r = await c.post("/api/admin/admins/60", cookies=sk, headers=sh, json={"perms": ["projects", "developers", "bogus"]})
+        assert r.status == 200 and people.staff(60) == ("admin", frozenset({"projects", "developers"}))
+        assert (await c.get("/api/admin/users", cookies=ak)).status == 200
+        r = await c.post("/api/admin/users/77/promote", cookies=sk, headers=sh, json={"level": "admin", "perms": ["files"]})
+        assert r.status == 200 and people.staff(77) == ("admin", frozenset({"files"}))
+        # ...but cannot make super admins, change one, or turn an admin into one
+        r = await c.post("/api/admin/admins/60", cookies=sk, headers=sh, json={"level": "super"})
+        assert r.status == 403
+        r = await c.post("/api/admin/admins/55", cookies=sk, headers=sh, json={"perms": []})
+        assert r.status == 403
+        r = await c.post("/api/admin/admins/77/delete", cookies=sk, headers=sh)
+        assert r.status == 200 and people.staff(77) is None
+        # a limited admin manages nobody, even with the developers perm
+        atok, acsrf = login(app, gh_id=60)
+        r = await c.post("/api/admin/users/77/promote", cookies={gw.COOKIE: atok},
+                         headers={"Origin": ORIGIN, gw.CSRF_HEADER: acsrf}, json={"level": "admin"})
+        assert r.status in (403, 404)
+        # owner moves the admin up to super
+        otok, ocsrf = login(app)
+        r = await c.post("/api/admin/admins/60", cookies={gw.COOKIE: otok},
+                         headers={"Origin": ORIGIN, gw.CSRF_HEADER: ocsrf}, json={"level": "super"})
+        assert r.status == 200 and people.staff(60)[0] == "super"
+        assert gw.bot_role(app, 60) == "admin"
+    run(tmp_path, s)
+
+
+def test_old_admin_rows_become_super(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(str(tmp_path / "p.db"))
+    db.execute("CREATE TABLE admins (gh_id INTEGER PRIMARY KEY, login TEXT, name TEXT, avatar TEXT,"
+               " added_by TEXT, added_at INTEGER, last_login INTEGER)")
+    db.execute("INSERT INTO admins (gh_id, login) VALUES (5, 'old')")
+    db.commit()
+    db.close()
+    p = People(tmp_path / "p.db")
+    assert p.staff(5)[0] == "super" and p.admins()[0]["level"] == "super"
 
 
 def test_presence_online_until_last_tab_closes():
@@ -204,4 +322,86 @@ def test_project_terminal_only_for_deployers(tmp_path):
             assert e.value.status == 503  # allowed, but the shell helper is not installed here
         finally:
             gw.APPSHELL = old
+    run(tmp_path, s)
+
+
+def test_projects_group_services(tmp_path):
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        r = await c.post("/api/projects", cookies=ck, headers=h, json={"name": "  Kafe   sayti ", "env": ""})
+        p = (await r.json())["project"]
+        assert p["name"] == "Kafe sayti" and [e["name"] for e in p["envs"]] == ["Production"]
+        pid, prod = p["id"], p["envs"][0]["id"]
+        r = await c.post(f"/api/projects/{pid}/envs", cookies=ck, headers=h, json={"name": "Staging"})
+        stg = (await r.json())["id"]
+        for app_name, env in (("shop", prod), ("admin-ui", stg)):
+            r = await c.post("/api/projects/place", cookies=ck, headers=h, json={"app": app_name, "env": env})
+            assert r.status == 200
+        r = await c.get(f"/api/projects/{pid}", cookies=ck)
+        assert [e["apps"] for e in (await r.json())["envs"]] == [["shop"], ["admin-ui"]]
+        r = await c.post("/api/projects", cookies=ck, headers=h, json={"name": ""})
+        assert r.status == 400
+
+        # a developer sees another's project only through a shared service, and can't change it
+        dtok, dcsrf = as_dev(app, {"shop": "view"})
+        dck, dh = {gw.COOKIE: dtok}, {"Origin": ORIGIN, gw.CSRF_HEADER: dcsrf}
+        r = await c.get("/api/projects", cookies=dck)
+        [seen] = (await r.json())["projects"]
+        assert [e["apps"] for e in seen["envs"]] == [["shop"], []] and not seen["can_manage"]
+        for path, body in ((f"/api/projects/{pid}", {"name": "x"}), (f"/api/projects/{pid}/delete", None),
+                           ("/api/projects/place", {"app": "shop", "env": None})):
+            r = await c.post(path, cookies=dck, headers=dh, json=body)
+            assert r.status == 403, path
+        # their own project: only their own services go in
+        r = await c.post("/api/projects", cookies=dck, headers=dh, json={"name": "Mine"})
+        mine = (await r.json())["project"]
+        assert mine["can_manage"]
+        r = await c.post("/api/projects/place", cookies=dck, headers=dh, json={"app": "shop", "env": mine["envs"][0]["id"]})
+        assert r.status == 403
+        app[gw.K_PEOPLE].share("blog", DEV, "owner")
+        r = await c.post("/api/projects/place", cookies=dck, headers=dh, json={"app": "blog", "env": stg})
+        assert r.status == 404  # not their project
+        r = await c.post("/api/projects/place", cookies=dck, headers=dh, json={"app": "blog", "env": mine["envs"][0]["id"]})
+        assert r.status == 200
+
+        # the last environment stays; deleting a project only ungroups its services
+        r = await c.post(f"/api/projects/{pid}/envs/{stg}/delete", cookies=ck, headers=h)
+        assert r.status == 200
+        r = await c.post(f"/api/projects/{pid}/envs/{prod}/delete", cookies=ck, headers=h)
+        assert r.status == 400
+        r = await c.post(f"/api/projects/{pid}/delete", cookies=ck, headers=h)
+        assert r.status == 200
+        # staff see their own projects; everyone's only with ?scope=all, for the owner and super admins
+        r = await c.get("/api/projects", cookies=ck)
+        assert (await r.json())["projects"] == []
+        r = await c.get("/api/projects?scope=all", cookies=ck)
+        assert [p["name"] for p in (await r.json())["projects"]] == ["Mine"]
+        app[gw.K_PEOPLE].add_admin(55, "adm", "A", "", "mirkomilcoder", "admin", ["projects"])
+        atok, _ = login(app, gh_id=55)
+        r = await c.get("/api/projects?scope=all", cookies={gw.COOKIE: atok})
+        assert r.status == 403
+    run(tmp_path, s)
+
+
+def test_staff_see_whose_each_service_is(tmp_path):
+    from types import SimpleNamespace
+
+    async def s(app, c):
+        app[gw.K_PEOPLE].add(DEV, "dev1", "Dev", "", "mirkomilcoder")
+        app[gw.K_PEOPLE].share("devapp", DEV, "owner")
+        app[gw.K_GROUPS].set_creator("mine", 42, "mirkomilcoder")
+        app[gw.K_GROUPS].set_creator("theirs", 55, "adm")
+        doc = {"apps": [{"name": n} for n in ("mine", "theirs", "devapp", "old")]}
+
+        class Req(dict):
+            pass
+        for level, me, mine in (("owner", 42, {"mine", "old"}), ("super", 55, {"theirs"})):
+            req = Req({gw.K_SESS: SimpleNamespace(gh_id=me), gw.K_LEVEL: level})
+            req.app = app
+            out = json.loads(gw.mark_owners(req, json.dumps(doc).encode()))["apps"]
+            assert {a["name"] for a in out if a["mine"]} == mine
+            assert {a["name"]: a["owner"]["login"] for a in out} == {"mine": "mirkomilcoder", "theirs": "adm", "devapp": "dev1", "old": None}
+        app[gw.K_GROUPS].forget_app("mine")
+        assert "mine" not in app[gw.K_GROUPS].creators()
     run(tmp_path, s)
