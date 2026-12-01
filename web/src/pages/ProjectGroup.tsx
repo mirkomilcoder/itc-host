@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { ArrowRightLeft, Boxes, LayoutDashboard, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-react';
+import { ArrowRightLeft, Boxes, LayoutDashboard, List, Pencil, Plus, Search, Settings, Trash2, Workflow } from 'lucide-react';
 import { post, type App, type Group } from '../api';
 import { ago, useData } from '../data';
 import { Card, Empty, ErrorBox, Modal, navigate, SkelRows } from '../ui';
 import { errText, MoveDialog, ServiceTable } from './groups';
 import { SubLayout } from './subnav';
+import ProjectCanvas from './ProjectCanvas';
+
+const viewPref = () => { try { return localStorage.getItem('itc_project_view') === 'list' ? 'list' : 'canvas'; } catch { return 'canvas'; } };
 
 /** Small one-field dialog: add / rename an environment, rename the project. */
 function NameDialog({ title, label, initial, action, onClose, onSave }: {
@@ -122,6 +125,8 @@ export default function ProjectGroup({ id }: { id: string }) {
   const [section, setSection] = useState('overview');
   const [envId, setEnvId] = useState<number | null>(null);
   const [q, setQ] = useState('');
+  const [view, setViewRaw] = useState<'canvas' | 'list'>(viewPref);
+  const setView = (v: 'canvas' | 'list') => { setViewRaw(v); try { localStorage.setItem('itc_project_view', v); } catch { /* private mode */ } };
   const [dialog, setDialog] = useState<null | 'env' | 'existing'>(null);
   const [moving, setMoving] = useState<App | null>(null);
   const p = g.data;
@@ -151,16 +156,20 @@ export default function ProjectGroup({ id }: { id: string }) {
             {p.envs.map((e) => <button key={e.id} role="tab" aria-selected={e.id === env.id} onClick={() => setEnvId(e.id)}>{e.name} <span className="num" style={{ opacity: 0.7 }}>({e.apps.length})</span></button>)}
           </div>
           <span className="grow" />
+          {inEnv.length > 0 && <div className="seg" role="group" aria-label="Ko'rinish">
+            <button aria-pressed={view === 'canvas'} onClick={() => setView('canvas')}><Workflow size={15} />Canvas</button>
+            <button aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={15} />Ro'yxat</button>
+          </div>}
           {p.can_manage && inEnv.length > 0 && <>
             <button className="btn" onClick={() => setDialog('existing')}><ArrowRightLeft size={17} />Mavjud servisni ko'chirish</button>
             <button className="btn btn-primary" onClick={() => navigate(`/new?env=${env.id}`)}><Plus size={17} />Yangi servis</button>
           </>}
         </div>
-        <label className="search-box">
+        {view === 'list' && inEnv.length > 0 && <label className="search-box">
           <Search size={18} aria-hidden="true" /><span className="sr-only">Qidirish</span>
           <input placeholder={`${env.name} ichida qidirish`} value={q} onChange={(e) => setQ(e.target.value.toLowerCase())} />
-        </label>
-        {inEnv.length > 0 ? (
+        </label>}
+        {inEnv.length > 0 && view === 'canvas' ? <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} /> : inEnv.length > 0 ? (
           <div className="card">{shown.length ? <ServiceTable apps={shown} onMove={p.can_manage ? setMoving : undefined} /> : <Empty title="Topilmadi" />}</div>
         ) : !apps.data ? <Card><SkelRows n={2} /></Card> : (
           <div className="env-empty">

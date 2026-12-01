@@ -98,9 +98,9 @@ export default function Monitoring() {
         <Card className="narrow" title="Sog'lik" icon={Activity} action={<span className="dim" style={{ fontSize: 12.5 }}>Hozirgi tekshiruvlar</span>}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 22, padding: '0 20px 20px' }}>
             <svg width="132" height="132" role="img" aria-label={`Sog'lik ${uptimePct?.toFixed(0) ?? '—'}%`}>
-              <circle cx="66" cy="66" r={R} fill="none" stroke="#14301F" strokeWidth="11" />
-              <circle cx="66" cy="66" r={R} fill="none" stroke="#22C55E" strokeWidth="11" strokeLinecap="round" strokeDasharray={`${(C * (uptimePct ?? 0)) / 100} ${C}`} transform="rotate(-90 66 66)" />
-              <text x="66" y="66" dy="0.36em" textAnchor="middle" fill="#F3F0FF" fontSize="24" fontWeight="800" className="num">{s ? `${s.score}` : '—'}</text>
+              <circle cx="66" cy="66" r={R} fill="none" stroke="var(--ok-bg)" strokeWidth="11" />
+              <circle cx="66" cy="66" r={R} fill="none" stroke="var(--ok)" strokeWidth="11" strokeLinecap="round" strokeDasharray={`${(C * (uptimePct ?? 0)) / 100} ${C}`} transform="rotate(-90 66 66)" />
+              <text x="66" y="66" dy="0.36em" textAnchor="middle" fill="var(--text)" fontSize="24" fontWeight="800" className="num">{s ? `${s.score}` : '—'}</text>
             </svg>
             <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 14 }}>
               <span style={{ display: 'flex', justifyContent: 'space-between' }}><span><span style={{ color: 'var(--ok)' }}>●</span> Yaxshi</span><b className="num">{okChecks}</b></span>

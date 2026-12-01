@@ -18,7 +18,7 @@ export default function Files() {
       <PageHead icon={FolderOpen} title="Fayllar" sub="Server fayllarini ko'rish (faqat o'qish). Tahrirlash uchun Terminal bo'limidan foydalaning." />
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
         <button className="icon-btn" disabled={!cur || atRoot} onClick={() => { setPath(cur.split('/').slice(0, -1).join('/') || '/'); setOpen(null); }} aria-label="Yuqoriga"><ArrowUp size={18} /></button>
-        <nav aria-label="Joylashuv" className="mono" style={{ flex: '1 1 320px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, minHeight: 44, padding: '0 14px', border: '1px solid var(--line)', borderRadius: 12, background: '#100D21' }}>
+        <nav aria-label="Joylashuv" className="mono" style={{ flex: '1 1 320px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, minHeight: 44, padding: '0 14px', border: '1px solid var(--line)', borderRadius: 12, background: 'var(--inset)' }}>
           {crumbs.map((c, i) => {
             const p = '/' + crumbs.slice(0, i + 1).join('/');
             return <span key={p}><span className="dim">/</span><button style={{ border: 0, background: 'transparent', color: i === crumbs.length - 1 ? 'var(--text)' : 'var(--muted)', padding: '2px 3px' }} onClick={() => { setPath(p); setOpen(null); }}>{c}</button></span>;
@@ -42,7 +42,7 @@ export default function Files() {
                   <tr key={f.name} style={open === full ? { background: 'rgba(124,77,255,0.10)' } : undefined}>
                     <td><button style={{ display: 'flex', alignItems: 'center', gap: 10, border: 0, background: 'transparent', color: 'var(--text)', padding: 0, textAlign: 'left' }}
                       onClick={() => (f.dir ? (setPath(full), setOpen(null)) : setOpen(full))}>
-                      <Icon size={18} color={f.dir ? '#8B5CF6' : '#A9A2C6'} fill={f.dir ? '#3D2591' : 'none'} /><span className="truncate" style={{ maxWidth: 360 }}>{f.name}</span>
+                      <Icon size={18} color={f.dir ? 'var(--accent)' : 'var(--muted)'} fill={f.dir ? 'var(--accent-soft)' : 'none'} /><span className="truncate" style={{ maxWidth: 360 }}>{f.name}</span>
                     </button></td>
                     <td className="muted num">{f.dir ? '—' : bytes(f.size)}</td>
                     <td className="muted">{ago(f.mtime)}</td>

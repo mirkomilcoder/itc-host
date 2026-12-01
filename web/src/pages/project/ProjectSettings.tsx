@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, KeyRound, RefreshCw, Save, Square, Trash2, Webhook } from 'lucide-react';
+import { Copy, Github, KeyRound, RefreshCw, Save, Square, Trash2, Webhook } from 'lucide-react';
 import { get, post } from '../../api';
 import { useSession } from '../../App';
 import { ago, stamp } from '../../data';
@@ -70,10 +70,18 @@ function WebhookRow({ c }: { c: ProjectCtx }) {
   );
 }
 
+const GH_KEY_ERR: Record<string, string> = {
+  github_not_connected: "Avval Profil sahifasida GitHub'ni ulang, so'ng shu yerda kalitni avtomatik qo'shing.",
+  github_repo_admin: "Bu repoda admin huquqingiz yo'q: kalitni repo egasi qo'shishi kerak.",
+  github_key: "GitHub kalitni qabul qilmadi. Ochiq kalitni qo'lda Deploy keys'ga qo'shing.",
+};
+
 function DeployKeyRow({ c }: { c: ProjectCtx }) {
   const [key, setKey] = useState('');
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(() => GH_KEY_ERR[new URLSearchParams(location.search).get('keyerr') || ''] || '');
   const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState(false);
+  const gh = /^git@github\.com:([\w.-]+\/[\w.-]+?)(\.git)?$/.exec(c.app.repo || '')?.[1];
   return (
     <Row label="Deploy kaliti (yopiq repolar)" help="Yopiq repo uchun repo manzilini git@github.com:egasi/repo.git ko'rinishiga o'zgartiring va shu ochiq kalitni repo → Settings → Deploy keys'ga qo'shing. Yopiq kalit serverdan chiqmaydi.">
       <div className="stack">
@@ -81,6 +89,11 @@ function DeployKeyRow({ c }: { c: ProjectCtx }) {
           setBusy(true); setErr('');
           try { setKey((await post<{ public_key: string }>(`/api/v1/apps/${c.name}/deploykey`)).public_key); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
         }}><KeyRound size={14} />Ochiq kalitni ko'rsatish</button>}
+        {gh && (added ? <span className="hint">Kalit {gh} repoga qo'shildi, endi deploy qiling.</span> : <button className="btn btn-sm" disabled={busy} onClick={async () => {
+          setBusy(true); setErr('');
+          try { await post('/api/me/github/deploykey', { app: c.name, repo: gh }); setAdded(true); }
+          catch (e) { const m = e instanceof Error ? e.message : String(e); setErr(GH_KEY_ERR[m] || m); } finally { setBusy(false); }
+        }}><Github size={14} />GitHub'ga avtomatik qo'shish</button>)}
         {err && <span className="hint var-err">{err}</span>}
       </div>
     </Row>

@@ -249,6 +249,8 @@ def register(api: Any, state: Any) -> None:
                         (name, s["repo"], s["branch"], s["type"], s["port"], s["mem_mb"], s["cpus"], extra.get("public"),
                          extra.get("root_dir", ""), p.user, int(time.time()), auto))
         db.add_event("action", "info", f"Yangi ilova: {name}", s["repo"], check_id=f"app:{name}", actor=p.user)
+        if b.get("deploy") is False:  # a private repo: the panel adds the deploy key first, then deploys
+            return {"app": name, "deploy": None}
         return await start_deploy(get_app(name, p), p.user)
 
     @api.route("GET", "/v1/apps/{name}")

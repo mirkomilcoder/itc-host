@@ -64,7 +64,7 @@ export default function Logs() {
                 <div key={i} className="log-row" style={r.pri <= 3 ? { background: 'rgba(248,113,113,0.05)' } : undefined}>
                   <span className="dim num">{stamp(r.ts)}</span>
                   <span><span className="lv" style={{ background: bg, color: fg }}>{name}</span></span>
-                  <span className="truncate" style={{ color: '#B49BFF' }}>{r.src}</span>
+                  <span className="truncate" style={{ color: 'var(--link)' }}>{r.src}</span>
                   <span className="msg">{r.msg}</span>
                 </div>
               );

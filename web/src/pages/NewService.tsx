@@ -5,6 +5,7 @@ import { useData } from '../data';
 import { navigate } from '../ui';
 import { useSession } from '../App';
 import { DB_KINDS, errText, KINDS, type Kind } from './groups';
+import { ConnectNotice, RepoPicker, type Repo } from './GitHubRepos';
 
 const CREATE_ERR: Record<string, string> = {
   over_quota_mem: "RAM ulushingizdan ko'p so'raldi", over_quota_cpu: "CPU ulushingizdan ko'p so'raldi",
@@ -105,6 +106,8 @@ function NewServiceForm({ kind }: { kind: Kind }) {
   const maxMem = lim?.mem_mb ?? 16384, maxCpu = lim ? lim.cpu_pct / 100 : 16;
   const fits = ([, m, c]: [string, number, number]) => m <= maxMem && c <= maxCpu;
   const [repo, setRepo] = useState('');
+  const [src, setSrc] = useState<'github' | 'url'>('github');
+  const [picked, setPicked] = useState<Repo | null>(null);
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('main');
   const [rootDir, setRootDir] = useState('');
@@ -127,9 +130,25 @@ function NewServiceForm({ kind }: { kind: Kind }) {
       mem_mb, cpus, autodeploy: auto, env: Object.fromEntries(vars.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v])),
     };
     if (kind === 'private' || kind === 'worker') body.public = false;
+    const priv = src === 'github' && picked?.private;
+    if (src === 'github') {
+      if (!picked) { setErr('Repo tanlang'); setBusy(false); return; }
+      body.repo = priv ? `git@github.com:${picked.full_name}.git` : `https://github.com/${picked.full_name}`;
+      if (priv) body.deploy = false; // the deploy key goes on the repo first
+    }
     try {
       await post('/api/v1/apps', body);
       if (env) await post('/api/projects/place', { app: name, env: Number(env) }).catch(() => undefined);
+      if (priv && picked) {
+        try {
+          await post('/api/me/github/deploykey', { app: name, repo: picked.full_name });
+          await post(`/api/v1/apps/${name}/deploy`, {});
+        } catch (x) {
+          const m = x instanceof Error ? x.message : String(x);
+          navigate(`/projects/${name}/settings?keyerr=${encodeURIComponent(m)}`);
+          return;
+        }
+      }
       navigate(`/projects/${name}`);
     } catch (x) {
       const m = x instanceof Error ? x.message : String(x);
@@ -145,13 +164,24 @@ function NewServiceForm({ kind }: { kind: Kind }) {
       </div>
 
       <div className="card card-pad">
-        <Row title="Manba kod" about="GitHub'dagi ochiq repozitoriy. Yopiq (private) repo uchun servis yaratilgach Sozlamalarda deploy kaliti beriladi.">
-          <div className="seg" role="tablist" style={{ alignSelf: 'flex-start' }}><button type="button" role="tab" aria-selected="true">Ochiq Git repozitoriy</button></div>
-          <div style={{ position: 'relative' }}>
+        <Row title="Manba kod" about={src === 'github' ? "GitHub repolaringiz, private ham. Private repoga faqat o'qish huquqli deploy kaliti o'zi qo'shiladi." : "Istalgan ochiq Git repozitoriy manzili."}>
+          <ConnectNotice />
+          <div className="seg" role="tablist" style={{ alignSelf: 'flex-start' }}>
+            <button type="button" role="tab" aria-selected={src === 'github'} onClick={() => setSrc('github')}><Github size={15} />GitHub repolarim</button>
+            <button type="button" role="tab" aria-selected={src === 'url'} onClick={() => setSrc('url')}>Ochiq URL</button>
+          </div>
+          {src === 'github' && (
+            <RepoPicker back={location.pathname} selected={picked?.full_name || ''} onPick={(r) => {
+              setPicked(r); setBranch(r.branch);
+              const g = guess(r.full_name);
+              if (!name || name === guess(picked?.full_name || '')) setName(g);
+            }} />
+          )}
+          {src === 'url' && <div style={{ position: 'relative' }}>
             <Github size={18} style={{ position: 'absolute', left: 12, top: 14, color: 'var(--dim)' }} />
             <input className="input" style={{ paddingLeft: 38 }} required placeholder="https://github.com/egasi/repo" value={repo} aria-label="Repozitoriy manzili"
               onChange={(e) => { setRepo(e.target.value); if (!name || name === guess(repo)) setName(guess(e.target.value)); }} />
-          </div>
+          </div>}
         </Row>
         <Row title="Nomi" about={kind === 'web' || kind === 'static' ? <>Servis manzili: <span className="mono">&lt;nom&gt;.&lt;domen&gt;</span>. 3–32 belgi, kichik lotin harflari, raqam va "-".</> : '3–32 belgi, kichik lotin harflari, raqam va "-".'}>
           <input className="input" required pattern="[a-z][a-z0-9-]{2,31}" aria-label="Servis nomi" value={name} onChange={(e) => setName(e.target.value)} placeholder="masalan: kafe-sayt" />

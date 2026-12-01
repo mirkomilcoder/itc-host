@@ -3,15 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0B0916">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0A0A0D">
+  <script>try{var t=localStorage.getItem("itc_theme");if(t==="system")t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=t==="light"?"light":"dark"}catch(e){}</script>
   <title>ITC-HOST</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>
     /* Loading screen: painted with the very first bytes of HTML, stays until the app says it is ready. */
-    html, body { margin: 0; background: #0B0916; }
+    html, body { margin: 0; background: #0A0A0D; }
+    html[data-theme='light'], html[data-theme='light'] body, html[data-theme='light'] #splash { background: #FAFAFB; color: #55555F; }
+    html[data-theme='light'] .sp-ring::before, html[data-theme='light'] .sp-bar { border-color: #E4E4EA; background: #E4E4EA; }
+    html[data-theme='light'] .sp-core { background: #F1F1F4; }
     #splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
-      background: #0B0916; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #A9A2C6; transition: opacity .35s ease, visibility .35s ease; }
+      background: #0A0A0D; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #A1A1AD; transition: opacity .35s ease, visibility .35s ease; }
     #splash.gone { opacity: 0; visibility: hidden; }
     .sp-ring { position: relative; width: 132px; height: 132px; }
     .sp-ring::before, .sp-ring::after { content: ''; position: absolute; inset: 0; border-radius: 50%; }
@@ -39,7 +43,7 @@
       <div class="sp-orbit"><i></i></div>
       <div class="sp-core">
         <img id="splash-avatar" alt="">
-        <svg width="66" height="41" viewBox="0 0 96 60" aria-hidden="true"><defs><linearGradient id="spg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#5B21D6"/></linearGradient></defs><path d="M22 50a14 14 0 01-1.5-27.9A20 20 0 0158 16a16 16 0 0118 15.5A11 11 0 0174 50z" fill="url(#spg)"/></svg>
+        <svg width="70" height="50" viewBox="0 0 64 46" aria-hidden="true"><defs><linearGradient id="spg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B44FF"/><stop offset="1" stop-color="#4A1BD0"/></linearGradient><linearGradient id="spp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#19C2F5"/><stop offset="1" stop-color="#3D55EE"/></linearGradient></defs><path d="M9 29.5C8 22 13 18.5 18 18.6 19.4 10 25.5 5 33 5c7.5 0 13 5 14.3 11.6 7.2.2 12.2 5.6 12.2 12.1 0 7-5.4 12.3-12.6 12.3H24" fill="none" stroke="url(#spg)" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 31.5h11.5l-3 3.6H12z M4 36.5h14l-3 3.6H1z" fill="#6A22F0"/><path d="M27.5 18.5l6.2 6-6.2 6" fill="none" stroke="url(#spp)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="36.5" y="27" width="11" height="4.2" rx="2.1" fill="#3D55EE"/></svg>
       </div>
     </div>
     <div class="sp-text">ITC-HOST yuklanmoqda…</div>

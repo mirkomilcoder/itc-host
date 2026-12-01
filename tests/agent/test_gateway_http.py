@@ -1,6 +1,7 @@
 """HTTP-level checks of the gateway's guards (needs aiohttp: apt install python3-aiohttp)."""
 
 import asyncio
+import os
 
 import pytest
 
@@ -97,6 +98,33 @@ def test_oauth_redirect_and_bad_state(tmp_path):
         r = await c.get("/auth/github/callback?code=x&state=forged")
         assert "login_error=state" in await r.text()
         assert gw.COOKIE not in r.cookies
+    run(tmp_path, s)
+
+
+def test_github_connect_is_opt_in_and_token_stays_server_side(tmp_path):
+    async def s(app, c):
+        r = await c.get("/auth/github/connect", allow_redirects=False)
+        assert "github.com" not in r.headers.get("Location", "")  # not logged in: no OAuth at all
+        tok, csrf = login(app)
+        ck = {gw.COOKIE: tok}
+        r = await c.get("/auth/github/connect?back=//evil.example", cookies=ck, allow_redirects=False)
+        loc = r.headers["Location"]
+        assert r.status == 302 and "scope=repo" in loc and "evil" not in loc
+        meta = next(iter(app[gw.K_STATES].items.values()))[2]
+        assert meta == {"connect": 42, "back": "/profile"}
+        r = await c.get("/api/me/github", cookies=ck)
+        assert (await r.json()) == {"ready": True, "linked": None}
+        r = await c.get("/api/me/github/repos", cookies=ck)
+        assert r.status == 409 and (await r.json())["error"] == "github_not_connected"
+        app[gw.K_GH].set(42, "gho_secret", "mirkomilcoder", "repo, read:user")
+        r = await c.get("/api/me/github", cookies=ck)
+        assert "gho_secret" not in await r.text() and (await r.json())["linked"]["login"] == "mirkomilcoder"
+        assert os.name == "nt" or (tmp_path / "state" / "github.json").stat().st_mode & 0o077 == 0
+        h = {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        r = await c.post("/api/me/github/deploykey", cookies=ck, headers=h, json={"app": "x", "repo": "a/../b"})
+        assert r.status == 400
+        app[gw.K_GH].drop(42)
+        assert app[gw.K_GH].token(42) is None
     run(tmp_path, s)
 
 

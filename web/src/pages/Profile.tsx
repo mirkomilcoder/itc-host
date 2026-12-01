@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Activity, Clock, Crown, Github, Laptop, LogOut, MonitorSmartphone, ShieldCheck, Smartphone, UserRound } from 'lucide-react';
+import { Activity, Clock, Crown, Github, Laptop, LogOut, Monitor, MonitorSmartphone, Moon, ShieldCheck, Smartphone, Sun, UserRound } from 'lucide-react';
 import { post, type AuditRow } from '../api';
 import { roleName, useSession } from '../App';
 import { ago, stamp, useData } from '../data';
-import { Card, Empty, PageHead, SkelRows } from '../ui';
+import { Card, Empty, PageHead, setThemePref, SkelRows, useTheme, type ThemePref } from '../ui';
 import TelegramCard from './TelegramCard';
+import { ConnectNotice, GitHubCard } from './GitHubRepos';
 
 interface MySession { created: number; last_seen: number; ip: string; ua: string; current: boolean }
 
@@ -12,8 +13,31 @@ const ACTION: Record<string, string> = {
   login: 'Panelga kirdi', 'login.denied': 'Kirish rad etildi', 'terminal.open': 'Terminal ochdi', 'profile.logout_others': 'Boshqa qurilmalardan chiqdi',
   'api.deploy': 'Deploy qildi', 'api.control': 'Ilovani boshqardi', 'api.rollback': 'Orqaga qaytardi', 'api.apps': 'Loyiha yaratdi', 'api.env': "O'zgaruvchilarni o'zgartirdi",
   'dev.add': "Dasturchi qo'shdi", 'dev.update': 'Dasturchini sozladi', 'dev.remove': "Dasturchini o'chirdi", 'project.share': 'Loyiha ulashdi',
-  'admin.add': "Admin qo'shdi", 'admin.remove': 'Adminni olib tashladi',
+  'admin.add': "Admin qo'shdi", 'admin.remove': 'Adminni olib tashladi', 'github.connect': "GitHub'ni uladi", 'github.disconnect': "GitHub'ni uzdi",
+  'github.deploykey': "Repoga deploy kaliti qo'shdi",
 };
+
+const MODES: [ThemePref, string, typeof Sun][] = [['dark', "Qorong'i", Moon], ['light', "Yorug'", Sun], ['system', 'Tizim', Monitor]];
+
+/** Dark / light / follow the OS, with a tiny preview of each. */
+function ThemeCard() {
+  const [pref] = useTheme();
+  return (
+    <div className="card card-pad">
+      <div className="row-between">
+        <div><b>Ko'rinish</b><span className="muted" style={{ display: 'block' }}>Panel mavzusi shu brauzerda saqlanadi.</span></div>
+        <div className="theme-pick" role="radiogroup" aria-label="Mavzu">
+          {MODES.map(([k, l, Icon]) => (
+            <button key={k} role="radio" aria-checked={pref === k} className={`theme-opt theme-${k}`} onClick={() => setThemePref(k)}>
+              <span className="theme-prev" aria-hidden="true"><i /><i /><i /></span>
+              <span className="theme-lbl"><Icon size={14} />{l}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function device(ua: string): [string, typeof Laptop] {
   const mobile = /iPhone|iPad|Android|Mobile/i.test(ua);
@@ -53,6 +77,9 @@ export default function Profile() {
       </section>
       <p className="hint" style={{ margin: '-8px 0 0' }}>Rasm va ism GitHub'dan olinadi — o'zgartirish uchun GitHub profilingizni yangilang, keyingi kirishda shu yerda ham yangilanadi.</p>
 
+      <ConnectNotice />
+      <ThemeCard />
+      <GitHubCard />
       <TelegramCard />
 
       {u.limits && (

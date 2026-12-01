@@ -17,10 +17,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from aiohttp import ClientSession, ClientTimeout, UnixConnector, web
+from aiohttp import BasicAuth, ClientSession, ClientTimeout, UnixConnector, web
 
 from . import config as cfgmod
 from .guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
+from .ghlink import GitHubLinks
 from .groups import DEV_MAX_GROUPS, Groups, clean_name
 from .people import LEVELS, MEMBER_ROLES, PERMS, People, clean_perms
 from .bot import Bot, Links
@@ -52,6 +53,7 @@ K_SITES = web.AppKey("sites", Sites)
 K_HANDOFF = web.AppKey("handoff", dict)
 K_TASKS = web.AppKey("tasks", list)
 K_BOT = web.AppKey("bot", Bot)
+K_GH = web.AppKey("github", GitHubLinks)
 K_STATES = web.AppKey("states", OAuthStates)
 K_LIMIT = web.AppKey("limit", RateLimiter)
 K_AGENT = web.AppKey("agent", ClientSession)
@@ -303,9 +305,12 @@ async def auth_callback(req: web.Request) -> web.Response:
             headers={"Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json"},
         ) as r:
             user = await r.json()
+            scopes = r.headers.get("X-OAuth-Scopes", "")
     except Exception as e:  # noqa: BLE001
         log.warning("login failed talking to GitHub from %s: %s", ip, type(e).__name__)
         return html_redirect("/?login_error=github")
+    if "connect" in meta:
+        return connect_done(req, meta, tok, user, scopes)
     gh_id = user.get("id")
     login = str(user.get("login", ""))[:64]
     people = req.app[K_PEOPLE]
@@ -375,6 +380,129 @@ async def auth_handoff(req: web.Request) -> web.Response:
                     max_age=req.app[K_CFG].max_age)
     resp.del_cookie(PRE_COOKIE, path="/")
     return resp
+
+
+# ---------------------------------------------------------------- GitHub connection (repo list, private repos)
+
+GH_API = "https://api.github.com"
+GH_REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+BACK_PATH = re.compile(r"^/[a-z0-9/_-]{0,80}$")
+
+
+async def auth_github_connect(req: web.Request) -> web.StreamResponse:
+    """Opt-in: ask GitHub for `repo` scope for the logged-in user. Only on the login domain, the one
+    GitHub calls back to; the state carries who asked, and the callback checks it is still them."""
+    cfg, sites = req.app[K_CFG], req.app[K_SITES]
+    s = current(req)
+    back = req.query.get("back", "/profile")
+    back = back if BACK_PATH.match(back) else "/profile"
+    if s is None:
+        return html_redirect("/")
+    if not cfg.oauth_ready or req[K_SITE].origin != sites.login_origin:
+        return html_redirect(back + "?github=setup")
+    if not req.app[K_LIMIT].allow(client_ip(req)):
+        return html_redirect(back + "?github=rate")
+    state, _verifier, challenge = req.app[K_STATES].new({"connect": s.gh_id, "back": back})
+    q = urlencode({
+        "client_id": cfg.github_client_id, "redirect_uri": sites.login_origin + "/auth/github/callback",
+        "scope": "repo read:user", "state": state, "allow_signup": "false", "login": s.login,
+        "code_challenge": challenge, "code_challenge_method": "S256",
+    })
+    raise web.HTTPFound("https://github.com/login/oauth/authorize?" + q)
+
+
+def connect_done(req: web.Request, meta: dict, tok: str, user: dict, scopes: str) -> web.Response:
+    back = meta.get("back", "/profile")
+    s = current(req)
+    if s is None or s.gh_id != meta["connect"]:
+        return html_redirect(back + "?github=session")
+    if user.get("id") != s.gh_id:  # another GitHub account is signed in on github.com
+        return html_redirect(back + "?github=other")
+    if "repo" not in [x.strip() for x in scopes.split(",")]:
+        return html_redirect(back + "?github=scope")
+    req.app[K_GH].set(s.gh_id, tok, s.login, scopes)
+    req.app[K_PEOPLE].log(s.gh_id, s.login, "github.connect", ip=client_ip(req))
+    log.info("GitHub connected for %s", s.login)
+    return html_redirect(back + "?github=ok")
+
+
+async def gh_call(req: web.Request, method: str, path: str, body: dict | None = None) -> tuple[int, Any]:
+    tok = req.app[K_GH].token(req[K_SESS].gh_id)
+    if not tok:
+        raise jerr(web.HTTPConflict, "github_not_connected")
+    try:
+        async with req.app[K_HTTP].request(method, GH_API + path, json=body, headers={
+                "Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28"}) as r:
+            status = r.status
+            raw = await r.read()
+        doc = json.loads(raw) if raw else None
+    except Exception:  # noqa: BLE001
+        raise jerr(web.HTTPBadGateway, "github")
+    if status == 401:  # revoked on github.com: forget it so the panel offers to connect again
+        req.app[K_GH].drop(req[K_SESS].gh_id)
+        raise jerr(web.HTTPConflict, "github_not_connected")
+    return status, doc
+
+
+async def api_me_github(req: web.Request) -> web.Response:
+    return web.json_response({"ready": req.app[K_CFG].oauth_ready, "linked": req.app[K_GH].public(req[K_SESS].gh_id)})
+
+
+async def api_me_github_repos(req: web.Request) -> web.Response:
+    out: list[dict] = []
+    for page in (1, 2, 3):
+        status, doc = await gh_call(req, "GET", f"/user/repos?per_page=100&sort=pushed&page={page}"
+                                               "&affiliation=owner,collaborator,organization_member")
+        if status != 200 or not isinstance(doc, list):
+            raise jerr(web.HTTPBadGateway, "github")
+        out += [{"full_name": r["full_name"], "private": bool(r.get("private")), "branch": r.get("default_branch") or "main",
+                 "pushed_at": r.get("pushed_at"), "language": r.get("language"),
+                 "description": (r.get("description") or "")[:200],
+                 "admin": bool((r.get("permissions") or {}).get("admin"))}
+                for r in doc if isinstance(r, dict) and r.get("full_name")]
+        if len(doc) < 100:
+            break
+    return web.json_response({"repos": out})
+
+
+async def api_me_github_deploykey(req: web.Request) -> web.Response:
+    """Add the service's read-only deploy key to the user's private repo, with their own token."""
+    doc = await _json(req)
+    app_name, repo = str(doc.get("app", "")), str(doc.get("repo", ""))
+    if not APP_NAME.match(app_name) or not GH_REPO.match(repo) or ".." in repo:
+        raise jerr(web.HTTPBadRequest, "bad_request")
+    if req[K_ROLE] != "admin":
+        dev_check(req, f"apps/{app_name}/deploykey")
+    async with req.app[K_AGENT].post(f"http://agent/v1/apps/{app_name}/deploykey") as r:
+        if r.status != 200:
+            raise jerr(web.HTTPNotFound, "app")
+        key = (await r.json()).get("public_key", "")
+    status, res = await gh_call(req, "POST", f"/repos/{repo}/keys",
+                                {"title": f"ITC-HOST {app_name}", "key": key, "read_only": True})
+    already = status == 422 and "already in use" in json.dumps(res or {})
+    if status not in (200, 201) and not already:
+        audit(req, "github.deploykey", repo, app_name, ok=False)
+        raise jerr(web.HTTPBadGateway, "github_repo_admin" if status == 404 else "github_key")
+    audit(req, "github.deploykey", repo, app_name)
+    return web.json_response({"ok": True})
+
+
+async def api_me_github_disconnect(req: web.Request) -> web.Response:
+    cfg = req.app[K_CFG]
+    s: Session = req[K_SESS]
+    tok = req.app[K_GH].drop(s.gh_id)
+    if tok:  # also revoke the grant on GitHub; best effort
+        try:
+            async with req.app[K_HTTP].delete(
+                    f"{GH_API}/applications/{cfg.github_client_id}/grant", json={"access_token": tok},
+                    auth=BasicAuth(cfg.github_client_id, cfg.github_client_secret),
+                    headers={"Accept": "application/vnd.github+json"}):
+                pass
+        except Exception:  # noqa: BLE001
+            log.warning("could not revoke a GitHub grant; it can be revoked on github.com")
+        req.app[K_PEOPLE].log(s.gh_id, s.login, "github.disconnect", ip=client_ip(req))
+    return web.json_response({"ok": True})
 
 
 def notify_login(req: web.Request, gh_id: int, ip: str) -> None:
@@ -1272,6 +1400,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_PRESENCE] = Presence()
     app[K_SITES] = Sites(cfg.origin, cfg.state_dir / "sites.json")
     app[K_HANDOFF] = {}
+    app[K_GH] = GitHubLinks(cfg.state_dir / "github.json")
 
     async def agent_get(path: str):
         try:
@@ -1314,6 +1443,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/auth/github/callback", auth_callback)
     r.add_post("/auth/logout", auth_logout)
     r.add_get("/auth/handoff", auth_handoff)
+    r.add_get("/auth/github/connect", auth_github_connect)
     r.add_get("/api/session", api_session)
     r.add_get("/api/sessions", api_sessions)
     r.add_route("GET", "/api/v1/{tail:.+}", api_agent)
@@ -1351,6 +1481,10 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/admin/bot/watch", admin_watch)
     r.add_post("/api/admin/bot/watch", admin_watch_set)
     r.add_get("/api/me/sessions", api_me_sessions)
+    r.add_get("/api/me/github", api_me_github)
+    r.add_get("/api/me/github/repos", api_me_github_repos)
+    r.add_post("/api/me/github/deploykey", api_me_github_deploykey)
+    r.add_post("/api/me/github/disconnect", api_me_github_disconnect)
     r.add_post("/api/me/sessions/end-others", api_me_end_others)
     r.add_get("/api/me/activity", api_me_activity)
     r.add_get("/api/logs", api_logs)

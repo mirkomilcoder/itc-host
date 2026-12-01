@@ -17,7 +17,7 @@ export default function Servers() {
       {st.error && <ErrorBox error={st.error} onRetry={st.reload} />}
 
       <div className={`notice ${s && !tsOk ? 'notice-warn' : 'notice-ok'}`} style={{ alignItems: 'center' }}>
-        <ShieldCheck size={26} color={s && !tsOk ? '#FBBF24' : '#4ADE80'} style={{ flex: 'none' }} />
+        <ShieldCheck size={26} color={s && !tsOk ? 'var(--warn)' : 'var(--ok)'} style={{ flex: 'none' }} />
         <span className="grow">
           <b style={{ display: 'block' }}>Tailscale — serverga yagona kirish yo'lingiz {s ? (tsOk ? 'himoyada' : 'TEKSHIRILSIN') : ''}</b>
           <span className="muted">{s?.tailscale_ip || '…'} · qo'riqchi har 2 daqiqada tekshiradi, uzilsa o'zi tiklaydi · panel Tailscale sozlamalarini o'zgartirmaydi</span>
@@ -41,7 +41,7 @@ export default function Servers() {
               ['Disk', m?.disk ?? null, '/ (asosiy)', '#22C55E'],
               ['Yuklama', m?.load1 != null && m.cores ? (m.load1 / m.cores) * 100 : null, m?.temp != null ? `harorat ${m.temp.toFixed(0)}°C` : 'load / yadro', '#F59E0B'],
             ].map(([label, v, sub, c]) => (
-              <div key={label as string} style={{ border: '1px solid #251F42', borderRadius: 14, background: 'var(--card-2)', padding: 16, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+              <div key={label as string} style={{ border: '1px solid var(--line)', borderRadius: 14, background: 'var(--card-2)', padding: 16, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
                 {s ? <Ring value={v as number | null} color={c as string} label={label as string} /> : <Skel w={104} h={104} r={52} />}
                 <b>{label as string}</b><span className="dim num" style={{ fontSize: 12.5 }}>{sub as string}</span>
               </div>
@@ -49,7 +49,7 @@ export default function Servers() {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10, marginTop: 16, paddingBottom: 4 }}>
             {[['Tailscale IP', s?.tailscale_ip || '—'], ['Lokal IP', s?.ip || '—'], ['Tarmoq (kirish / chiqish)', `${rate(m?.rx_bps)} / ${rate(m?.tx_bps)}`], ['Swap', bytes(m?.swap_used)]].map(([k, v]) => (
-              <div key={k} style={{ border: '1px solid #251F42', borderRadius: 12, padding: '10px 14px' }}>
+              <div key={k} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '10px 14px' }}>
                 <div className="dim" style={{ fontSize: 12 }}>{k}</div><div className="mono truncate">{s ? v : '…'}</div>
               </div>
             ))}

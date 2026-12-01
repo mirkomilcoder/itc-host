@@ -49,7 +49,7 @@ function Copyable({ text }: { text: string }) {
   const [ok, setOk] = useState(false);
   return (
     <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-      <code className="mono" style={{ padding: '6px 10px', background: '#0F0C1F', borderRadius: 8, wordBreak: 'break-all' }}>{text}</code>
+      <code className="mono" style={{ padding: '6px 10px', background: 'var(--inset)', borderRadius: 8, wordBreak: 'break-all' }}>{text}</code>
       <button className="btn btn-sm" onClick={() => { navigator.clipboard?.writeText(text); setOk(true); setTimeout(() => setOk(false), 1500); }}>
         {ok ? <CheckCircle2 size={15} /> : <Copy size={15} />}{ok ? 'Nusxalandi' : 'Nusxalash'}
       </button>
@@ -277,7 +277,7 @@ function Overview({ t, onTab }: { t: Tunnel; onTab: (k: string) => void }) {
       </div>
       <Card title="Tekshiruv" icon={CheckCircle2}>
         {checks.map(([ok, text, tab]) => (
-          <div key={text} className="row-line" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 20px', borderTop: '1px solid #1D1835' }}>
+          <div key={text} className="row-line" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 20px', borderTop: '1px solid var(--line)' }}>
             {ok ? <CheckCircle2 size={19} color="var(--ok)" /> : <AlertTriangle size={19} color="var(--warn)" />}
             <span className="grow">{text}</span>
             {!ok && <button className="btn btn-sm" onClick={() => onTab(tab)}>Sozlash</button>}
@@ -381,7 +381,7 @@ function SitesEditor({ t, onSaved }: { t: Tunnel; onSaved: () => void }) {
         <b>GitHub login uchun muhim</b>
         <span>Barcha domenlar bitta GitHub OAuth App bilan ishlaydi: login <b>kirish domenida</b> bo'ladi va boshqa domenlarga xavfsiz uzatiladi. GitHub → Settings → Developer settings → OAuth Apps → ITC-HOST'da <b>Authorization callback URL</b>ni shunga o'zgartiring:</span>
         {loginHost ? <Copyable text={callback} /> : <code className="mono">{callback}</code>}
-        <span className="muted" style={{ color: '#E8D6B0' }}>Kirish domeni tanlanmasa, login Tailscale manzilida qoladi (internetdan kirib bo'lmaydi).</span>
+        <span className="muted" style={{ color: 'var(--warn-text)' }}>Kirish domeni tanlanmasa, login Tailscale manzilida qoladi (internetdan kirib bo'lmaydi).</span>
       </div>
     </>
   );

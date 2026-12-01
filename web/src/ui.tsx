@@ -42,15 +42,49 @@ export class PageBoundary extends Component<{ children: ReactNode }, { error: st
 }
 
 // ---------- brand ----------
+/** The ITC-HOST mark: a cloud outline with a ">_" prompt and two speed lines. */
 export function Logo({ size = 46 }: { size?: number }) {
   const id = useId();
   return (
-    <svg width={size} height={size * 0.62} viewBox="0 0 96 60" aria-hidden="true">
-      <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8B5CF6" /><stop offset="1" stopColor="#5B21D6" /></linearGradient></defs>
-      <path d="M22 50a14 14 0 01-1.5-27.9A20 20 0 0158 16a16 16 0 0118 15.5A11 11 0 0174 50z" fill={`url(#${id})`} />
-      <path d="M6 44c22 2 52-6 84-22" stroke="#0E0B1B" strokeWidth="5" fill="none" strokeLinecap="round" />
+    <svg width={size} height={Math.round(size * 0.72)} viewBox="0 0 64 46" aria-hidden="true">
+      <defs>
+        <linearGradient id={`${id}c`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8B44FF" /><stop offset="1" stopColor="#4A1BD0" /></linearGradient>
+        <linearGradient id={`${id}p`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#19C2F5" /><stop offset="1" stopColor="#3D55EE" /></linearGradient>
+      </defs>
+      <path d="M9 29.5C8 22 13 18.5 18 18.6 19.4 10 25.5 5 33 5c7.5 0 13 5 14.3 11.6 7.2.2 12.2 5.6 12.2 12.1 0 7-5.4 12.3-12.6 12.3H24"
+        fill="none" stroke={`url(#${id}c)`} strokeWidth="5.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M15 31.5h11.5l-3 3.6H12z M4 36.5h14l-3 3.6H1z" fill="#6A22F0" />
+      <path d="M27.5 18.5l6.2 6-6.2 6" fill="none" stroke={`url(#${id}p)`} strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="36.5" y="27" width="11" height="4.2" rx="2.1" fill="#3D55EE" />
     </svg>
   );
+}
+
+// ---------- theme: dark (default) / light / system, per browser ----------
+export type ThemePref = 'dark' | 'light' | 'system';
+const themeListeners = new Set<() => void>();
+export function themePref(): ThemePref {
+  try { const v = localStorage.getItem('itc_theme'); return v === 'light' || v === 'system' ? v : 'dark'; } catch { return 'dark'; }
+}
+export function applyTheme() {
+  const p = themePref();
+  const t = p === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : p;
+  document.documentElement.dataset.theme = t;
+}
+export function setThemePref(p: ThemePref) {
+  try { localStorage.setItem('itc_theme', p); } catch { /* private mode */ }
+  applyTheme(); themeListeners.forEach((l) => l());
+}
+export function useTheme(): [ThemePref, 'dark' | 'light'] {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const on = () => bump((n) => n + 1);
+    const mq = matchMedia('(prefers-color-scheme: light)');
+    const sys = () => { if (themePref() === 'system') { applyTheme(); on(); } };
+    themeListeners.add(on); mq.addEventListener('change', sys);
+    return () => { themeListeners.delete(on); mq.removeEventListener('change', sys); };
+  }, []);
+  return [themePref(), document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'];
 }
 
 // ---------- layout pieces ----------
@@ -202,20 +236,20 @@ export function AreaChart({ series, height = 240, max, unit = '%', color = '#8B5
         </defs>
         {grid.map((g) => {
           const y = padT + (H - padT - padB) * (1 - g);
-          return <g key={g}><line x1={padL} x2={W - padR} y1={y} y2={y} stroke="#211B38" /><text x={padL - 8} y={y + 4} textAnchor="end" fill="#8E87AE" fontSize="11.5">{fmt(top * g)}</text></g>;
+          return <g key={g}><line x1={padL} x2={W - padR} y1={y} y2={y} style={{ stroke: 'var(--line)' }} /><text x={padL - 8} y={y + 4} textAnchor="end" style={{ fill: 'var(--dim)' }} fontSize="11.5">{fmt(top * g)}</text></g>;
         })}
-        {xTicks.map((i) => <text key={i} x={pts[i][0]} y={H - 8} textAnchor="middle" fill="#8E87AE" fontSize="11.5">{tLabel(series[i][0])}</text>)}
+        {xTicks.map((i) => <text key={i} x={pts[i][0]} y={H - 8} textAnchor="middle" style={{ fill: 'var(--dim)' }} fontSize="11.5">{tLabel(series[i][0])}</text>)}
         {area && <path d={area} fill={`url(#${gid})`} />}
         {line && <path d={line} fill="none" stroke={color} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />}
         {hi && hover != null && (
           <g>
             <line x1={hi[0]} x2={hi[0]} y1={padT} y2={H - padB} stroke="#A78BFA" strokeDasharray="3 4" />
-            <circle cx={hi[0]} cy={hi[1]} r="5" fill="#C4B1FF" stroke="#131027" strokeWidth="3" />
+            <circle cx={hi[0]} cy={hi[1]} r="5" fill="#C4B1FF" style={{ stroke: 'var(--card)' }} strokeWidth="3" />
           </g>
         )}
       </svg>
       {hi && hover != null && (
-        <div style={{ position: 'absolute', left: Math.min(Math.max(hi[0] - 60, 0), W - 130), top: Math.max(hi[1] - 58, 0), width: 120, padding: '6px 10px', borderRadius: 9, background: '#241D45', border: '1px solid #3A2F66', fontSize: 12, pointerEvents: 'none', textAlign: 'center' }}>
+        <div style={{ position: 'absolute', left: Math.min(Math.max(hi[0] - 60, 0), W - 130), top: Math.max(hi[1] - 58, 0), width: 120, padding: '6px 10px', borderRadius: 9, background: 'var(--pop)', border: '1px solid var(--line-2)', fontSize: 12, pointerEvents: 'none', textAlign: 'center' }}>
           <b className="num" style={{ fontSize: 14 }}>{fmt(series[hover][1])}</b><br /><span className="muted">{tLabel(series[hover][0])}</span>
         </div>
       )}
@@ -235,10 +269,10 @@ export function Ring({ value, size = 104, stroke = 10, color = '#8B5CF6', label 
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, value ?? 0));
   return (
     <svg width={size} height={size} role="img" aria-label={`${label || ''} ${value == null ? '—' : v.toFixed(0) + '%'}`}>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#241E40" strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" style={{ stroke: 'var(--sel)' }} strokeWidth={stroke} />
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
         strokeDasharray={`${(c * v) / 100} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: 'stroke-dasharray .5s ease' }} />
-      <text x="50%" y="50%" dy="0.36em" textAnchor="middle" fill="#F3F0FF" fontSize={size * 0.2} fontWeight="700" className="num">{value == null ? '—' : `${v.toFixed(0)}%`}</text>
+      <text x="50%" y="50%" dy="0.36em" textAnchor="middle" style={{ fill: 'var(--text)' }} fontSize={size * 0.2} fontWeight="700" className="num">{value == null ? '—' : `${v.toFixed(0)}%`}</text>
     </svg>
   );
 }

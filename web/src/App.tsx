@@ -1,12 +1,12 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
   Activity, Bell, BookOpen, Bot, Cpu, Database, FileText, Folder, FolderKanban, FolderOpen, Globe, Home, LogOut, Menu, MonitorSmartphone,
-  Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, UserCog, type LucideIcon,
+  Moon, Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, Sun, UserCog, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo, type Status } from './api';
 import { useBusy, useData } from './data';
 import { startPresence, stopPresence } from './presence';
-import { Link, Logo, navigate, PageBoundary, Skel, usePath } from './ui';
+import { Link, Logo, navigate, PageBoundary, setThemePref, Skel, usePath, useTheme } from './ui';
 import Login from './pages/Login';
 
 const Home_ = lazy(() => import('./pages/Home'));
@@ -148,6 +148,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
   const admin = u.role === 'admin';
   const pub = !!u.site?.public;
   const can = useCan();
+  const [, theme] = useTheme();
   // public (Cloudflare) domains: server tools stay on Tailscale only
   const groups = STAFF_NAV
     .map(([title, items]) => [title, items.filter(([to, , , need]) => can(need) && !(pub && TAILNET_PAGES.includes(to)))] as const)
@@ -180,7 +181,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
     <div className="shell">
       {busy && <div className="topline" aria-hidden="true" />}
       <nav className={`side ${open ? 'open' : ''}`} aria-label="Asosiy menyu">
-        <Link to="/" className="brand"><Logo size={50} /><b>ITC-<span>HOST</span></b></Link>
+        <Link to="/" className="brand"><Logo size={38} /><b>ITC-<span>HOST</span></b></Link>
         <div className="side-scroll">
           {admin ? groups.map(([title, items]) => (
             <div key={title || 'top'} className="nav-group">
@@ -189,16 +190,16 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
             </div>
           )) : DEV_NAV.map(navBtn)}
           {!admin && u.limits && (
-            <button className="side-status" style={{ borderColor: '#2A2350', background: '#120E24', textAlign: 'left', color: 'inherit', width: '100%' }} onClick={() => navigate('/usage')}>
+            <button className="side-status" style={{ textAlign: 'left', color: 'inherit', width: '100%' }} onClick={() => navigate('/usage')}>
               <b style={{ fontSize: 13 }}>Sizning ulushingiz</b>
-              <div style={{ color: '#B5B0D0', fontSize: 12.5, marginTop: 4 }}>CPU {u.limits.cpu_pct}% · RAM {u.limits.mem_mb} MB · Disk {u.limits.disk_gb} GB</div>
+              <div style={{ color: 'var(--muted)', fontSize: 12.5, marginTop: 4 }}>CPU {u.limits.cpu_pct}% · RAM {u.limits.mem_mb} MB · Disk {u.limits.disk_gb} GB</div>
             </button>
           )}
           {admin && <div className="side-status">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
               <span className="dot" style={{ background: bad ? 'var(--warn)' : 'var(--ok)', boxShadow: `0 0 8px ${bad ? 'var(--warn)' : 'var(--ok)'}` }} />Tizim holati
             </div>
-            <div style={{ color: '#B5C7BD', fontSize: 12.5, marginTop: 4 }}>
+            <div style={{ color: 'var(--muted)', fontSize: 12.5, marginTop: 4 }}>
               {status.data ? (bad ? `${bad} ta ogohlantirish` : 'Barcha tizimlar normal ishlamoqda') : 'Tekshirilmoqda…'}
             </div>
           </div>}
@@ -229,7 +230,9 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
             <input id="gq" name="q" placeholder="Qidiruv… (loyiha, bo'lim)" autoComplete="off" />
           </form>
           <span className="grow" />
-          {admin && can('monitoring') && <button className="icon-btn" aria-label="Hodisalar" onClick={() => { markSeen(warnKey); navigate('/monitoring'); }}><Bell size={20} />{unseen && <span className="dot-red" />}</button>}
+          <button className="icon-btn" aria-label={theme === 'dark' ? "Yorug' rejim" : "Qorong'i rejim"} title={theme === 'dark' ? "Yorug' rejim" : "Qorong'i rejim"}
+            onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
+          {admin && can('monitoring') && <button className="icon-btn" aria-label="Hodisalar" onClick={() => { markSeen(warnKey); navigate('/monitoring'); }}><Bell size={18} />{unseen && <span className="dot-red" />}</button>}
           <button className="user-pill" onClick={() => navigate('/profile')} aria-label="Profil">
             <span className="avatar">{u.avatar ? <img src={u.avatar} alt="" /> : u.login[0]?.toUpperCase()}</span>
             <span className="user-name truncate" style={{ maxWidth: 160 }}>{u.name}</span>

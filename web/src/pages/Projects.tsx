@@ -10,21 +10,32 @@ export { appState } from './groups';
 
 const FILTERS: [string, string][] = [['all', 'Barchasi'], ['running', 'Ishlayapti'], ['stopped', "To'xtagan"], ['failed', 'Xato']];
 
+const DOT: Record<string, string> = { running: 'var(--ok)', failed: 'var(--bad)', building: 'var(--accent)', stopped: 'var(--dim)' };
+
+/** Railway-style project tile: overall state, a peek at its services, and where they live. */
 function ProjectCard({ g, apps }: { g: Group; apps: App[] }) {
   const names = g.envs.flatMap((e) => e.apps);
   const mine = apps.filter((a) => names.includes(a.name));
   const live = mine.filter((a) => appState(a) === 'running').length;
   const bad = mine.filter((a) => appState(a) === 'failed').length;
+  const [label, cls] = mine.length === 0 ? ["Bo'sh", 'chip-mute'] : bad ? [`${bad} xato`, 'chip-bad'] : live === mine.length ? ['Ishlayapti', 'chip-ok'] : [`${live}/${mine.length} ishlayapti`, 'chip-mute'];
   return (
     <button className="card proj-card" onClick={() => navigate(`/project/${g.id}`)}>
-      <span className="proj-title"><Boxes size={19} strokeWidth={1.9} /><b className="truncate">{g.name}</b></span>
-      <span className="dim" style={{ fontSize: 13.5 }}>{g.envs.length === 1 ? g.envs[0].name : `${g.envs.length} ta muhit`}</span>
-      <span className="proj-status">
-        {mine.length === 0 ? <span className="chip chip-mute">Faol servis yo'q</span> : <>
-          <span className="chip chip-mute">{mine.length} ta servis</span>
-          {live > 0 && <span className="chip chip-ok">{live} ishlayapti</span>}
-          {bad > 0 && <span className="chip chip-bad">{bad} xato</span>}
-        </>}
+      <span className="proj-title"><Boxes size={18} strokeWidth={1.9} /><b className="truncate">{g.name}</b><span className={`chip ${cls} proj-pill`}>{label}</span></span>
+      <span className="proj-svcs">
+        {mine.slice(0, 3).map((a) => (
+          <span key={a.name} className="proj-svc">
+            <span className="dot" style={{ background: DOT[appState(a)] || 'var(--dim)' }} />
+            <span className="truncate">{a.name}</span>
+            {a.url && <span className="dim truncate proj-host">{a.url.replace(/^https?:\/\//, '')}</span>}
+          </span>
+        ))}
+        {mine.length === 0 && <span className="dim">Hali servis qo'shilmagan</span>}
+        {mine.length > 3 && <span className="dim">+{mine.length - 3} ta yana</span>}
+      </span>
+      <span className="proj-foot dim">
+        <Layers size={14} />{g.envs.length === 1 ? g.envs[0].name : `${g.envs.length} ta muhit`}
+        <span>·</span>{mine.length} ta servis
       </span>
     </button>
   );
@@ -66,7 +77,7 @@ export default function Projects() {
           {projects.map((g) => <ProjectCard key={g.id} g={g} apps={all} />)}
           {groups.data && (
             <button className="proj-card proj-new" onClick={() => setCreating(true)}>
-              <Plus size={22} color="#8B5CF6" /><b>Yangi loyiha yaratish</b><span className="dim" style={{ fontSize: 13 }}>Servislarni muhitlarga ajrating</span>
+              <Plus size={22} color="var(--accent-2)" /><b>Yangi loyiha yaratish</b><span className="dim" style={{ fontSize: 13 }}>Servislarni muhitlarga ajrating</span>
             </button>
           )}
         </div>

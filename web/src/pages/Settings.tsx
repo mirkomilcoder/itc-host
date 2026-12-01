@@ -52,7 +52,7 @@ export default function Settings() {
           <h2 style={{ fontSize: 19, paddingTop: 4, paddingBottom: 10 }}>{cur[1]}</h2>
           {tab === 'tailscale' && <div className="notice notice-warn" style={{ marginBottom: 10 }}>Tailscale — serverga yagona kirish yo'lingiz. Uzilib qolmasligi uchun bu sozlamalarni panel orqali o'zgartirib bo'lmaydi.</div>}
           {cur[2].map(([t, sub, v, tone]) => (
-            <div key={t} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, padding: '14px 0', borderTop: '1px solid #1D1835' }}>
+            <div key={t} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, padding: '14px 0', borderTop: '1px solid var(--line)' }}>
               <span className="grow" style={{ flex: '1 1 260px' }}><b style={{ display: 'block' }}>{t}</b><span className="muted" style={{ fontSize: 13 }}>{sub}</span></span>
               {d || tab === 'security' ? <span className={`chip chip-${tone === 'ok' ? 'ok' : tone === 'warn' ? 'warn' : 'mute'}`}>{v}</span> : <Skel w={90} h={26} />}
             </div>
