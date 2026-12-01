@@ -405,3 +405,32 @@ def test_staff_see_whose_each_service_is(tmp_path):
         app[gw.K_GROUPS].forget_app("mine")
         assert "mine" not in app[gw.K_GROUPS].creators()
     run(tmp_path, s)
+
+
+def test_developer_sees_only_own_databases_server_and_team(tmp_path, monkeypatch):
+    status = {"hostname": "itc-1", "os": "Ubuntu", "uptime": 5, "tailscale_ip": "100.1.2.3", "ip": "9.9.9.9",
+              "checks": [{"id": "disk", "severity": "warn", "title": "Disk", "detail": "/secret/path"}],
+              "metrics": {"cpu": 9.0, "mem": 38.0, "disk": 21.0, "cores": 12, "mem_total": 1, "mem_used": 1, "rx_bps": 5}}
+    dbs = {"databases": [{"name": "shop-db", "attached": ["shop"]}, {"name": "other-db", "attached": ["other"]}]}
+
+    async def fake(req, path):
+        return status if path == "/v1/status" else dbs
+    monkeypatch.setattr(gw, "_agent_get", fake)
+
+    async def s(app, c):
+        tok, _ = as_dev(app, {"shop": "owner"})
+        app[gw.K_PEOPLE].add(78, "dev2", "", "", "mirkomilcoder")
+        app[gw.K_PEOPLE].share("shop", 78, "deploy")
+        ck = {gw.COOKIE: tok}
+        r = await c.get("/api/me/databases", cookies=ck)
+        assert [d["name"] for d in (await r.json())["databases"]] == ["shop-db"]
+        srv = await (await c.get("/api/me/server", cookies=ck)).json()
+        assert srv["health"] == "warn" and srv["metrics"]["cores"] == 12
+        assert "checks" not in srv and "tailscale_ip" not in srv and "rx_bps" not in srv["metrics"]
+        team = (await (await c.get("/api/me/members", cookies=ck)).json())["projects"]
+        assert team[0]["app"] == "shop" and {m["login"] for m in team[0]["members"]} == {"dev1", "dev2"}
+        # the owner sees every database
+        otok, _ = login(app)
+        r = await c.get("/api/me/databases", cookies={gw.COOKIE: otok})
+        assert len((await r.json())["databases"]) == 2
+    run(tmp_path, s)

@@ -1,7 +1,7 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, Bell, BookOpen, Bot, ChevronsUpDown, Cpu, Database, FileText, FolderKanban, FolderOpen, Globe, LayoutGrid, LogOut, Menu, Monitor,
-  Moon, Plus, Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, Sun, UserCog, UserRound, Users, type LucideIcon,
+  Activity, ArrowLeftRight, Bell, BookOpen, Bot, ChevronsUpDown, Database, FileText, FolderKanban, FolderOpen, Gauge, Globe, LayoutGrid, Lock,
+  LogOut, Menu, Monitor, Moon, Plus, Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, Sun, UserCog, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo, type Status } from './api';
 import { bytes, useBusy, useData } from './data';
@@ -20,7 +20,6 @@ const Monitoring = lazy(() => import('./pages/Monitoring'));
 const Logs = lazy(() => import('./pages/Logs'));
 const Files = lazy(() => import('./pages/Files'));
 const Terminal = lazy(() => import('./pages/Terminal'));
-const Team = lazy(() => import('./pages/Team'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
 const AdminUsers = lazy(() => import('./pages/AdminUsers'));
 const AdminAudit = lazy(() => import('./pages/AdminAudit'));
@@ -32,6 +31,12 @@ const DevDeploys = lazy(() => import('./pages/DevPages').then((m) => ({ default:
 const DevLogs = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevLogs })));
 const DevUsage = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevUsage })));
 const DevGuide = lazy(() => import('./pages/DevPages').then((m) => ({ default: m.DevGuide })));
+const DevDatabases = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevDatabases })));
+const DevDomains = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevDomains })));
+const DevServer = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevServer })));
+const DevTeam = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevTeam })));
+const AdminOverview = lazy(() => import('./pages/AdminPanel').then((m) => ({ default: m.AdminOverview })));
+const AdminSecurity = lazy(() => import('./pages/AdminPanel').then((m) => ({ default: m.AdminSecurity })));
 
 export const SessionCtx = createContext<SessionInfo | null>(null);
 
@@ -46,84 +51,87 @@ export const useSession = () => useContext(SessionCtx)!;
 type NavItem = [string, string, LucideIcon];
 /** What a staff page needs: a permission, or 'super' = owner and super admins only. */
 type Need = Perm | 'super' | null;
-type StaffItem = [string, string, LucideIcon, Need];
-/** The six sections of the design; a section's own pages show under it only while it is open (Render/Railway style). */
-const STAFF_NAV: [StaffItem, StaffItem[]][] = [
-  [['/', 'Loyihalar', LayoutGrid, null], [['/admin/projects', 'Barcha loyihalar', FolderKanban, 'super']]],
-  [['/databases', "Ma'lumotlar bazalari", Database, 'projects'], []],
-  [['/domains', 'Domenlar', Globe, 'domains'], []],
-  [['/monitoring', 'Monitoring', Activity, 'monitoring'], [
-    ['/servers', 'Serverlar', Server, 'monitoring'], ['/logs', 'Loglar', FileText, 'monitoring'],
-    ['/files', 'Fayllar', FolderOpen, 'files'], ['/terminal', 'Terminal', SquareTerminal, 'terminal'],
-  ]],
-  [['/team', 'Jamoa', Users, 'sessions'], [
-    ['/admin/users', 'Dasturchilar', UserCog, 'developers'], ['/admin/admins', 'Adminlar', ShieldCheck, 'super'],
-  ]],
-  [['/settings', 'Sozlamalar', Settings, 'super'], [
-    ['/admin/bot', 'Telegram bot', Bot, 'bot'], ['/admin/audit', 'Faoliyat jurnali', ScrollText, 'audit'],
-  ]],
+/** [path, label, icon, what it needs, section title starting here]. */
+type MenuItem = [string, string, LucideIcon, Need, string?];
+
+/** Developer panel (also the staff's own work area): their services, their server, their share. */
+const DEV_MENU: MenuItem[] = [
+  ['/', 'Loyihalar', LayoutGrid, null], ['/deploys', 'Deploylar', Rocket, null], ['/logs', 'Loglar', FileText, null],
+  ['/databases', "Ma'lumotlar bazalari", Database, null], ['/domains', 'Domenlar', Globe, null],
+  ['/server', 'Mening serverim', Server, null, 'Infratuzilma'], ['/usage', 'Resurslar', Gauge, null], ['/terminal', 'Terminal', SquareTerminal, null],
+  ['/team', 'Jamoa', Users, null, 'Hisob'], ['/profile', 'Sozlamalar', Settings, null],
 ];
-const STAFF_ITEMS = STAFF_NAV.flatMap(([top, subs]) => [top, ...subs]);
-const TAILNET_PAGES = ['/files', '/logs', '/terminal'];
+/** Admin panel: the whole server, every developer, security and the system itself. */
+const ADMIN_MENU: MenuItem[] = [
+  ['/admin', 'Boshqaruv', LayoutGrid, null, 'Umumiy'], ['/admin/monitoring', 'Monitoring', Activity, 'monitoring'],
+  ['/admin/developers', 'Dasturchilar', UserCog, 'developers', 'Foydalanuvchilar'], ['/admin/admins', 'Adminlar', ShieldCheck, 'super'],
+  ['/admin/projects', 'Barcha loyihalar', FolderKanban, 'super', 'Resurslar'], ['/admin/databases', "Ma'lumotlar bazalari", Database, 'projects'],
+  ['/admin/domains', 'Domenlar va SSL', Globe, 'domains'], ['/admin/servers', 'Serverlar', Server, 'monitoring'],
+  ['/admin/logs', 'Server loglari', FileText, 'monitoring', 'Server'], ['/admin/files', 'Fayllar', FolderOpen, 'files'], ['/admin/terminal', 'Terminal', SquareTerminal, 'terminal'],
+  ['/admin/security', 'Xavfsizlik', Lock, 'sessions', 'Xavfsizlik'], ['/admin/audit', 'Faoliyat jurnali', ScrollText, 'audit'],
+  ['/admin/notify', 'Bildirishnomalar', Bot, 'bot', 'Tizim'], ['/admin/system', 'Tizim', Settings, 'super'],
+];
+/** Old staff addresses keep working (bookmarks, Telegram links). */
+const MOVED: Record<string, string> = {
+  '/monitoring': '/admin/monitoring', '/servers': '/admin/servers', '/files': '/admin/files', '/admin/users': '/admin/developers',
+  '/admin/bot': '/admin/notify', '/settings': '/admin/system',
+};
+const TAILNET_PAGES = ['/admin/files', '/admin/logs', '/admin/terminal'];
 export const roleName = (u: { owner?: boolean; level?: string; role: string }) =>
   u.owner ? 'Server egasi' : u.level === 'super' ? 'Super admin' : u.role === 'admin' ? 'Admin' : 'Dasturchi';
-/** Pages that are not menu items but belong to one. */
-const EXTRA_NEEDS: [string, Need][] = [['/projects', 'projects'], ['/projects/', 'projects'], ['/project/', 'projects'], ['/new', 'projects'], ['/new/', 'projects']];
 
 export function useCan(): (need: Need) => boolean {
   const u = useSession().user;
   const full = u.level === 'owner' || u.level === 'super';
   return (need) => need === null || full || (need !== 'super' && !!u.perms?.includes(need));
 }
+/** What a staff member needs to open a page; their work area (developer panel) needs "projects". */
 function needOf(path: string): Need {
-  const hit = STAFF_ITEMS.find(([to]) => to === path) ?? EXTRA_NEEDS.find(([p]) => path === p || (p.endsWith('/') && path.startsWith(p)));
-  return hit ? hit[hit.length - 1] as Need : 'super';
+  const hit = ADMIN_MENU.find(([to]) => to === path);
+  if (hit) return hit[3];
+  return path.startsWith('/admin') ? 'super' : path === '/profile' ? null : 'projects';
 }
-const DEV_NAV: NavItem[] = [
-  ['/', 'Loyihalar', LayoutGrid], ['/deploys', 'Deploylar', Rocket], ['/logs', 'Loglar', FileText],
-  ['/usage', 'Resurslar', Cpu], ['/terminal', 'Terminal', SquareTerminal],
-];
+const isAdminPath = (p: string) => p === '/admin' || p.startsWith('/admin/');
 const GUIDE = 'https://github.com/mirkomilcoder/itc-host#readme';
 
-const NO_ACCESS = <div className="empty"><b>Bu bo'limga ruxsatingiz yo'q</b><span>Kerak bo'lsa super admindan huquq so'rang.</span><Link to="/">Bosh sahifaga</Link></div>;
+const NO_ACCESS = <div className="empty"><b>Bu bo'limga ruxsatingiz yo'q</b><span>Kerak bo'lsa super admindan huquq so'rang.</span><Link to="/admin">Boshqaruvga</Link></div>;
 
 function route(path: string, admin: boolean, can: (need: Need) => boolean): ReactNode {
   if (path === '/profile') return <Profile />;
-  if (admin && !can(needOf(path)) && path !== '/') return NO_ACCESS;
+  if (admin && !can(needOf(path))) return NO_ACCESS;
   if (path.startsWith('/projects/')) return <Project path={path.slice(10)} />;
   if (path.startsWith('/project/')) return <ProjectGroup id={path.slice(9).replace(/\D/g, '')} />;
   if (path === '/new' || path.startsWith('/new/')) return <NewService kind={path.slice(5)} />;
-  if (!admin) {
-    switch (path) {
-      case '/': case '/projects': return <Home_ />;
-      case '/terminal': return <Terminal />;
-      case '/deploys': return <DevDeploys />;
-      case '/logs': return <DevLogs />;
-      case '/usage': return <DevUsage />;
-      case '/guide': return <DevGuide />;
-      default: return <div className="empty"><b>Bu bo'lim faqat super admin uchun</b><Link to="/">Bosh sahifaga</Link></div>;
-    }
-  }
   switch (path) {
-    case '/admin/users': return <AdminUsers />;
-    case '/admin/audit': return <AdminAudit />;
+    case '/': case '/projects': return <Home_ />;
+    case '/deploys': return <DevDeploys />;
+    case '/logs': return <DevLogs />;
+    case '/databases': return <DevDatabases />;
+    case '/domains': return <DevDomains />;
+    case '/server': return <DevServer />;
+    case '/usage': return <DevUsage />;
+    case '/team': return <DevTeam />;
+    case '/guide': return <DevGuide />;
+    case '/terminal': if (!admin) return <Terminal />; break;
+  }
+  if (!admin) return <div className="empty"><b>Sahifa topilmadi</b><Link to="/">Loyihalarga</Link></div>;
+  switch (path) {
+    case '/admin': return <AdminOverview />;
+    case '/admin/monitoring': return <Monitoring />;
+    case '/admin/developers': return <AdminUsers />;
     case '/admin/admins': return <AdminAdmins />;
     case '/admin/projects': return <AdminProjects />;
-    case '/admin/bot': return <AdminBot />;
-    case '/': return can('projects') ? <Home_ /> : (
-      <div className="empty"><b>Xush kelibsiz!</b><span>Chap menyuda sizga ochilgan bo'limlar turibdi.</span></div>
-    );
-    case '/projects': return <Home_ />;
-    case '/servers': return <Servers />;
-    case '/databases': return <Databases />;
-    case '/domains': return <Domains />;
-    case '/monitoring': return <Monitoring />;
-    case '/logs': return <Logs />;
-    case '/files': return <Files />;
-    case '/terminal': return <Terminal />;
-    case '/team': return <Team />;
-    case '/settings': return <SettingsPage />;
-    default: return <div className="empty"><b>Sahifa topilmadi</b><Link to="/">Bosh sahifaga</Link></div>;
+    case '/admin/databases': return <Databases />;
+    case '/admin/domains': return <Domains />;
+    case '/admin/servers': return <Servers />;
+    case '/admin/logs': return <Logs />;
+    case '/admin/files': return <Files />;
+    case '/admin/terminal': return <Terminal />;
+    case '/admin/security': return <AdminSecurity />;
+    case '/admin/audit': return <AdminAudit />;
+    case '/admin/notify': return <AdminBot />;
+    case '/admin/system': return <SettingsPage />;
+    default: return <div className="empty"><b>Sahifa topilmadi</b><Link to="/admin">Boshqaruvga</Link></div>;
   }
 }
 
@@ -186,12 +194,11 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
   const admin = u.role === 'admin';
   const pub = !!u.site?.public;
   const can = useCan();
-  const shown = (to: string, need: Need) => can(need) && !(pub && TAILNET_PAGES.includes(to));
-  // a section shows when it or any of its pages is open to this admin; it leads to the first one that is
-  const sections = STAFF_NAV
-    .map(([top, subs]) => [top, subs.filter(([to, , , need]) => shown(to, need))] as const)
-    .filter(([top, subs]) => shown(top[0], top[3]) || subs.length > 0)
-    .map(([top, subs]) => [shown(top[0], top[3]) ? top : [subs[0][0], top[1], top[2], subs[0][3]] as StaffItem, subs] as const);
+  const adminView = admin && isAdminPath(path);
+  const work = !admin || can('projects'); // staff without "projects" have no work area of their own
+  const shown = ([to, , , need]: MenuItem) => can(need) && !(pub && TAILNET_PAGES.includes(to));
+  const menu = adminView ? ADMIN_MENU.filter(shown)
+    : DEV_MENU.filter(([to]) => !admin || (to !== '/terminal' && to !== '/usage'));
   const mon = admin && can('monitoring');
   const status = useData<Status>(mon ? '/api/v1/status' : null, undefined, 15000);
   const warns = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit') ?? [];
@@ -203,19 +210,26 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
   const unseen = bad > 0 && warnKey !== seen;
   // a project, a service and the new-service flow all live under "Loyihalar"
   const here = /^\/(projects?|new)(\/|$)/.test(path) ? '/' : path;
-  const inSection = (top: StaffItem, subs: readonly StaffItem[]) => [top, ...subs].some(([to]) => to === here);
-  const navBtn = ([to, label, Icon]: NavItem, sub = false) => (
-    <button key={to} className={`nav-item${sub ? ' nav-sub' : ''}`} aria-current={here === to ? 'page' : undefined} onClick={() => navigate(to)}>
-      <Icon size={sub ? 16 : 18} strokeWidth={1.8} /><span className="truncate">{label}</span>
-      {to === '/monitoring' && unseen && <span className="badge-dot">{bad}</span>}
+  const navBtn = ([to, label, Icon]: NavItem) => (
+    <button key={to} className="nav-item" aria-current={here === to ? 'page' : undefined} onClick={() => navigate(to)}>
+      <Icon size={18} strokeWidth={1.8} /><span className="truncate">{label}</span>
+      {to === '/admin/monitoring' && unseen && <span className="badge-dot">{bad}</span>}
     </button>
   );
+  useEffect(() => { if (admin && MOVED[path]) { history.replaceState(null, '', MOVED[path]); dispatchEvent(new PopStateEvent('popstate')); } }, [admin, path]);
+  // staff start in the admin panel; their own work area is one click away
+  useEffect(() => {
+    if (!admin || path !== '/') return;
+    let first = true;
+    try { first = !sessionStorage.getItem('itc_landed'); sessionStorage.setItem('itc_landed', '1'); } catch { /* private mode */ }
+    if (first || !work) { history.replaceState(null, '', '/admin'); dispatchEvent(new PopStateEvent('popstate')); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const m = status.data?.metrics;
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
     if (!status.data) return;
-    if (path === '/monitoring' || bad === 0) { if (seen !== warnKey) markSeen(warnKey); }
+    if (path === '/admin/monitoring' || bad === 0) { if (seen !== warnKey) markSeen(warnKey); }
   }, [path, warnKey, bad, seen, status.data]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { startPresence(); return stopPresence; }, []);
   useEffect(() => { if (!mon || status.data || status.error) hideSplash(); }, [mon, status.data, status.error]);
@@ -250,19 +264,19 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
     <div className="shell">
       {busy && <div className="topline" aria-hidden="true" />}
       <nav className={`side ${open ? 'open' : ''}`} aria-label="Asosiy menyu">
-        <Link to="/" className="brand"><Logo size={38} /><b>ITC-<span>HOST</span></b></Link>
+        <Link to={adminView ? '/admin' : '/'} className="brand"><Logo size={38} /><b>ITC-<span>HOST</span></b>{adminView && <span className="brand-tag">Admin</span>}</Link>
         <AccountMenu onLogout={onLogout} />
         <div className="side-scroll">
-          {admin ? sections.map(([top, subs]) => (
-            <div key={top[1]} className="nav-group">
-              {navBtn([top[0], top[1], top[2]])}
-              {subs.length > 0 && inSection(top, subs) && <div className="nav-subs">{subs.map(([to, l, I]) => navBtn([to, l, I], true))}</div>}
+          {menu.map(([to, l, I, , sec]) => (
+            <div key={to} className="nav-group">
+              {sec && <div className="nav-sec">{sec}</div>}
+              {navBtn([to, l, I])}
             </div>
-          )) : DEV_NAV.map((n) => navBtn(n))}
+          ))}
         </div>
         <div className="side-pin">
-          {mon && (
-            <button className="srv-card" onClick={() => { markSeen(warnKey); navigate('/monitoring'); }}>
+          {adminView && mon && (
+            <button className="srv-card" onClick={() => { markSeen(warnKey); navigate('/admin/monitoring'); }}>
               <span className="srv-row"><span>Server</span>
                 <span style={{ color: !status.data ? 'var(--dim)' : bad ? 'var(--warn-text)' : 'var(--ok-text)' }}>● {!status.data ? 'Tekshirilmoqda' : bad ? `${bad} ogohlantirish` : "Sog'lom"}</span></span>
               <span className="srv-row"><span className="dim">CPU</span><span className="mono">{m?.cpu != null ? `${m.cpu.toFixed(0)}%` : '—'}</span></span>
@@ -273,12 +287,15 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           )}
           {!admin && u.limits && (
             <button className="srv-card" onClick={() => navigate('/usage')}>
-              <span className="srv-row"><span>Sizning ulushingiz</span></span>
-              <span className="srv-row"><span className="dim">CPU</span><span className="mono">{u.limits.cpu_pct}%</span></span>
+              <span className="srv-row"><span>Sizning ulushingiz</span><span style={{ color: 'var(--ok-text)' }}>● Faol</span></span>
               <span className="srv-row"><span className="dim">RAM</span><span className="mono">{u.limits.mem_mb} MB</span></span>
+              <span className="srv-row"><span className="dim">CPU</span><span className="mono">{(u.limits.cpu_pct / 100).toString()} yadro</span></span>
               <span className="srv-row"><span className="dim">Disk</span><span className="mono">{u.limits.disk_gb} GB</span></span>
             </button>
           )}
+          {admin && (adminView
+            ? work && <button className="nav-item nav-switch" onClick={() => navigate('/')}><ArrowLeftRight size={18} strokeWidth={1.8} />Dasturchi paneliga</button>
+            : <button className="nav-item nav-switch" onClick={() => navigate('/admin')}><ArrowLeftRight size={18} strokeWidth={1.8} />Admin paneliga</button>)}
           {admin ? <a className="nav-item nav-dim" href={GUIDE} target="_blank" rel="noopener noreferrer"><BookOpen size={18} strokeWidth={1.8} />Qo'llanma</a>
             : navBtn(['/guide', "Qo'llanma", BookOpen])}
         </div>
@@ -291,7 +308,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           <form className="search" role="search" onSubmit={(e) => {
             e.preventDefault();
             const q = String(new FormData(e.currentTarget).get('q') || '').trim().toLowerCase();
-            const items: NavItem[] = admin ? sections.flatMap(([top, subs]) => [top, ...subs]).map(([to, l, I]) => [to, l, I] as NavItem) : DEV_NAV;
+            const items = admin ? [...menu, ...(adminView ? DEV_MENU : ADMIN_MENU.filter(shown))] : menu;
             const hit = q ? items.find(([, l]) => l.toLowerCase().includes(q)) : undefined;
             if (hit) navigate(hit[0]); else if (q) navigate(`/?q=${encodeURIComponent(q)}`);
           }}>
@@ -301,8 +318,8 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
             <kbd className="mono">Ctrl K</kbd>
           </form>
           <span className="grow" />
-          {mon && <button className="btn tb-ico" aria-label="Bildirishnomalar" onClick={() => { markSeen(warnKey); navigate('/monitoring'); }}><Bell size={18} strokeWidth={1.8} />{unseen && <span className="dot-red" />}</button>}
-          {(!admin || can('projects')) && <button className="btn btn-primary" onClick={() => navigate('/new')}><Plus size={16} strokeWidth={2.2} /><span className="tb-new">Yangi loyiha</span></button>}
+          {mon && <button className="btn tb-ico" aria-label="Bildirishnomalar" onClick={() => { markSeen(warnKey); navigate('/admin/monitoring'); }}><Bell size={18} strokeWidth={1.8} />{unseen && <span className="dot-red" />}</button>}
+          {work && <button className="btn btn-primary" onClick={() => navigate('/new')}><Plus size={16} strokeWidth={2.2} /><span className="tb-new">Yangi loyiha</span></button>}
         </header>
         <Suspense fallback={<PageFallback />}>
           <div className="content" key={path.startsWith('/projects/') ? path.split('/').slice(0, 3).join('/') : path}><PageBoundary>{pub && admin && TAILNET_PAGES.includes(path)

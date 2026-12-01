@@ -1065,6 +1065,43 @@ async def api_me_usage(req: web.Request) -> web.Response:
                               "projects_owned": owned, "projects_max": DEV_MAX_APPS})
 
 
+async def _agent_get(req: web.Request, path: str) -> dict:
+    async with req.app[K_AGENT].get("http://agent" + path) as r:
+        if r.status >= 400:
+            raise jerr(web.HTTPBadGateway, "agent")
+        return await r.json()
+
+
+async def api_me_server(req: web.Request) -> web.Response:
+    """The server a developer's services run on: size and load only, never checks, IPs or other people's data."""
+    st = await _agent_get(req, "/v1/status")
+    m = st.get("metrics") or {}
+    checks = st.get("checks") or []
+    worst = "crit" if any(c.get("severity") == "crit" for c in checks) else \
+        "warn" if any(c.get("severity") == "warn" for c in checks) else "ok"
+    keep = ("cpu", "mem", "disk", "cores", "mem_total", "mem_used", "mem_installed", "load1")
+    return web.json_response({"hostname": st.get("hostname", ""), "os": st.get("os", ""), "uptime": st.get("uptime", 0),
+                              "health": worst, "metrics": {k: m.get(k) for k in keep}})
+
+
+async def api_me_databases(req: web.Request) -> web.Response:
+    """Databases attached to the caller's services (staff who manage projects: all of them)."""
+    doc = await _agent_get(req, "/v1/databases")
+    dbs = doc.get("databases") or []
+    st = staff_of(req.app, req[K_SESS].gh_id) if req[K_ROLE] == "admin" else None
+    if not (st and (st[0] in ("owner", "super") or "projects" in st[1])):
+        mine = set(req.app[K_PEOPLE].projects_of(req[K_SESS].gh_id))
+        dbs = [d for d in dbs if mine.intersection(d.get("attached") or [])]
+    return web.json_response({"databases": dbs})
+
+
+async def api_me_members(req: web.Request) -> web.Response:
+    """Who else works on each of the caller's services."""
+    people = req.app[K_PEOPLE]
+    mine = people.projects_of(req[K_SESS].gh_id)
+    return web.json_response({"projects": [{"app": a, "my_role": r, "members": people.members_of(a)} for a, r in mine.items()]})
+
+
 async def admin_share(req: web.Request) -> web.Response:
     doc = await _json(req)
     app_name, role = str(doc.get("app", "")), str(doc.get("role", ""))
@@ -1471,6 +1508,9 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/projects/{pid:[0-9]+}/envs/{eid:[0-9]+}", project_env_rename)
     r.add_post("/api/projects/{pid:[0-9]+}/envs/{eid:[0-9]+}/delete", project_env_delete)
     r.add_get("/api/me/usage", api_me_usage)
+    r.add_get("/api/me/server", api_me_server)
+    r.add_get("/api/me/databases", api_me_databases)
+    r.add_get("/api/me/members", api_me_members)
     r.add_get("/api/me/telegram", api_me_telegram)
     r.add_post("/api/me/telegram/link", api_me_telegram_link)
     r.add_post("/api/me/telegram/unlink", api_me_telegram_unlink)
