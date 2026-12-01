@@ -21,7 +21,7 @@ from typing import Any
 from .. import helper
 from ..api import HttpError
 from ..auth import Peer
-from .detect import site_mode
+from .detect import framework_of, site_mode
 from .engine import APP_RE, APPS, DEPLOY_RE, ENV_KEY_RE, REPO_RE, BRANCH_RE
 
 SCHEMA = """
@@ -40,6 +40,23 @@ def _read_json(p: Path) -> dict[str, Any] | None:
         return json.loads(p.read_text())
     except (OSError, ValueError):
         return None
+
+
+_FW: dict[str, str | None] = {}
+
+
+def _current(app: dict[str, Any]) -> dict[str, Any]:
+    """current.json, plus the framework for deploys made before it was recorded (read once per deploy)."""
+    cur = _read_json(APPS / app["name"] / "current.json") or {}
+    if cur and "framework" not in cur:
+        key = f"{app['name']}/{cur.get('deploy_id')}"
+        if key not in _FW:
+            try:
+                _FW[key] = framework_of(APPS / app["name"] / "src" / (app.get("root_dir") or ""))
+            except OSError:
+                _FW[key] = None
+        cur["framework"] = _FW[key]
+    return cur
 
 
 def hosting(state: Any) -> tuple[str, str, dict[str, list[str]]]:
@@ -221,7 +238,7 @@ def register(api: Any, state: Any) -> None:
             a = dict(row)
             if not can_see(p, a):
                 continue
-            cur = _read_json(APPS / a["name"] / "current.json") or {}
+            cur = _current(a)
             deps = deploys_of(a["name"], 1)
             a["hook"] = bool(a.pop("hook_secret", None))
             a["site_mode"] = site_mode(cur.get("type") or a.get("type"))
@@ -257,7 +274,7 @@ def register(api: Any, state: Any) -> None:
     async def app_detail(p: Peer, q: dict[str, str], _b: Any) -> Any:
         a = get_app(q["name"], p)
         keys = await h("app.env.keys", {"app": a["name"]})
-        cur = _read_json(APPS / a["name"] / "current.json") or {}
+        cur = _current(a)
         a["hook"] = bool(a.pop("hook_secret", None))
         return {**a, "current": cur, "deploys": deploys_of(a["name"]), "env": keys,
                 "local_edits": (APPS / a["name"] / "local-edits").exists(),  # a plain deploy would drop them

@@ -305,6 +305,34 @@ def _detect(root: Path, kind: str) -> Detection:
     raise DetectError("Statik sayt uchun index.html topilmadi.")
 
 
+def framework_of(root: Path) -> str | None:
+    """What the code is written with, even inside a Dockerfile project — only for the panel's logo."""
+    reqs = _requirements(root) + "\n" + _read(root / "Pipfile").lower()
+    if (root / "manage.py").is_file() or "django" in reqs:
+        return "django"
+    if any(lib in reqs for lib in BOT_LIBS):
+        return "bot"
+    for lib in ("fastapi", "flask"):
+        if lib in reqs:
+            return lib
+    pkg = _read(root / "package.json").lower()
+    if pkg:
+        for dep, fw in (('"next"', "next"), ('"nuxt"', "nuxt"), ('"@nestjs/core"', "nest"), ('"vue"', "vue"),
+                        ('"svelte"', "svelte"), ('"react"', "react"), ('"telegraf"', "bot"), ('"grammy"', "bot")):
+            if dep in pkg:
+                return fw
+        return "node"
+    if reqs.strip() or (root / "pyproject.toml").is_file() or any(root.glob("*.py")):
+        return "python"
+    for f, fw in (("go.mod", "go"), ("Cargo.toml", "rust"), ("composer.json", "php"), ("Gemfile", "ruby"),
+                  ("pom.xml", "java"), ("build.gradle", "java")):
+        if (root / f).is_file():
+            return fw
+    if any((root / d / "index.html").is_file() for d in (".", "public", "dist", "build", "site", "docs")):
+        return "static"
+    return None
+
+
 def _guess(root: Path) -> str:
     if (root / "Dockerfile").is_file():
         return "dockerfile"

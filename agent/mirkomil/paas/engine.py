@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .detect import DetectError, detect, find_root, is_public, valid_root_dir
+from .detect import DetectError, detect, find_root, framework_of, is_public, valid_root_dir
 
 APPS = Path(os.environ.get("MK_APPS_DIR", "/var/lib/mirkomil/apps"))
 PROXY = Path(os.environ.get("MK_PROXY_DIR", "/var/lib/mirkomil/proxy"))
@@ -495,6 +495,7 @@ def deploy(spec_path: Path) -> int:
             job.step("rollback", f"Oldingi versiyaga qaytish: {image}")
             prev = json.loads((adir / "deploys" / image.split(":")[1] / "status.json").read_text())
             det_type, port = prev.get("type", "dockerfile"), int(prev.get("port") or 8000)
+            fw = prev.get("framework")
             site_auto, site_reason = prev.get("site_auto"), prev.get("site_reason", "")
             web = is_public(det_type, spec["public"], site_auto)
             commit = prev.get("commit", "")
@@ -535,6 +536,10 @@ def deploy(spec_path: Path) -> int:
             except DetectError as e:
                 raise DeployError(str(e) + ("" if rd else " (loyiha ichki papkada bo'lsa, sozlamalarda «Papka»ni kiriting)"))
             det_type, site_auto, site_reason = d.type, d.site, d.site_reason
+            try:
+                fw = framework_of(ctx)
+            except OSError:
+                fw = None
             web = is_public(d.type, spec["public"], site_auto)
             job.log(f"tur: {d.type}" + (f" ({d.note})" if d.note else ""))
         how = ("siz tanlagansiz" if spec["public"] is not None and det_type not in ("django", "fastapi", "flask", "static")
@@ -565,7 +570,7 @@ def deploy(spec_path: Path) -> int:
             # our templates always listen on 8000; a repo's own Dockerfile: its EXPOSEd port
             port = spec["port"] or (8000 if d.type != "dockerfile" else image_port(image)) or 8000
 
-        job.status.update(type=det_type, web=web, port=port, commit=commit, image=image,
+        job.status.update(type=det_type, framework=fw, web=web, port=port, commit=commit, image=image,
                           site_auto=site_auto, site_reason=site_reason)
         job.save()
 
@@ -597,7 +602,7 @@ def deploy(spec_path: Path) -> int:
             if old != name:
                 quiet(["docker", "rm", "-f", old])
         write_shared(adir / "current.json", json.dumps({"deploy_id": did, "container": name, "image": image,
-                                                        "port": port, "web": web, "type": det_type}))
+                                                        "port": port, "web": web, "type": det_type, "framework": fw}))
         prune_images(app)
         if spec["domain"]:
             from ..helper import sync_tunnel_quietly

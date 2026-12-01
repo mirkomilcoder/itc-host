@@ -3,7 +3,7 @@ import {
   Boxes, ChevronDown, Copy, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Gauge, Maximize2, Play, RotateCcw, Rocket,
   Settings as SettingsIcon, Square, SquareTerminal, X,
 } from 'lucide-react';
-import { FrameworkLogo, frameworkName } from '../framework';
+import { FrameworkLogo, frameworkName, frameworkOf } from '../framework';
 import { post, type App, type AppDetail, type Group, type MemberRole } from '../api';
 import { useData } from '../data';
 import { ErrorBox, navigate, Skel, SkelRows } from '../ui';
@@ -240,7 +240,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   return (
     <section className={`svc-side${embed.leaving ? ' out' : ''}`} aria-label={`${name} boshqaruvi`}>
       <header className="svp-head">
-        <span className="svp-ico"><FrameworkLogo type={a?.current?.type || a?.type} size={34} fallback={<K.icon size={20} strokeWidth={1.8} />} /></span>
+        <span className="svp-ico"><FrameworkLogo type={frameworkOf(a)} size={34} fallback={<K.icon size={20} strokeWidth={1.8} />} /></span>
         <h2 className="truncate">{name}</h2>
         <span className="grow" />
         {canDeploy && <DeployMenu disabled={!!busy || running || !a} running={running} act={menuAct} />}
@@ -256,7 +256,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
             <span>{pub}</span>
             <span>{plan ? `${plan.name} · ` : ''}{memText(a.mem_mb)} · {a.cpus} CPU</span>
             {a.url && <a href={a.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />{a.url.replace(/^https?:\/\//, '')}</a>}
-            <span className="svp-fw" title="Til / freymvork"><FrameworkLogo type={a.current?.type || a.type} size={18} fallback={null} />{frameworkName(a.current?.type || a.type) || runtimeOf(a)}</span>
+            <span className="svp-fw" title="Til / freymvork"><FrameworkLogo type={frameworkOf(a)} size={18} fallback={null} />{frameworkName(frameworkOf(a)) || runtimeOf(a)}</span>
             {web && <a href={web} target="_blank" rel="noopener noreferrer"><Github size={13} />{repoShort(a.repo)}</a>}
           </div>
         )}

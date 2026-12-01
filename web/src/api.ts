@@ -105,7 +105,7 @@ export interface App {
   name: string; repo: string; branch: string; type: string | null; port: number; mem_mb: number; cpus: number; autodeploy?: number;
   created_by: string; created_at: number; hook: boolean; site_mode: string; url: string | null; domains?: string[]; my_role?: MemberRole; public?: number | null;
   owner?: { gh_id: number | null; login: string | null }; mine?: boolean; // staff only: who created it, and whether it was me
-  current: { deploy_id?: string; type?: string; web?: boolean; container?: string; image?: string; port?: number; commit?: string }; last_deploy: Deploy | null;
+  current: { deploy_id?: string; type?: string; framework?: string | null; web?: boolean; container?: string; image?: string; port?: number; commit?: string }; last_deploy: Deploy | null;
   stats: { cpu?: string; mem?: string; memPerc?: string } | null;
 }
 export interface EnvKey { key: string; length: number }
