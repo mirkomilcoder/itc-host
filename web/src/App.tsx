@@ -61,7 +61,7 @@ const DEV_NAV: NavItem[] = [
 ];
 
 function route(path: string, admin: boolean): ReactNode {
-  if (path.startsWith('/projects/')) return <Project name={decodeURIComponent(path.slice(10))} />;
+  if (path.startsWith('/projects/')) return <Project path={path.slice(10)} />;
   if (path === '/profile') return <Profile />;
   if (!admin) {
     switch (path) {
@@ -184,7 +184,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           </button>
         </header>
         <Suspense fallback={<PageFallback />}>
-          <div className="content" key={path}>{pub && admin && ['/files', '/logs', '/terminal'].includes(path)
+          <div className="content" key={path.startsWith('/projects/') ? path.split('/').slice(0, 3).join('/') : path}>{pub && admin && ['/files', '/logs', '/terminal'].includes(path)
             ? <div className="empty"><b>Xavfsizlik uchun bu bo'lim faqat Tailscale orqali ochiladi</b><span>Terminal, fayllar va server loglari internetdagi domendan yopiq.</span></div>
             : route(path, admin)}</div>
         </Suspense>
