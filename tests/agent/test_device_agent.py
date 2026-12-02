@@ -1,5 +1,7 @@
 """The device agent script: metrics collection, argument handling, and Docker detection/install
 logic — all with subprocess faked out, never a real network or system call."""
+import json
+
 import pytest
 
 from mirkomil import device_agent
@@ -48,3 +50,32 @@ def test_install_docker_unsupported_os(monkeypatch):
     monkeypatch.setattr(device_agent.platform, "system", lambda: "Windows")
     msg = device_agent.install_docker()
     assert msg and "docker.com" in msg
+
+
+def test_heartbeat_returns_parsed_reply(monkeypatch):
+    class FakeResp:
+        def read(self):
+            return json.dumps({"ok": True, "cmd": {"verb": "docker.install"}}).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(device_agent.urllib.request, "urlopen", lambda req, timeout: FakeResp())
+    reply = device_agent.heartbeat("https://x", "tok", {"installed": True})
+    assert reply == {"ok": True, "cmd": {"verb": "docker.install"}}
+
+
+def test_apply_cmd_runs_docker_install(monkeypatch):
+    calls = []
+    monkeypatch.setattr(device_agent, "install_docker", lambda: (calls.append(1), None)[1])
+    device_agent._apply_cmd({"verb": "docker.install"})
+    assert calls == [1]
+
+
+def test_apply_cmd_ignores_unknown_or_missing_command(monkeypatch):
+    monkeypatch.setattr(device_agent, "install_docker", lambda: pytest.fail("must not run"))
+    device_agent._apply_cmd(None)
+    device_agent._apply_cmd({"verb": "something.else"})  # never runs an unrecognized verb

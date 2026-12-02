@@ -274,3 +274,27 @@ def test_device_heartbeat_bearer_auth(tmp_path):
         devs = (await (await c.get("/api/me/devices", cookies=ck)).json())["devices"]
         assert devs[0]["hostname"] == "mbp.local" and devs[0]["online"] is True
     run(tmp_path, s)
+
+
+def test_device_retry_docker_queues_a_one_shot_command(tmp_path):
+    """The owner can ask their own device to retry installing Docker; the agent's next
+    heartbeat carries it exactly once, never a free-form command."""
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        r = await c.post("/api/me/devices", cookies=ck, headers=h, json={"label": "Ish noutbuki", "kind": "laptop"})
+        rid = (await r.json())["id"]
+        r = await c.post(f"/api/me/devices/{rid}/retry-docker", cookies=ck, headers=h)
+        assert r.status == 404  # still pending: nothing to retry yet
+        app[gw.K_DEVICES].decide(rid, "approved", "mirkomilcoder")
+        r = await c.post(f"/api/me/devices/{rid}/token", cookies=ck, headers=h)
+        bearer = {"Authorization": "Bearer " + (await r.json())["token"]}
+        r = await c.post("/api/device/heartbeat", headers=bearer, json={"hostname": "x"})
+        assert (await r.json())["cmd"] is None  # nothing queued yet
+        r = await c.post(f"/api/me/devices/{rid}/retry-docker", cookies=ck, headers=h)
+        assert r.status == 200
+        r = await c.post("/api/device/heartbeat", headers=bearer, json={"hostname": "x"})
+        assert (await r.json())["cmd"] == {"verb": "docker.install"}
+        r = await c.post("/api/device/heartbeat", headers=bearer, json={"hostname": "x"})
+        assert (await r.json())["cmd"] is None  # runs at most once
+    run(tmp_path, s)
