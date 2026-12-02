@@ -82,7 +82,8 @@ def install_docker() -> str | None:
     return f"Bu OS'da ({system}) avtomatik o'rnatib bo'lmaydi — qo'lda o'rnating: {DOCKER_DOWNLOAD}"
 
 
-def heartbeat(server: str, token: str, docker: dict) -> None:
+def heartbeat(server: str, token: str, docker: dict) -> dict:
+    """Returns the parsed reply — it may carry one pending command (see devices.CMDS server-side)."""
     body = json.dumps({
         "hostname": socket.gethostname(),
         "os": platform.platform(),
@@ -93,7 +94,16 @@ def heartbeat(server: str, token: str, docker: dict) -> None:
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=10) as resp:
-        resp.read()
+        return json.loads(resp.read())
+
+
+def _apply_cmd(cmd: dict | None) -> None:
+    """The only command the agent understands today: have another go at installing Docker."""
+    if cmd and cmd.get("verb") == "docker.install":
+        print("Server Docker'ni qayta o'rnatishni so'radi…")
+        msg = install_docker()
+        if msg:
+            print(msg)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -113,8 +123,9 @@ def main(argv: list[str] | None = None) -> None:
         docker = docker_status()
     while True:
         try:
-            heartbeat(args.server, args.token, docker)
-            docker = docker_status()  # pick up "started it manually" / "it crashed" without reinstalling
+            reply = heartbeat(args.server, args.token, docker)
+            _apply_cmd(reply.get("cmd"))
+            docker = docker_status()  # pick up "started it manually" / "it crashed", or a command's result
         except urllib.error.HTTPError as e:
             print(f"server rad etdi ({e.code}) — token bekor qilingan bo'lishi mumkin", file=sys.stderr)
         except (urllib.error.URLError, OSError) as e:

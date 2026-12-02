@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clock, Laptop, Monitor, Plus, Terminal } from 'lucide-react';
+import { Clock, Laptop, Monitor, Plus, RotateCw, Terminal } from 'lucide-react';
 import { post, type DeviceKind, type DeviceRequest } from '../api';
 import { ago, useData } from '../data';
 import { Card, DockerChip, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
@@ -82,11 +82,18 @@ export default function DevDevices() {
   const [adding, setAdding] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [err, setErr] = useState('');
+  const [retrying, setRetrying] = useState<number | null>(null);
   const rows = list.data?.devices || [];
   async function getInstallCmd(id: number) {
     setErr('');
     try { setToken((await post<{ token: string }>(`/api/me/devices/${id}/token`)).token); }
     catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  }
+  async function retryDocker(id: number) {
+    setErr(''); setRetrying(id);
+    try { await post(`/api/me/devices/${id}/retry-docker`); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setRetrying(null); }
   }
   return (
     <>
@@ -113,6 +120,11 @@ export default function DevDevices() {
               </span>
               <span className={`chip ${cls}`}>{text}</span>
               {r.status === 'approved' && <DockerChip docker={r.metrics?.docker} />}
+              {r.status === 'approved' && !r.metrics?.docker?.running && (
+                <button className="btn btn-sm" disabled={retrying === r.id} onClick={() => retryDocker(r.id)}>
+                  <RotateCw size={14} />{retrying === r.id ? 'Yuborildi…' : 'Qayta urinish'}
+                </button>
+              )}
               {r.status === 'approved' && (
                 <button className="btn btn-sm" onClick={() => getInstallCmd(r.id)}><Terminal size={14} />O'rnatish buyrug'i</button>
               )}

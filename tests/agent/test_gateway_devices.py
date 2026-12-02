@@ -58,3 +58,18 @@ def test_heartbeat_oversized_metrics_does_not_corrupt_the_row(tmp_path):
     d.decide(rid, "approved", "owner")
     d.heartbeat(rid, "mbp.local", "macOS", {"x": "a" * 3000})
     assert d.get(rid)["metrics"] == {}
+
+
+def test_queue_command_is_a_fixed_menu_for_the_owner_only(tmp_path):
+    """No free-form commands, ever: only CMDS verbs, only once approved, only by the owner."""
+    d = Devices(tmp_path / "d.db")
+    rid = d.request(DEV, "dev1", "Dev", "", "Ish noutbuki", "laptop")
+    assert d.take_command(rid) is None  # nothing queued
+    assert not d.queue_command(rid, DEV, "docker.install")  # still pending: no agent to hear it yet
+    d.decide(rid, "approved", "owner")
+    assert not d.queue_command(rid, OTHER, "docker.install")  # not this device's owner
+    with pytest.raises(ValueError):
+        d.queue_command(rid, DEV, "rm -rf /")  # never a free-form command
+    assert d.queue_command(rid, DEV, "docker.install")
+    assert d.take_command(rid) == {"verb": "docker.install"}
+    assert d.take_command(rid) is None  # runs at most once
