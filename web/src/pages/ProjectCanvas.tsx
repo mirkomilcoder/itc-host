@@ -85,6 +85,19 @@ function useSqlite(apps: App[]): Record<string, SqliteFile[]> {
   return found;
 }
 
+/** Phones (and the Telegram Mini App): the board turns into a list — a canvas of tiny cards helps nobody there. */
+function useNarrow(): boolean {
+  const q = '(max-width: 640px)';
+  const [narrow, setNarrow] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setNarrow(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
 /** A wire between two cards: out of the facing sides, a soft S-curve between them. */
 function wire(a: [number, number], b: [number, number]): string {
   const [ax, ay] = [a[0] + W / 2, a[1] + H / 2], [bx, by] = [b[0] + W / 2, b[1] + H / 2];
@@ -105,6 +118,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
   const staff = useSession().user.role === 'admin';
   const dbs = useData<{ databases: Db[] }>('/api/me/databases', undefined, 30000);
   const sqlite = useSqlite(apps);
+  const narrow = useNarrow();
   const key = `itc_canvas_${pid}_${envId}`;
   const [pos, setPos] = useState<Pos>(() => store(key));
   const [view, setView] = useState<View>({ x: PAD, y: PAD, z: 1 });
@@ -232,6 +246,84 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
   }
   const sel = nodes.find((n) => n.id === open);
 
+  function sidePanels() {
+    return (
+      <>
+      {sel?.kind === 'db' && <div onPointerDown={(e) => e.stopPropagation()}><DbPanel db={sel.db} staff={staff} leaving={closing} onClose={closeDb} onOpen={(a) => { setOpen(null); onSelect(a); }} onChanged={dbs.reload} /></div>}
+        {sel?.kind === 'sqlite' && (
+          <div onPointerDown={(e) => e.stopPropagation()}>
+            <section className={`svc-side${closing ? ' out' : ''}`} aria-label={`${sel.file.path} fayli`}>
+              <header className="svp-head">
+                <span className="svp-ico pn-ico-db pn-ico-sq"><FileText size={20} strokeWidth={1.8} /></span>
+                <h2 className="truncate">{sel.file.path.split('/').pop()}</h2>
+                <span className="grow" />
+                <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={closeDb}><X size={18} /></button>
+              </header>
+              <div className="svp-body"><div className="svp-pane">
+                <div className="svp-meta"><span>SQLite</span><span className="mono">{sel.file.path}</span>
+                  <button className="btn btn-sm" onClick={() => { setOpen(null); onSelect(sel.app); }}><Monitor size={14} />{sel.app}</button></div>
+                <SqliteView app={sel.app} focus={sel.file.path} />
+              </div></div>
+            </section>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (narrow) {
+    // each service, then what it uses (its databases and SQLite files) right under it
+    const used = new Set<string>();
+    const rows: { n: Node; child: boolean }[] = [];
+    for (const n of nodes) {
+      if (n.kind !== 'app') continue;
+      rows.push({ n, child: false });
+      for (const m of nodes) {
+        if ((m.kind === 'db' && m.db.attached.includes(n.id)) || (m.kind === 'sqlite' && m.app === n.id)) {
+          if (!used.has(m.id)) { used.add(m.id); rows.push({ n: m, child: true }); }
+        }
+      }
+    }
+    for (const n of nodes) if (n.kind !== 'app' && !used.has(n.id)) rows.push({ n, child: false });
+    return (
+      <div className="pv-mlist">
+        {onAdd && <button className="btn pv-madd" onClick={onAdd}><Plus size={16} />Qo'shish</button>}
+        {rows.map(({ n, child }) => {
+          const on = n.kind === 'app' ? selected === n.id : open === n.id;
+          const cls = `pv-mcard${child ? ' child' : ''}${on ? ' sel' : ''}`;
+          if (n.kind === 'app') {
+            const a = n.app, Icon = appIcon(a);
+            return (
+              <button key={n.id} className={cls} onClick={() => pick(n.id)}>
+                <span className="pn-ico"><FrameworkLogo type={frameworkOf(a)} size={30} fallback={<Icon size={18} strokeWidth={1.8} />} /></span>
+                <span className="grow"><b className="truncate">{a.name}</b>
+                  <small className={`truncate${a.url ? ' mono' : ''}`}>{a.url ? host(a.url) : frameworkName(frameworkOf(a)) || 'ichki servis'}</small></span>
+                <NodeState a={a} />
+              </button>
+            );
+          }
+          const db = n.kind === 'db';
+          const up = db ? n.db.state === 'running' : true;
+          return (
+            <button key={n.id} className={cls} onClick={() => pick(n.id)}>
+              <span className={`pn-ico pn-ico-db${db ? '' : ' pn-ico-sq'}`}>{db ? <Database size={18} strokeWidth={1.8} /> : <FileText size={18} strokeWidth={1.8} />}</span>
+              <span className="grow"><b className="truncate">{db ? n.db.name : n.file.path.split('/').pop()}</b>
+                <small className="truncate">{db ? `${kindLabel(n.db.kind)} · ichki tarmoq` : `SQLite · ${n.app} ichida`}</small></span>
+              <div className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{db ? (up ? 'Online' : n.db.state) : 'Fayl'}</div>
+            </button>
+          );
+        })}
+        {nodes.length === 0 && (
+          <div className="pv-empty pv-empty-m">
+            <b>Bu muhit hali bo'sh</b>
+            <span>GitHub repozitoriy, baza yoki mavjud servisni qo'shing.</span>
+          </div>
+        )}
+        {sidePanels()}
+      </div>
+    );
+  }
+
   return (
     <div ref={board} className={`pv-board${anim ? ' pv-anim' : ''}`} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up}
       style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${22 * view.z}px ${22 * view.z}px` }}>
@@ -291,24 +383,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
           {onAdd && <button className="btn btn-primary" onClick={onAdd}><Plus size={16} />Qo'shish</button>}
         </div>
       )}
-      {sel?.kind === 'db' && <div onPointerDown={(e) => e.stopPropagation()}><DbPanel db={sel.db} staff={staff} leaving={closing} onClose={closeDb} onOpen={(a) => { setOpen(null); onSelect(a); }} onChanged={dbs.reload} /></div>}
-      {sel?.kind === 'sqlite' && (
-        <div onPointerDown={(e) => e.stopPropagation()}>
-          <section className={`svc-side${closing ? ' out' : ''}`} aria-label={`${sel.file.path} fayli`}>
-            <header className="svp-head">
-              <span className="svp-ico pn-ico-db pn-ico-sq"><FileText size={20} strokeWidth={1.8} /></span>
-              <h2 className="truncate">{sel.file.path.split('/').pop()}</h2>
-              <span className="grow" />
-              <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={closeDb}><X size={18} /></button>
-            </header>
-            <div className="svp-body"><div className="svp-pane">
-              <div className="svp-meta"><span>SQLite</span><span className="mono">{sel.file.path}</span>
-                <button className="btn btn-sm" onClick={() => { setOpen(null); onSelect(sel.app); }}><Monitor size={14} />{sel.app}</button></div>
-              <SqliteView app={sel.app} focus={sel.file.path} />
-            </div></div>
-          </section>
-        </div>
-      )}
+      {sidePanels()}
     </div>
   );
 }

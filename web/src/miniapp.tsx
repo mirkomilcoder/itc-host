@@ -11,12 +11,23 @@ const tgEvent = (type: string, data: object = {}) => {
 
 export const inMiniApp = () => location.pathname === '/tg';
 
+/** Inside Telegram: open full height and paint Telegram's header and background in the panel's colours. */
+export function miniAppInit(): void {
+  let tg = inMiniApp();
+  try { tg = tg || sessionStorage.getItem('itc_miniapp') === '1'; if (tg) sessionStorage.setItem('itc_miniapp', '1'); } catch { /* private mode */ }
+  if (!tg) return;
+  document.documentElement.classList.add('tg');
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0A0A0D';
+  tgEvent('web_app_ready');
+  tgEvent('web_app_expand');
+  tgEvent('web_app_set_header_color', { color: bg });
+  tgEvent('web_app_set_background_color', { color: bg });
+  tgEvent('web_app_set_bottom_bar_color', { color: bg });
+}
+
 /** Sign in from the launch data; resolves to an error code, or null when signed in (or nothing to do). */
 export async function miniAppSignIn(): Promise<string | null> {
   const data = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData');
-  tgEvent('web_app_ready');
-  tgEvent('web_app_expand');
-  try { sessionStorage.setItem('itc_miniapp', '1'); } catch { /* private mode */ }
   if (!data) { history.replaceState(null, '', '/'); return null; } // opened outside Telegram: the normal login
   // the fragment holds the signed data: drop it from the address bar right away
   history.replaceState(null, '', '/tg');

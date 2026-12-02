@@ -8,7 +8,7 @@ import { bytes, useBusy, useData } from './data';
 import { startPresence, stopPresence } from './presence';
 import { Link, Logo, navigate, PageBoundary, setThemePref, Skel, usePath, useTheme, type ThemePref } from './ui';
 import Login from './pages/Login';
-import { inMiniApp, MiniAppError, miniAppSignIn } from './miniapp';
+import { inMiniApp, MiniAppError, miniAppInit, miniAppSignIn } from './miniapp';
 
 const Home_ = lazy(() => import('./pages/Home'));
 const Project = lazy(() => import('./pages/Project'));
@@ -329,6 +329,14 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
             : route(path, admin, can)}</PageBoundary></div>
         </Suspense>
       </div>
+      {/* phones and the Telegram Mini App: the main pages one tap away at the bottom, the rest under «Menyu» */}
+      <nav className="tabbar" aria-label="Asosiy bo'limlar">
+        {menu.slice(0, 4).map(([to, label, Icon]) => {
+          const on = to === '/' || to === '/admin' ? path === to : path === to || path.startsWith(to + '/');
+          return <Link key={to} to={to} className={`tab${on ? ' on' : ''}`}><Icon size={20} strokeWidth={1.8} /><span>{label}</span></Link>;
+        })}
+        <button className={`tab${open ? ' on' : ''}`} onClick={() => setOpen((o) => !o)} aria-label="Menyu" aria-expanded={open}><Menu size={20} strokeWidth={1.8} /><span>Menyu</span></button>
+      </nav>
     </div>
   );
 }
@@ -338,6 +346,7 @@ export default function App() {
   const [tgErr, setTgErr] = useState<string | null>(null);
 
   useEffect(() => {
+    miniAppInit();
     // opened from the Telegram bot without a session yet: sign in with Telegram's signed launch data
     const start = async () => {
       const s = await probeSession();

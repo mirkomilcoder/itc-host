@@ -30,7 +30,7 @@ export function PanelDeploys({ c }: { c: ProjectCtx }) {
                 <b className="truncate">{cm?.msg || d.message || (run ? 'Deploy ketmoqda…' : 'Deploy')}</b>
                 <small>{ago(d.started)} · {trigger(d).label}{cm ? <> · <span className="mono">{cm.sha}</span></> : null} · {took(d)}</small>
               </div>
-              <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); c.go(`deployments/${d.id}`); }}><FileText size={14} />Loglar</button>
+              <button className="btn btn-sm svp-dep-logs" onClick={(e) => { e.stopPropagation(); c.go(`deployments/${d.id}`); }}><FileText size={14} />Loglar</button>
               {back && <button className="btn btn-sm" disabled={!!c.busy} title="Shu versiyaga qaytish"
                 onClick={(e) => { e.stopPropagation(); if (confirm('Shu versiyaga qaytarilsinmi? Servis shu deploy obrazi bilan qayta ishga tushadi.')) c.act('Qaytarish', `/api/v1/apps/${c.name}/rollback`, { deploy_id: d.id }).catch(() => {}); }}><Undo2 size={14} />Qaytarish</button>}
             </div>

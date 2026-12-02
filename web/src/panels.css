@@ -443,3 +443,68 @@ button.pick-row:hover:not(:disabled) { background: var(--hover); }
 .tg-err-card h1 { margin: 0; font-size: 21px; }
 .tg-err-card p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
 .tg-err-ico { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 16px; background: rgba(41, 169, 235, .14); color: #29a9eb; }
+
+/* ---- phones and the Telegram Mini App ---- */
+.pv-mlist { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px 24px; }
+.pv-madd { align-self: flex-end; }
+.pv-mcard { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; animation: pane-in .2s ease both; transition: border-color .15s ease; }
+.pv-mcard:active { transform: scale(.99); }
+.pv-mcard.sel { border-color: var(--accent); }
+.pv-mcard .grow { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pv-mcard b { font-size: 15px; font-weight: 600; }
+.pv-mcard small { color: var(--dim); font-size: 12.5px; }
+.pv-mcard .pn-state { flex: none; font-size: 12.5px; }
+.pv-mcard.child { margin-left: 22px; width: calc(100% - 22px); }
+.pv-mcard.child::before { content: ''; position: absolute; left: -14px; top: -11px; width: 12px; height: calc(50% + 11px); border-left: 1.5px solid var(--line-2); border-bottom: 1.5px solid var(--line-2); border-bottom-left-radius: 8px; }
+.pv-empty-m { position: static; transform: none; margin-top: 24px; }
+
+@media (max-width: 640px) {
+  /* a service / database opens over the whole screen, like a native page */
+  .svc-side, .svd { position: fixed; inset: 0; width: auto; border: 0; border-radius: 0; z-index: 60; box-shadow: none;
+    padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); animation-name: svc-up; }
+  .svp-head { padding: 12px 8px 4px 14px; gap: 8px; }
+  .svp-head h2 { flex: 1; font-size: 18px; }
+  .svp-head > .grow, .svp-max { display: none; }
+  .svp-ico { width: 32px; height: 32px; }
+  .svp-tabs { padding: 0 14px; gap: 16px; }
+  .svp-tabs button { height: 42px; font-size: 14px; }
+  .svp-body { padding: 14px 14px 28px; }
+  .svp-kv { grid-template-columns: 96px minmax(0, 1fr); padding: 10px 12px; }
+  .svp-dep-row { gap: 10px; padding: 12px; }
+  .svp-dep-logs { display: none; }
+  .svp-dep-foot { padding: 9px 12px; font-size: 12.5px; }
+  .db-field { grid-template-columns: 84px minmax(0, 1fr) auto auto; padding: 6px 6px 6px 12px; gap: 6px; }
+  .db-console-body { padding: 12px; }
+  /* new service: a 2×2 grid instead of a sideways-scrolling strip */
+  .np-src { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; overflow: visible; }
+  .np-src-item { height: 44px; padding: 0 10px; gap: 8px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-color: var(--line); }
+  .np-dim { display: none; }
+  .np-h1 { font-size: 26px; }
+  .focus-head { height: 56px; padding: 0 14px; gap: 10px; }
+  .focus-crumbs { gap: 8px; }
+  .focus-crumbs > a:not(.focus-logo), .focus-crumbs > .focus-sep:first-of-type { display: none; }
+  .focus-crumbs b { white-space: nowrap; }
+  .focus-body { padding: 18px 14px 28px; }
+}
+@keyframes svc-up { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+.dm-short { display: none; }
+@media (max-width: 640px) { .svp-head .dm-long { display: none; } .svp-head .dm-short { display: inline; } .svp-head .btn-primary { padding: 0 12px; gap: 6px; } }
+
+/* bottom tab bar (phones, Telegram Mini App) */
+.tabbar { display: none; }
+@media (max-width: 640px) {
+  .tabbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 28;
+    padding: 6px 4px max(6px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .tab { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 6px 2px; border: 0; border-radius: 10px; background: none;
+    color: var(--dim); font: 500 11px var(--font); text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab.on { color: var(--text); }
+  .tab.on svg { color: var(--accent-text); }
+  .tab:active { background: var(--hover); }
+  .menu-btn { display: none !important; }
+  .content { padding-bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+  .side { z-index: 40; }
+  .scrim { z-index: 35; }
+}

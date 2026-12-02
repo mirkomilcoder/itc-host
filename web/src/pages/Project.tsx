@@ -57,7 +57,7 @@ function DeployMenu({ disabled, running, act }: { disabled: boolean; running: bo
   return (
     <div className="menu-wrap" ref={ref}>
       <button className="btn btn-primary" disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Rocket size={17} />{running ? 'Deploy ketmoqda…' : "Qo'lda deploy"}<ChevronDown size={16} />
+        <Rocket size={17} /><span className="dm-long">{running ? 'Deploy ketmoqda…' : "Qo'lda deploy"}</span><span className="dm-short">{running ? 'Build…' : 'Deploy'}</span><ChevronDown size={16} />
       </button>
       {open && (
         <div className="menu-pop" role="menu">
@@ -247,7 +247,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
         <h2 className="truncate">{name}</h2>
         <span className="grow" />
         {canDeploy && <DeployMenu disabled={!!busy || running || !a} running={running} act={menuAct} />}
-        <button className="btn tb-ico" aria-label="To'liq sahifada ochish" title="To'liq sahifada ochish" onClick={() => navigate(`${base}/${tab}`)}><Maximize2 size={15} /></button>
+        <button className="btn tb-ico svp-max" aria-label="To'liq sahifada ochish" title="To'liq sahifada ochish" onClick={() => navigate(`${base}/${tab}`)}><Maximize2 size={15} /></button>
         <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={embed.close}><X size={18} /></button>
       </header>
       <nav className="svp-tabs" role="tablist" aria-label={`${name} bo'limlari`}>
