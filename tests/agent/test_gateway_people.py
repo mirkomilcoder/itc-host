@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from mirkomil.gateway.groups import Groups
 from mirkomil.gateway.people import People, clean_limits
 
 aiohttp = pytest.importorskip("aiohttp")
@@ -515,3 +516,48 @@ def test_cron_jobs_only_for_deployers(tmp_path, monkeypatch):
         p = (await r.json())["prefs"]
         assert p["failures_only"] and p["deploys"] and "evil" not in p
     run(tmp_path, s)
+
+
+def test_only_the_owner_sees_a_services_secrets_unless_they_share_them(tmp_path):
+    people = People(tmp_path / "p.db")
+    groups = Groups(people.db)
+    people.add(7, "dev1", "Dev", "", "boss")
+    people.add(8, "dev2", "Dev2", "", "boss")
+    people.share("shop", 7, "owner")
+    people.share("shop", 8, "owner")  # a collaborator with full rights is still not the owner
+    groups.set_creator("shop", 7, "dev1")
+    groups.set_creator("staff-app", 1, "boss")
+
+    class Req(dict):
+        def __init__(self, role, gh_id):
+            super().__init__()
+            self.app = {gw.K_PEOPLE: people, gw.K_GROUPS: groups}
+            self[gw.K_ROLE] = role
+            self[gw.K_SESS] = gw.Session(gh_id, "x", "", "", "", 0, 0)
+
+    admin, owner, mate = Req("admin", 42), Req("developer", 7), Req("developer", 8)
+    assert gw.env_owner(admin, "shop") == 7
+    assert gw.env_blocked(admin, "shop") and gw.env_blocked(mate, "shop")  # private by default
+    assert not gw.env_blocked(owner, "shop")
+    assert gw.env_blocked(admin, "staff-app") and not gw.env_blocked(Req("admin", 1), "staff-app")
+    assert not gw.env_blocked(admin, "legacy-app")  # nobody recorded: staff decide
+    people.set_env_access("shop", admins=True)
+    assert not gw.env_blocked(admin, "shop") and gw.env_blocked(mate, "shop")
+    people.set_env_access("shop", members=True)
+    assert not gw.env_blocked(mate, "shop")
+    people.set_env_access("shop", admins=False)
+    assert gw.env_blocked(admin, "shop") and not gw._cron_can_edit(admin, "shop")
+    assert people.env_access("shop") == {"admins": False, "members": True}
+    # a database follows the services it feeds
+    creators = groups.db_creators()
+    assert gw.db_locked(admin, {"name": "pg1", "attached": ["shop"]}, creators)
+    assert not gw.db_locked(admin, {"name": "pg1", "attached": ["legacy-app"]}, creators)
+    groups.set_db_creator("pg2", 7, "dev1")
+    creators = groups.db_creators()
+    assert gw.db_locked(admin, {"name": "pg2", "attached": []}, creators)
+    assert not gw.db_locked(owner, {"name": "pg2", "attached": []}, creators)
+    assert gw.SECRET_FILE.search(".env") and gw.SECRET_FILE.search("api/.env.production")
+    assert gw.SECRET_FILE.search("certs/server.key") and not gw.SECRET_FILE.search("src/env.ts")
+    assert gw.CONTAINER_APP.match("mk-my-shop-20261202abc").group(1) == "my-shop"
+    people.forget_app("shop")
+    assert people.env_access("shop") == {"admins": False, "members": False}

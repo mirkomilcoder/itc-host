@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Database as DbIcon, Eye, EyeOff, FileText, Link2, Play, Table2, Trash2 } from 'lucide-react';
+import { Check, Copy, Database as DbIcon, Eye, EyeOff, FileText, Link2, Lock, Play, Table2, Trash2 } from 'lucide-react';
 import { get, post, type App, type Database } from '../api';
 import { useData } from '../data';
 import { SkelRows } from '../ui';
@@ -203,9 +203,17 @@ export function DbDetail({ db, onChanged, onDeleted }: { db: Database; onChanged
         ))}
       </div>
       <div className="svp-pane" key={tab}>
-        {tab === 'connect' && <DbConnect db={db} />}
-        {tab === 'console' && <DbConsole db={db} />}
-        {tab === 'settings' && <><DbAttach db={db} onDone={onChanged} /><DbDelete db={db} onDone={onDeleted} /></>}
+        {db.locked && tab !== 'settings' ? (
+          <div className="empty env-private">
+            <Lock size={22} />
+            <b>Baza paroli yashirin</b>
+            <span>Bu baza ulangan servis egasi o'zgaruvchilarni sizga ochmagan. Parol, ulash satri va konsol faqat loyiha egasiga ko'rinadi.</span>
+          </div>
+        ) : <>
+          {tab === 'connect' && <DbConnect db={db} />}
+          {tab === 'console' && <DbConsole db={db} />}
+        </>}
+        {tab === 'settings' && <>{!db.locked && <DbAttach db={db} onDone={onChanged} />}<DbDelete db={db} onDone={onDeleted} /></>}
       </div>
     </>
   );

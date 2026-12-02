@@ -36,6 +36,8 @@ class People:
             "CREATE TABLE IF NOT EXISTS developers (gh_id INTEGER PRIMARY KEY, login TEXT, name TEXT, avatar TEXT,"
             " added_by TEXT, added_at INTEGER, last_login INTEGER, cpu_pct INTEGER, mem_mb INTEGER, disk_gb INTEGER,"
             " disabled INTEGER DEFAULT 0);"
+            "CREATE TABLE IF NOT EXISTS env_access (app TEXT PRIMARY KEY, allow INTEGER NOT NULL DEFAULT 0,"
+            " members INTEGER NOT NULL DEFAULT 0);"
             "CREATE TABLE IF NOT EXISTS members (app TEXT, gh_id INTEGER, role TEXT, added_at INTEGER,"
             " PRIMARY KEY (app, gh_id));"
             "CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, gh_id INTEGER,"
@@ -45,6 +47,9 @@ class People:
             " added_by TEXT, added_at INTEGER, last_login INTEGER);"
         )
         cols = {r[1] for r in self.db.execute("PRAGMA table_info(admins)")}
+        env_cols = {r[1] for r in self.db.execute("PRAGMA table_info(env_access)")}
+        if "members" not in env_cols:  # made before collaborators got their own switch
+            self.db.execute("ALTER TABLE env_access ADD COLUMN members INTEGER NOT NULL DEFAULT 0")
         if "level" not in cols:  # rows from before admin levels were super admins
             self.db.execute("ALTER TABLE admins ADD COLUMN level TEXT DEFAULT 'super'")
         if "perms" not in cols:
@@ -160,6 +165,30 @@ class People:
     def forget_app(self, app: str) -> None:
         """The project was deleted: a future project with the same name must not inherit its members."""
         self.db.execute("DELETE FROM members WHERE app=?", (app,))
+        self.db.execute("DELETE FROM env_access WHERE app=?", (app,))
+
+    # ---- may admins see a developer's project variables? (the owner decides; private by default)
+
+    def env_access(self, app: str) -> dict[str, bool]:
+        """Who besides the owner may see the project's variables: {"admins": …, "members": …}, both off by default."""
+        r = self.db.execute("SELECT allow, members FROM env_access WHERE app=?", (app,)).fetchone()
+        return {"admins": bool(r and r[0]), "members": bool(r and r[1])}
+
+    def env_admin_allowed(self, app: str) -> bool:
+        return self.env_access(app)["admins"]
+
+    def set_env_access(self, app: str, admins: bool | None = None, members: bool | None = None) -> dict[str, bool]:
+        cur = self.env_access(app)
+        if admins is not None:
+            cur["admins"] = bool(admins)
+        if members is not None:
+            cur["members"] = bool(members)
+        self.db.execute("INSERT INTO env_access (app, allow, members) VALUES (?,?,?) ON CONFLICT(app) DO UPDATE SET"
+                        " allow=excluded.allow, members=excluded.members", (app, int(cur["admins"]), int(cur["members"])))
+        return cur
+
+    def set_env_admin(self, app: str, allow: bool) -> None:
+        self.set_env_access(app, admins=allow)
 
     def unshare(self, app: str, gh_id: int) -> None:
         self.db.execute("DELETE FROM members WHERE app=? AND gh_id=?", (app, gh_id))

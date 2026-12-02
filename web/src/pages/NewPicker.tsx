@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Boxes, Database, Github, Link2, Lock, Search } from 'lucide-react';
 import { get, post, type App, type Group } from '../api';
 import { ago, useData } from '../data';
@@ -50,6 +50,8 @@ async function quickDeploy(repoUrl: string, name: string, branch: string, priv: 
   navigate(board('deployments'));
 }
 
+const triedConnect = () => { try { return sessionStorage.getItem('itc_gh_auto') === '1'; } catch { return true; } };
+
 function GitHubList({ taken, deployed, small }: { taken: Set<string>; deployed: Set<string>; small: boolean }) {
   const link = useData<{ ready: boolean; linked: { login: string } | null }>('/api/me/github');
   const repos = useData<{ repos: Repo[] }>(link.data?.linked ? '/api/me/github/repos' : null);
@@ -58,8 +60,19 @@ function GitHubList({ taken, deployed, small }: { taken: Set<string>; deployed: 
   const [err, setErr] = useState<[string, string] | null>(null);
   const list = useMemo(() => (repos.data?.repos || []).filter((r) => r.full_name.toLowerCase().includes(q.toLowerCase())).slice(0, 50), [repos.data, q]);
   const linked = link.data?.linked;
+  const missing = !!link.data && (!linked || repos.error === 'github_not_connected');
+  // signed in before the login asked for repos (or the token was revoked): connect once, by itself.
+  // GitHub answers at once when the app already has the grant; not inside Telegram, not in a loop.
+  const auto = missing && !!link.data?.ready && !document.documentElement.classList.contains('tg')
+    && !new URLSearchParams(location.search).get('github') && !triedConnect();
+  useEffect(() => {
+    if (!auto) return;
+    try { sessionStorage.setItem('itc_gh_auto', '1'); } catch { /* private mode */ }
+    location.href = connectUrl('/new');
+  }, [auto]);
+  if (auto) return <section className="np-panel" aria-label="GitHub repolar"><div className="np-row np-dim">GitHub ulanmoqda…</div></section>;
 
-  if (link.data && (!linked || repos.error === 'github_not_connected')) {
+  if (missing) {
     return (
       <section className="np-panel" aria-label="GitHub repolar">
         <div className="np-empty">

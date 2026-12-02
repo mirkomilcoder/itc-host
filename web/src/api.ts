@@ -50,7 +50,8 @@ async function parse(r: Response): Promise<unknown> {
   try { body = text ? JSON.parse(text) : null; } catch { body = text; }
   if (r.status === 401) { onLoggedOut(); throw new ApiError(401, 'Sessiya tugadi, qaytadan kiring'); }
   if (!r.ok) {
-    const msg = (body && typeof body === 'object' && ('error' in body) ? String((body as { error: unknown }).error) : '') || `Xato ${r.status}`;
+    let msg = (body && typeof body === 'object' && ('error' in body) ? String((body as { error: unknown }).error) : '') || `Xato ${r.status}`;
+    if (msg === 'env_private') msg = "Loyiha egasi bu servis maxfiy ma'lumotlarini (o'zgaruvchilar, konsol, .env, baza paroli) sizga ochmagan";
     throw new ApiError(r.status, msg);
   }
   return body;
@@ -109,10 +110,15 @@ export interface App {
   stats: { cpu?: string; mem?: string; memPerc?: string } | null;
 }
 export interface EnvKey { key: string; length: number }
-export interface AppDetail extends App { deploys: Deploy[]; env: EnvKey[]; root_dir?: string; public?: number | null; local_edits?: boolean }
+export interface AppDetail extends App {
+  deploys: Deploy[]; env: EnvKey[]; root_dir?: string; public?: number | null; local_edits?: boolean;
+  /** may staff see this developer's variables: the owner decides (gateway) */
+  env_admin?: { applies: boolean; allow: boolean; members?: boolean; can_set: boolean; hidden: boolean };
+}
 export interface Database {
   name: string; kind: string; image: string; mem_mb: number; created_by: string; created_at: number; attached: string[]; state: string; host: string; port: number;
   my_role?: MemberRole; owner_login?: string; env?: number | null; // from /api/me/databases
+  locked?: boolean; // password and console closed: a service it feeds keeps the caller out
 }
 export interface LogRow { ts: number; pri: number; src: string; unit: string; msg: string }
 export interface FsItem { name: string; dir: boolean; link: boolean; size: number; mtime: number; mode: string }

@@ -218,6 +218,16 @@ def register(api: Any, state: Any) -> None:
             raise HttpError(404, "ilova topilmadi")
         return dict(row)
 
+    async def redact(app: str, text: str) -> str:
+        """Logs for someone the owner keeps out of the variables (the gateway asks with redact=…):
+        every variable's value becomes ••••••."""
+        if not text:
+            return text
+        env = await h("app.env.get", {"app": app})
+        for v in sorted({str(v) for v in env.values() if len(str(v)) >= 4}, key=len, reverse=True):
+            text = text.replace(v, "••••••")
+        return text
+
     async def start_deploy(app: dict[str, Any], by: str, image: str | None = None, local: bool = False) -> Any:
         res = await h("app.deploy", {**{k: app.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir")},
                                      "app": app["name"], "domain": hosting(state)[0], "by": by, "image": image, "local": local})
@@ -350,7 +360,10 @@ def register(api: Any, state: Any) -> None:
                 chunk = f.read(256_000)
         except OSError:
             chunk = b""
-        return {"status": st, "text": chunk.decode("utf-8", "replace"), "next": offset + len(chunk)}
+        text = chunk.decode("utf-8", "replace")
+        if q.get("redact") == "1":
+            text = await redact(a["name"], text)
+        return {"status": st, "text": text, "next": offset + len(chunk)}
 
     @api.route("POST", "/v1/apps/{name}/control", role="developer")
     async def control(p: Peer, q: dict[str, str], b: Any) -> Any:
@@ -363,7 +376,8 @@ def register(api: Any, state: Any) -> None:
     @api.route("GET", "/v1/apps/{name}/logs")
     async def logs(p: Peer, q: dict[str, str], _b: Any) -> Any:
         a = get_app(q["name"], p)
-        return {"text": await h("app.logs", {"app": a["name"], "lines": int(q.get("lines", "300") or 300)})}
+        text = await h("app.logs", {"app": a["name"], "lines": int(q.get("lines", "300") or 300)})
+        return {"text": await redact(a["name"], text) if q.get("redact") == "1" else text}
 
     @api.route("POST", "/v1/apps/{name}/env", role="developer")
     async def set_env(p: Peer, q: dict[str, str], b: Any) -> Any:
@@ -526,7 +540,10 @@ def register(api: Any, state: Any) -> None:
 
     @api.route("GET", "/v1/docker/logs", role="admin")
     async def container_logs(p: Peer, q: dict[str, str], _b: Any) -> Any:
-        return {"text": await h("docker.logs", {"name": q.get("name", ""), "lines": int(q.get("lines", "300") or 300)})}
+        text = await h("docker.logs", {"name": q.get("name", ""), "lines": int(q.get("lines", "300") or 300)})
+        if q.get("redact"):  # an app's container, for an admin its owner keeps out of the variables
+            text = await redact(get_app(q["redact"])["name"], text)
+        return {"text": text}
 
     @api.route("POST", "/v1/docker/prune", role="admin")
     async def prune(p: Peer, _q: dict[str, str], _b: Any) -> Any:

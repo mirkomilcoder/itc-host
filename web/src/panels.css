@@ -577,3 +577,16 @@ button.ad-kpi:hover { border-color: var(--line-2); transform: translateY(-1px); 
   .ad-sess { padding: 12px 14px; }
 }
 .ad-sess .grow > .chip { align-self: flex-start; margin-left: 0 !important; }
+
+/* project variables: the owner's "admins may see" switch */
+.env-acc { margin-bottom: 14px; }
+.env-acc-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
+.env-acc-row .grow { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.env-acc-row b { font-size: 14.5px; }
+.env-acc-row small { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.env-acc-ico { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--inset); border: 1px solid var(--line); color: var(--muted); }
+.env-acc-ico.on { color: var(--ok-text); border-color: color-mix(in srgb, #22c55e 35%, var(--line)); }
+.env-private { gap: 10px; padding: 40px 20px; text-align: center; }
+.env-private svg { color: var(--muted); }
+.env-acc .env-acc-row + .env-acc-row { border-top: 1px solid var(--line); }
+.env-acc-note { margin: 0; padding: 10px 16px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.55; }

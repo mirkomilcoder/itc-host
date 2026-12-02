@@ -160,7 +160,9 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   const manage: SubItem[] = [];
   if (isOwner) manage.push(['variables', 'Environment', KeyRound]);
   manage.push(['domains', 'Domenlar', Globe]);
-  if (canDeploy) manage.push(['files', 'Fayllar', FolderOpen], ['data', "Ma'lumotlar", DbIcon], ['terminal', 'Shell', SquareTerminal]);
+  const shellOk = canDeploy && !a?.env_admin?.hidden; // the shell's `env` would show what the owner keeps private
+  if (canDeploy) manage.push(['files', 'Fayllar', FolderOpen], ['data', "Ma'lumotlar", DbIcon]);
+  if (shellOk) manage.push(['terminal', 'Shell', SquareTerminal]);
   if (isOwner) manage.push(['settings', 'Sozlamalar', SettingsIcon]);
   const allowed = [...items, ...manage].some(([k]) => k === tab);
   const live = list.data?.apps.find((x) => x.name === name);
@@ -217,10 +219,10 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
           {tab === 'domains' && <ProjectDomains c={ctx} />}
           {tab === 'files' && (
             <Suspense fallback={<SkelRows n={6} />}>
-              <ProjectFiles app={name} canEdit={isOwner} onDeploy={() => { ctx.reload(); go('deployments'); }} />
+              <ProjectFiles app={name} canEdit={isOwner && !a?.env_admin?.hidden} onDeploy={() => { ctx.reload(); go('deployments'); }} />
             </Suspense>
           )}
-          {tab === 'data' && <Suspense fallback={<SkelRows n={4} />}><ProjectData app={name} isOwner={isOwner} /></Suspense>}
+          {tab === 'data' && <Suspense fallback={<SkelRows n={4} />}><ProjectData app={name} isOwner={isOwner && !a?.env_admin?.hidden} /></Suspense>}
           {tab === 'terminal' && <Suspense fallback={<SkelRows n={4} />}><ProjectTerminal app={name} /></Suspense>}
           {tab === 'settings' && <ProjectSettings c={ctx} />}
         </div>
@@ -235,7 +237,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   if (isOwner) ptabs.push(['variables', "O'zgaruvchilar", KeyRound]);
   ptabs.push(['logs', 'Loglar', FileText], ['metrics', 'Metrikalar', Gauge]);
   if (canDeploy) ptabs.push(['data', "Ma'lumotlar", DbIcon]);
-  if (canDeploy) ptabs.push(['terminal', 'Konsol', SquareTerminal]);
+  if (canDeploy && !a?.env_admin?.hidden) ptabs.push(['terminal', 'Konsol', SquareTerminal]);
   if (isOwner) ptabs.push(['settings', 'Sozlamalar', SettingsIcon]);
   const plan = a ? planOf(a.mem_mb, a.cpus) : undefined;
   const closeDrawer = () => { setDrawerOut(true); window.setTimeout(() => { setDrawerOut(false); go('deployments'); }, 180); };
@@ -270,11 +272,11 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
             {tab === 'metrics' && <PanelMetrics c={ctx} />}
             {tab === 'logs' && <RuntimeLogs c={ctx} embedded />}
             {tab === 'variables' && isOwner && <Variables c={ctx} />}
-            {tab === 'data' && canDeploy && <Suspense fallback={<SkelRows n={4} />}><ProjectData app={name} isOwner={isOwner} /></Suspense>}
+            {tab === 'data' && canDeploy && <Suspense fallback={<SkelRows n={4} />}><ProjectData app={name} isOwner={isOwner && !a?.env_admin?.hidden} /></Suspense>}
             {tab === 'terminal' && canDeploy && <Suspense fallback={<SkelRows n={4} />}><ProjectTerminal app={name} /></Suspense>}
             {tab === 'settings' && isOwner && <ProjectSettings c={ctx} />}
             {tab === 'domains' && <ProjectDomains c={ctx} />}
-            {tab === 'files' && canDeploy && <Suspense fallback={<SkelRows n={6} />}><ProjectFiles app={name} canEdit={isOwner} onDeploy={() => { ctx.reload(); go('deployments'); }} /></Suspense>}
+            {tab === 'files' && canDeploy && <Suspense fallback={<SkelRows n={6} />}><ProjectFiles app={name} canEdit={isOwner && !a?.env_admin?.hidden} onDeploy={() => { ctx.reload(); go('deployments'); }} /></Suspense>}
           </div>
         )}
       </div>

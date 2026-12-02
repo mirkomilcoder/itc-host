@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlarmClock, BellRing, Bot, Boxes, Code2, Globe, LayoutTemplate, Pencil, Play, Plus, Search, Server, Trash2, Zap } from 'lucide-react';
+import { AlarmClock, BellRing, Bot, Boxes, Code2, Globe, LayoutTemplate, Lock, Pencil, Play, Plus, Search, Server, Trash2, Zap } from 'lucide-react';
 import { post, type App } from '../api';
 import { ago, stamp, useData } from '../data';
 import { Card, Empty, ErrorBox, Modal, navigate, PageHead, SkelRows } from '../ui';
@@ -80,6 +80,7 @@ export function DevTemplates() {
 export interface CronJob {
   id: number; app: string; name: string; cmd: string; schedule: string; enabled: boolean; running: boolean;
   created_login: string; last_at: number | null; last_code: number | null; last_ms: number | null; last_out: string | null; next_at: number | null;
+  locked?: boolean; // the service's owner keeps its secrets from the caller
 }
 const PRESETS: [string, string][] = [
   ['*/15 * * * *', 'Har 15 daqiqa'], ['0 * * * *', 'Har soat'], ['0 3 * * *', 'Har kuni 03:00'], ['0 9 * * 1-5', 'Ish kunlari 09:00'],
@@ -171,19 +172,20 @@ export function CronList({ app }: { app?: string }) {
             <div key={j.id} className={`cron-row${j.enabled ? '' : ' off'}`}>
               <span className="grow cron-main">
                 <b>{j.name}{!app && <span className="dim"> · {j.app}</span>}</b>
-                <code className="mono truncate">{j.cmd}</code>
+                {j.locked ? <span className="dim cron-locked"><Lock size={12} />Buyruq va natija yashirin — loyiha egasi ruxsat bermagan</span>
+                  : <code className="mono truncate">{j.cmd}</code>}
                 <span className="dim">{cronText(j.schedule)}{j.next_at ? <> · keyingisi <span title={stamp(j.next_at)}>{when(j.next_at)}</span></> : " · o'chirilgan"}</span>
               </span>
-              <button className="cron-last" onClick={() => j.last_at && setOut(j)} disabled={!j.last_at}>
+              <button className="cron-last" onClick={() => j.last_at && !j.locked && setOut(j)} disabled={!j.last_at || j.locked}>
                 {j.running ? <span className="st-run">Ishlayapti…</span> : j.last_at == null ? <span className="dim">Hali ishlamagan</span>
                   : <><span className={j.last_code === 0 ? 'st-ok' : 'st-bad'}>{j.last_code === 0 ? 'Muvaffaqiyatli' : `Xato · kod ${j.last_code}`}</span><span className="dim">{ago(j.last_at)}</span></>}
               </button>
-              <span className="cron-acts">
+              {!j.locked && <span className="cron-acts">
                 <button className="icon-btn" title="Hozir ishga tushirish" aria-label="Hozir ishga tushirish" disabled={j.running} onClick={() => act(`/api/me/cron/${j.id}/run`)}><Play size={15} /></button>
                 <button className="icon-btn" title="Tahrirlash" aria-label="Tahrirlash" onClick={() => setEdit(j)}><Pencil size={15} /></button>
                 <button className="icon-btn" title="O'chirish" aria-label="O'chirish" onClick={() => confirm(`«${j.name}» o'chirilsinmi?`) && act(`/api/me/cron/${j.id}/delete`)}><Trash2 size={15} /></button>
                 <button className="switch" role="switch" aria-checked={j.enabled} aria-label="Yoqilgan" onClick={() => act(`/api/me/cron/${j.id}`, { enabled: !j.enabled })} />
-              </span>
+              </span>}
             </div>
           ))}
       </Card>

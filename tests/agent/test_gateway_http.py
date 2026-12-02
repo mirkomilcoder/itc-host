@@ -111,7 +111,8 @@ def test_github_connect_is_opt_in_and_token_stays_server_side(tmp_path):
         loc = r.headers["Location"]
         assert r.status == 302 and "scope=repo" in loc and "evil" not in loc
         meta = next(iter(app[gw.K_STATES].items.values()))[2]
-        assert meta == {"connect": 42, "back": "/profile"}
+        assert meta["connect"] == 42 and meta["back"] == "/profile" and len(meta["n"]) == 64
+        assert r.cookies[gw.GHC_COOKIE]["samesite"] == "Lax"  # must survive GitHub's cross-site redirect back
         r = await c.get("/api/me/github", cookies=ck)
         assert (await r.json()) == {"ready": True, "linked": None}
         r = await c.get("/api/me/github/repos", cookies=ck)
@@ -125,6 +126,21 @@ def test_github_connect_is_opt_in_and_token_stays_server_side(tmp_path):
         assert r.status == 400
         app[gw.K_GH].drop(42)
         assert app[gw.K_GH].token(42) is None
+        # GitHub's redirect back is cross-site: no Strict session cookie, only the Lax nonce one
+        nonce = "n" * 43
+
+        class Req(dict):
+            def __init__(self, cookies):
+                super().__init__()
+                self.app, self.cookies, self.headers, self.remote, self.transport = app, cookies, {}, "127.0.0.1", None
+        meta = {"connect": 42, "back": "/new", "n": gw._hash(nonce)}
+        user = {"id": 42, "login": "mirkomilcoder"}
+        bad = gw.connect_done(Req({}), meta, "gho_x", user, "repo")
+        assert "github=session" in bad.text and app[gw.K_GH].token(42) is None
+        other = gw.connect_done(Req({gw.GHC_COOKIE: nonce}), meta, "gho_x", {"id": 7}, "repo")
+        assert "github=other" in other.text
+        ok = gw.connect_done(Req({gw.GHC_COOKIE: nonce}), meta, "gho_x", user, "repo, read:user")
+        assert "github=ok" in ok.text and app[gw.K_GH].token(42) == "gho_x"
     run(tmp_path, s)
 
 

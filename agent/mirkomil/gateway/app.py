@@ -71,6 +71,7 @@ K_ROLE = web.RequestKey("role", str) if hasattr(web, "RequestKey") else "role"
 K_LEVEL = web.RequestKey("level", str) if hasattr(web, "RequestKey") else "level"
 K_SITE = web.RequestKey("site", Site) if hasattr(web, "RequestKey") else "site"
 PRE_COOKIE = "__Host-itc_pre"
+GHC_COOKIE = "__Host-itc_ghc"  # binds a GitHub connect to the browser that started it
 HANDOFF_TTL = 60
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 # owner-level tools: only over Tailscale, never through a public (Cloudflare) domain
@@ -461,28 +462,37 @@ async def auth_github_connect(req: web.Request) -> web.StreamResponse:
         return html_redirect(back + "?github=setup")
     if not req.app[K_LIMIT].allow(client_ip(req)):
         return html_redirect(back + "?github=rate")
-    state, _verifier, challenge = req.app[K_STATES].new({"connect": s.gh_id, "back": back})
+    nonce = secrets.token_urlsafe(32)
+    state, _verifier, challenge = req.app[K_STATES].new({"connect": s.gh_id, "back": back, "n": _hash(nonce)})
     q = urlencode({
         "client_id": cfg.github_client_id, "redirect_uri": sites.login_origin + "/auth/github/callback",
         "scope": "repo read:user", "state": state, "allow_signup": "false", "login": s.login,
         "code_challenge": challenge, "code_challenge_method": "S256",
     })
-    raise web.HTTPFound("https://github.com/login/oauth/authorize?" + q)
+    resp = web.HTTPFound("https://github.com/login/oauth/authorize?" + q)
+    # Lax, unlike the session cookie: it must come back on GitHub's cross-site redirect to the callback
+    resp.set_cookie(GHC_COOKIE, nonce, path="/", secure=True, httponly=True, samesite="Lax", max_age=600)
+    raise resp
 
 
 def connect_done(req: web.Request, meta: dict, tok: str, user: dict, scopes: str) -> web.Response:
+    """GitHub returns cross-site, so the Strict session cookie is not here: the state says who asked,
+    the Lax nonce cookie proves it is the same browser, and GitHub's answer must be that same account."""
     back = meta.get("back", "/profile")
-    s = current(req)
-    if s is None or s.gh_id != meta["connect"]:
+    gh_id, pre = meta["connect"], req.cookies.get(GHC_COOKIE, "")
+    if not pre or not safe_equal(_hash(pre), meta.get("n", "")) or role_of(req.app, gh_id) is None:
         return html_redirect(back + "?github=session")
-    if user.get("id") != s.gh_id:  # another GitHub account is signed in on github.com
+    if user.get("id") != gh_id:  # another GitHub account is signed in on github.com
         return html_redirect(back + "?github=other")
     if "repo" not in [x.strip() for x in scopes.split(",")]:
         return html_redirect(back + "?github=scope")
-    req.app[K_GH].set(s.gh_id, tok, s.login, scopes)
-    req.app[K_PEOPLE].log(s.gh_id, s.login, "github.connect", ip=client_ip(req))
-    log.info("GitHub connected for %s", s.login)
-    return html_redirect(back + "?github=ok")
+    login = str(user.get("login", ""))[:64]
+    req.app[K_GH].set(gh_id, tok, login, scopes)
+    req.app[K_PEOPLE].log(gh_id, login, "github.connect", ip=client_ip(req))
+    log.info("GitHub connected for %s", login)
+    resp = html_redirect(back + "?github=ok")
+    resp.del_cookie(GHC_COOKIE, path="/")
+    return resp
 
 
 async def gh_call(req: web.Request, method: str, path: str, body: dict | None = None) -> tuple[int, Any]:
@@ -533,6 +543,8 @@ async def api_me_github_deploykey(req: web.Request) -> web.Response:
         raise jerr(web.HTTPBadRequest, "bad_request")
     if req[K_ROLE] != "admin":
         dev_check(req, f"apps/{app_name}/deploykey")
+    if env_blocked(req, app_name):
+        raise jerr(web.HTTPForbidden, "env_private")
     async with req.app[K_AGENT].post(f"http://agent/v1/apps/{app_name}/deploykey") as r:
         if r.status != 200:
             raise jerr(web.HTTPNotFound, "app")
@@ -785,6 +797,8 @@ def _cron_apps(req: web.Request) -> set[str] | None:
 
 
 def _cron_can_edit(req: web.Request, app_name: str) -> bool:
+    if env_blocked(req, app_name):  # a scheduled `env` would print the private variables
+        return False
     return req[K_ROLE] == "admin" or req.app[K_PEOPLE].role_in(app_name, req[K_SESS].gh_id) in ("owner", "deploy")
 
 
@@ -831,7 +845,11 @@ async def cron_runner(app_name: str, cmd: str) -> tuple[int, str]:
 
 
 async def api_cron_list(req: web.Request) -> web.Response:
-    return web.json_response({"jobs": req.app[K_CRON].list(_cron_apps(req))})
+    jobs = req.app[K_CRON].list(_cron_apps(req))
+    for j in jobs:
+        if env_blocked(req, j["app"]):  # its output could hold the private variables
+            j["last_out"], j["cmd"], j["locked"] = None, "", True  # the command may carry a token too
+    return web.json_response({"jobs": jobs})
 
 
 async def api_cron_add(req: web.Request) -> web.Response:
@@ -951,17 +969,42 @@ async def api_agent(req: web.Request) -> web.Response:
     dev = req[K_ROLE] != "admin"
     if dev:
         dev_check(req, tail)
+    parts = tail.split("/")
+    params = dict(req.query)
+    params.pop("redact", None)
+    hidden = len(parts) >= 2 and parts[0] == "apps" and env_blocked(req, parts[1])
+    sub = "/".join(parts[2:])
+    if hidden and ((req.method == "POST" and sub in HIDDEN_BLOCKED) or sub.startswith("env")
+                   or (sub == "file" and SECRET_FILE.search(req.query.get("path", "")))):
+        audit(req, "env.denied", parts[1], sub, ok=False)
+        raise jerr(web.HTTPForbidden, "env_private")
+    if hidden and (sub == "logs" or sub.startswith("deploys/")):
+        params["redact"] = "1"  # the agent swaps every variable's value for ••••••
+    if len(parts) == 3 and parts[0] == "databases" and parts[2] in ("credentials", "query", "attach"):
+        _db_unlocked(req, await _db_owned(req, parts[1]))  # staff's raw route: the same lock as /api/me
+    if tail == "docker/logs":  # raw container logs: the same rule for an app's container
+        m = CONTAINER_APP.match(req.query.get("name", ""))
+        if m and env_blocked(req, m.group(1)):
+            params["redact"] = m.group(1)
     body = None
     if req.method == "POST":
         if (req.content_length or 0) > MAX_BODY:
             raise web.HTTPRequestEntityTooLarge(max_size=MAX_BODY, actual_size=req.content_length or 0)
         body = await req.read()
+        if hidden and sub == "settings":
+            try:
+                touched = set(json.loads(body or b"{}"))
+            except (ValueError, TypeError):
+                touched = HIDDEN_SETTINGS
+            if touched & HIDDEN_SETTINGS:
+                audit(req, "env.denied", parts[1], "settings", ok=False)
+                raise jerr(web.HTTPForbidden, "env_private")
         if dev and (tail == "apps" or tail.endswith("/settings")):
             body = dev_capped(req, body, creating=tail == "apps",
                               taken=await dev_taken(req, None if tail == "apps" else tail.split("/")[1]))
     url = "http://agent/v1/" + tail
     async with req.app[K_AGENT].request(
-        req.method, url, params=req.query, data=body, headers={"Content-Type": "application/json"} if body else None
+        req.method, url, params=params, data=body, headers={"Content-Type": "application/json"} if body else None
     ) as r:
         data = await r.read()
         status = r.status
@@ -990,12 +1033,20 @@ async def api_agent(req: web.Request) -> web.Response:
                 req.app[K_GROUPS].set_creator(str(json.loads(body)["name"]), req[K_SESS].gh_id, req[K_SESS].login)
             except (ValueError, TypeError, KeyError):
                 pass
-    if dev and req.method == "GET" and status == 200 and tail.count("/") == 1:  # one project: say what they may do
+    if req.method == "GET" and status == 200 and tail.count("/") == 1 and tail.startswith("apps/"):  # one project
         try:
             doc = json.loads(data)
-            doc["my_role"] = req.app[K_PEOPLE].role_in(tail.split("/")[1], req[K_SESS].gh_id)
+            name = tail.split("/")[1]
+            if dev:  # say what they may do
+                doc["my_role"] = req.app[K_PEOPLE].role_in(name, req[K_SESS].gh_id)
+            owner = env_owner(req, name)
+            acc = req.app[K_PEOPLE].env_access(name)
+            doc["env_admin"] = {"applies": owner is not None, "allow": acc["admins"], "members": acc["members"],
+                                "can_set": owner is not None and owner == req[K_SESS].gh_id, "hidden": hidden}
+            if hidden:
+                doc["env"] = []  # not even the names
             data = json.dumps(doc).encode()
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, AttributeError):
             pass
     if not dev and tail == "apps" and req.method == "GET" and status == 200:
         data = mark_owners(req, data)
@@ -1091,6 +1142,32 @@ def dev_capped(req: web.Request, body: bytes, creating: bool, taken=(0, 0.0, 0, 
     except (TypeError, ValueError):
         raise jerr(web.HTTPBadRequest, "json")
     return json.dumps(doc).encode()
+
+
+def env_owner(req: web.Request, app_name: str) -> int | None:
+    """Who owns a service's secrets: whoever created it (a developer or staff), else — for services
+    from before creators were recorded — its developer owner. None: nobody to ask, staff decide."""
+    who = req.app[K_GROUPS].creators().get(app_name) or req.app[K_PEOPLE].app_owners().get(app_name)
+    return who[0] if who else None
+
+
+def env_blocked(req: web.Request, app_name: str) -> bool:
+    """Only the owner sees a service's secrets — its variables, and everything that could print them:
+    the service shell, scheduled commands and their output, .env files in the code, the webhook key.
+    Admins and collaborators get them only when the owner switched that on."""
+    owner = env_owner(req, app_name)
+    if owner is None or owner == req[K_SESS].gh_id:
+        return False
+    acc = req.app[K_PEOPLE].env_access(app_name)
+    return not (acc["admins"] if req[K_ROLE] == "admin" else acc["members"])
+
+
+SECRET_FILE = re.compile(r"(^|/)\.env(\.[^/]*)?$|(^|/)[^/]*\.(pem|key)$")
+# what someone kept out of a service's variables may not do either: each could read or print them
+# (edit the code, query its SQLite, the webhook key, a deploy key, change the start command)
+HIDDEN_BLOCKED = {"webhook/reveal", "files", "sqlite/query", "deploykey"}
+HIDDEN_SETTINGS = {"repo", "branch", "type", "root_dir"}  # another repo could print the variables at start
+CONTAINER_APP = re.compile(r"^mk-([a-z0-9][a-z0-9-]*)-[a-z0-9]{1,11}$")
 
 
 def dev_check(req: web.Request, tail: str) -> None:
@@ -1411,6 +1488,18 @@ def _db_mine(req: web.Request, d: dict, creators: dict, envs: set[int]) -> str |
     return None
 
 
+def db_locked(req: web.Request, d: dict, creators: dict) -> bool:
+    """A database's password follows its services' variables (DATABASE_URL sits there): locked when a
+    service it feeds keeps the caller out, or when someone else made it and it feeds nothing."""
+    attached = d.get("attached") or []
+    who = creators.get(d["name"])
+    if who and who[0] == req[K_SESS].gh_id:
+        return False
+    if any(env_blocked(req, a) for a in attached):
+        return True
+    return bool(who) and not attached
+
+
 async def _dbs_seen(req: web.Request) -> list[dict]:
     """Databases the caller may see, each with "my_role" and who made it."""
     doc = await _agent_get(req, "/v1/databases")
@@ -1422,7 +1511,7 @@ async def _dbs_seen(req: web.Request) -> list[dict]:
         if role:
             who = creators.get(d["name"])
             out.append({**d, "my_role": role, "owner_login": who[1] if who else d.get("created_by"),
-                        "env": groups.db_env(d["name"])})
+                        "env": groups.db_env(d["name"]), "locked": db_locked(req, d, creators)})
     return out
 
 
@@ -1495,9 +1584,15 @@ async def api_me_db_create(req: web.Request) -> web.Response:
     return _agent_reply(status, data)
 
 
+def _db_unlocked(req: web.Request, d: dict) -> None:
+    if d.get("locked"):
+        audit(req, "env.denied", d["name"], "db", ok=False)
+        raise jerr(web.HTTPForbidden, "env_private")
+
+
 async def api_me_db_credentials(req: web.Request) -> web.Response:
     name = req.match_info["name"]
-    await _db_owned(req, name)
+    _db_unlocked(req, await _db_owned(req, name))
     status, data = await _agent_call(req, "GET", f"/v1/databases/{name}/credentials")
     audit(req, "db.credentials", name, ok=status < 400)
     resp = _agent_reply(status, data)
@@ -1507,7 +1602,7 @@ async def api_me_db_credentials(req: web.Request) -> web.Response:
 
 async def api_me_db_query(req: web.Request) -> web.Response:
     name = req.match_info["name"]
-    await _db_owned(req, name)
+    _db_unlocked(req, await _db_owned(req, name))
     text = str((await _json(req)).get("text", ""))
     status, data = await _agent_call(req, "POST", f"/v1/databases/{name}/query", {"text": text}, timeout=90)
     audit(req, "db.query", name, text[:200], ok=status < 400)
@@ -1517,7 +1612,7 @@ async def api_me_db_query(req: web.Request) -> web.Response:
 async def api_me_db_attach(req: web.Request) -> web.Response:
     """Connect a database to a service: DATABASE_URL / REDIS_URL lands in the service's env."""
     name = req.match_info["name"]
-    await _db_owned(req, name)
+    _db_unlocked(req, await _db_owned(req, name))  # else: attach to your own service, read its env
     doc = await _json(req)
     app_name = str(doc.get("app", ""))
     if not APP_NAME.match(app_name):
@@ -1827,12 +1922,27 @@ async def api_terminal(req: web.Request) -> web.WebSocketResponse:
     return ws
 
 
+async def api_app_env_access(req: web.Request) -> web.Response:
+    """The developer who owns the service decides whether admins may see its variables."""
+    name = req.match_info["name"]
+    if env_owner(req, name) != req[K_SESS].gh_id:
+        raise jerr(web.HTTPForbidden, "owner")
+    doc = await _json(req)
+    admins = bool(doc["allow"]) if "allow" in doc else None
+    members = bool(doc["members"]) if "members" in doc else None
+    acc = req.app[K_PEOPLE].set_env_access(name, admins, members)
+    audit(req, "env.access", name, f"adminlar: {'ha' if acc['admins'] else 'yoq'}, hamkorlar: {'ha' if acc['members'] else 'yoq'}")
+    return web.json_response({"allow": acc["admins"], "members": acc["members"]})
+
+
 async def api_app_terminal(req: web.Request) -> web.WebSocketResponse:
     """Shell inside the project's running container — for its owner/deployers and admins."""
     name = req.match_info["name"]
     s: Session = req[K_SESS]
     if req[K_ROLE] != "admin" and req.app[K_PEOPLE].role_in(name, s.gh_id) not in ("deploy", "owner"):
         raise jerr(web.HTTPForbidden, "project")
+    if env_blocked(req, name):  # `env` in the shell would show what the owner keeps private
+        raise jerr(web.HTTPForbidden, "env_private")
     if not Path(APPSHELL).exists():
         raise jerr(web.HTTPServiceUnavailable, "appshell")
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=65536)
@@ -2000,6 +2110,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/fs/read", api_fs_read)
     r.add_get("/api/terminal", api_terminal)
     r.add_get("/api/apps/{name:[a-z][a-z0-9-]{2,31}}/terminal", api_app_terminal)
+    r.add_post("/api/apps/{name:[a-z][a-z0-9-]{2,31}}/env-access", api_app_env_access)
     r.add_get("/", static_files)
     r.add_get("/{path:.+}", static_files)
     return app
