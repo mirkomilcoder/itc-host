@@ -113,3 +113,19 @@ def test_config_not_ready_without_allowlist(tmp_path):
     f.write_text('GITHUB_CLIENT_ID="abc"\nGITHUB_CLIENT_SECRET="def"\n')
     assert not load(f).oauth_ready
     assert not load(tmp_path / "missing.env").oauth_ready
+
+
+def test_sessions_can_be_ended_one_by_one_or_all_but_mine(tmp_path):
+    from mirkomil.gateway.sessions import SessionStore
+    st = SessionStore(tmp_path / "s.db", idle=3600, max_age=86400)
+    mine = st.create(1, "boss", "", "", "1.1.1.1", "ff")
+    theirs = st.create(2, "dev", "", "", "2.2.2.2", "chrome")
+    other = st.create(3, "dev2", "", "", "3.3.3.3", "safari")
+    rows = {r["login"]: r for r in st.active(mine)}
+    assert rows["boss"]["current"] and not rows["dev"]["current"]
+    assert all(len(r["sid"]) == 16 and theirs not in r["sid"] for r in rows.values())  # never the token
+    assert not st.revoke(rows["boss"]["sid"], mine)  # not your own session this way
+    assert not st.revoke("nothex!!nothex!!", mine) and not st.revoke("abc", mine)
+    assert st.owner_of(rows["dev"]["sid"]) == 2
+    assert st.revoke(rows["dev"]["sid"], mine) and st.get(theirs) is None and st.get(other) is not None
+    assert st.end_all(mine) == 1 and st.get(other) is None and st.get(mine) is not None

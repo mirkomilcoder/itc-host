@@ -10,14 +10,14 @@ const ROLE: Record<string, [string, string]> = {
   admin: ['Super admin', 'chip-info'], developer: ['Dasturchi', 'chip-ok'], viewer: ['Kuzatuvchi', 'chip-mute'], none: ["Rolsiz", 'chip-mute'],
 };
 
-export default function Team() {
+export default function Team({ sessions: showSessions = true }: { sessions?: boolean }) {
   const me = useSession().user;
   const users = useData<{ users: LinuxUser[] }>('/api/v1/users', undefined, 60000);
-  const sessions = useData<{ sessions: WebSession[] }>('/api/sessions', undefined, 30000);
+  const sessions = useData<{ sessions: WebSession[] }>(showSessions ? '/api/sessions' : null, undefined, 30000);
 
   return (
     <>
-      <PageHead icon={Users} title="Sessiyalar" sub="Kim hozir panelga kirgan va server foydalanuvchilari" />
+      {showSessions && <PageHead icon={Users} title="Sessiyalar" sub="Kim hozir panelga kirgan va server foydalanuvchilari" />}
       <div className="grid g3">
         {[['Super admin', 'chip-info', "Hamma narsa: loyihalar, server, dasturchilar, adminlar. Faqat super adminlarni server egasi boshqaradi."],
           ['Admin', 'chip-warn', "Faqat super admin bergan huquqlar: masalan loyihalar va monitoring."],
@@ -26,7 +26,7 @@ export default function Team() {
         ))}
       </div>
 
-      <Card title="Panel sessiyalari (GitHub)" action={<span className="dim" style={{ fontSize: 12.5 }}>Siz: @{me.login}</span>}>
+      {showSessions && <Card title="Panel sessiyalari (GitHub)" action={<span className="dim" style={{ fontSize: 12.5 }}>Siz: @{me.login}</span>}>
         {!sessions.data ? <SkelRows n={2} /> : sessions.data.sessions.length === 0 ? <Empty title="Faol sessiya yo'q" /> : (
           <div className="scroll-x"><table className="tbl" style={{ minWidth: 640 }}>
             <thead><tr><th>GitHub</th><th>Manzil</th><th>Brauzer</th><th>Kirgan</th><th>Oxirgi faollik</th></tr></thead>
@@ -35,7 +35,7 @@ export default function Team() {
             ))}</tbody>
           </table></div>
         )}
-      </Card>
+      </Card>}
 
       <Card title="Server foydalanuvchilari (Linux)">
         {users.error && <div style={{ padding: '0 20px 16px' }}><ErrorBox error={users.error} /></div>}

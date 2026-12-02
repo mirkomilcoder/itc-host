@@ -158,7 +158,7 @@ PERM_PATHS = (
     ("/api/v1/history", "monitoring"), ("/api/v1/events", "monitoring"), ("/api/logs", "monitoring"),
     ("/api/v1/tunnel", "domains"), ("/api/terminal", "terminal"), ("/api/fs/", "files"),
     ("/api/admin/users", "developers"), ("/api/admin/share", "developers"), ("/api/admin/members", "developers"),
-    ("/api/admin/bot", "bot"), ("/api/admin/audit", "audit"), ("/api/sessions", "sessions"),
+    ("/api/admin/bot", "bot"), ("/api/admin/audit", "audit"), ("/api/sessions", "sessions"), ("/api/admin/security", "sessions"),
     ("/api/v1/users", "sessions"),
 )
 
@@ -882,7 +882,60 @@ async def api_me_notify(req: web.Request) -> web.Response:
 
 
 async def api_sessions(req: web.Request) -> web.Response:
-    return web.json_response({"sessions": req.app[K_SESSIONS].active()})
+    return web.json_response({"sessions": req.app[K_SESSIONS].active(req.cookies.get(COOKIE, "")),
+                              "can_end": req[K_LEVEL] in ("owner", "super")})
+
+
+def _boss(req: web.Request) -> None:
+    """Ending other people's sessions: the server owner and super admins only."""
+    if req[K_LEVEL] not in ("owner", "super"):
+        raise jerr(web.HTTPForbidden, "super")
+
+
+async def api_session_revoke(req: web.Request) -> web.Response:
+    _boss(req)
+    sid = str((await _json(req)).get("sid", ""))[:32]
+    store = req.app[K_SESSIONS]
+    who = store.owner_of(sid)
+    if who is not None and who in req.app[K_CFG].allowed_ids and req[K_LEVEL] != "owner":
+        raise jerr(web.HTTPForbidden, "owner")  # nobody but the owner ends the owner's sessions
+    if not store.revoke(sid, req.cookies.get(COOKIE, "")):
+        raise jerr(web.HTTPNotFound, "session")
+    audit(req, "security.session_end", str(who), sid)
+    return web.json_response({"ok": True})
+
+
+async def api_sessions_end_all(req: web.Request) -> web.Response:
+    """Emergency button: everyone is signed out except the caller (a stolen session dies with it)."""
+    _boss(req)
+    n = req.app[K_SESSIONS].end_all(req.cookies.get(COOKIE, ""))
+    audit(req, "security.end_all", "", str(n))
+    log.warning("all sessions ended by %s (%d)", req[K_SESS].login, n)
+    return web.json_response({"ended": n})
+
+
+async def api_security(req: web.Request) -> web.Response:
+    """What the security page needs from the gateway itself: refused sign-ins, failed actions,
+    sessions, and which admins would not hear about a sign-in (no Telegram)."""
+    people, now = req.app[K_PEOPLE], int(time.time())
+    day = now - 86400
+    denied = people.audit_since(day, ("login.denied",), n=50)
+    failed = people.audit_since(day, failed=True, n=200)
+    sessions = req.app[K_SESSIONS].active()
+    linked = set(req.app[K_BOT].links.all())
+    admins = people.admins()
+    owners = list(req.app[K_CFG].allowed_ids)
+    staff = [{"gh_id": a["gh_id"], "login": a["login"], "level": a["level"]} for a in admins] + \
+        [{"gh_id": o, "login": "", "level": "owner"} for o in owners if o not in {a["gh_id"] for a in admins}]
+    return web.json_response({
+        "denied": denied[:20], "denied_24h": len(denied),
+        "failed_24h": len(failed), "failed_ips": len({r["ip"] for r in failed if r["ip"]}),
+        "sessions": len(sessions), "session_ips": len({s["ip"] for s in sessions}),
+        "supers": sum(1 for a in admins if a["level"] == "super"),
+        "admins": len(admins),
+        "no_telegram": [a["login"] or str(a["gh_id"]) for a in staff if a["gh_id"] not in linked],
+        "bot": req.app[K_BOT].public()["enabled"],
+    })
 
 
 # ---------------------------------------------------------------- Guardian API proxy
@@ -1879,6 +1932,9 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/auth/github/connect", auth_github_connect)
     r.add_get("/api/session", api_session)
     r.add_get("/api/sessions", api_sessions)
+    r.add_post("/api/sessions/revoke", api_session_revoke)
+    r.add_post("/api/sessions/end-all", api_sessions_end_all)
+    r.add_get("/api/admin/security", api_security)
     r.add_route("GET", "/api/v1/{tail:.+}", api_agent)
     r.add_route("POST", "/api/v1/{tail:.+}", api_agent)
     r.add_get("/api/admin/admins", admin_admins)

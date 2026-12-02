@@ -146,7 +146,7 @@ export function DevServer() {
         <span className="dp-tile big"><Server size={24} strokeWidth={1.8} /></span>
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="dp-title-row"><h1>Mening serverim</h1>{health && <Pill tone={health === 'ok' ? 'ok' : health === 'warn' ? 'warn' : 'bad'}>{health === 'ok' ? "Sog'lom" : health === 'warn' ? 'Ogohlantirish bor' : 'Muammo bor'}</Pill>}</div>
-          <p>Servislaringiz ishlayotgan server: <b className="mono">{srv.data?.hostname || '…'}</b>. Siz uning administrator ajratgan ulushidan foydalanasiz.</p>
+          <p>Servislaringiz ishlayotgan server: <b className="mono">{srv.data?.hostname || '…'}</b>. {user.limits ? 'Siz uning administrator ajratgan ulushidan foydalanasiz.' : ''}</p>
         </div>
       </div>
       {srv.error && <ErrorBox error={srv.error} onRetry={srv.reload} />}
@@ -156,7 +156,7 @@ export function DevServer() {
         <div className="dp-card dp-stat"><span>Disk</span><b>{m?.disk != null ? `${m.disk.toFixed(0)}%` : '—'}</b><small>band</small></div>
         <div className="dp-card dp-stat"><span>Ishlab turibdi</span><b>{srv.data ? duration(srv.data.uptime) : '—'}</b><small>oxirgi qayta yuklashdan beri</small></div>
       </div>
-      <section className="dp-card dp-pad" aria-label="Sizning ulushingiz">
+      {user.limits && <section className="dp-card dp-pad" aria-label="Sizning ulushingiz">
         <div className="dp-between"><b>Server xotirasida sizning ulushingiz</b><span className="dim" style={{ fontSize: 13 }}>Limitingiz <span className="mono" style={{ color: 'var(--text)' }}>{user.limits ? `${user.limits.mem_mb} MB` : '—'}</span> · ajratilgan <span className="mono" style={{ color: 'var(--text)' }}>{bytes(myMem)}</span></span></div>
         <div className="dp-stackbar" role="img" aria-label="Server xotirasi taqsimoti">
           <i style={{ width: `${share(myMem)}%`, background: 'var(--accent)' }} />
@@ -167,7 +167,7 @@ export function DevServer() {
           <span><b style={{ background: 'var(--dim)', opacity: 0.45 }} />Boshqalar va tizim · {bytes(others)}</span>
           <span><b style={{ background: 'var(--bar)', border: '1px solid var(--line-2)' }} />Bo'sh · {bytes(Math.max(0, total - (m?.mem_used ?? 0)))}</span>
         </div>
-      </section>
+      </section>}
       <div className="dp-split">
         <section className="dp-card dp-table" aria-label="Shu serverdagi servislaringiz">
           <div className="dp-card-h">Shu serverdagi servislaringiz</div>

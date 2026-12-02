@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TOUCH_EVERY = 60  # seconds between last_seen writes
+SID_LEN = 16  # hex chars of the stored hash that name a session in the panel
 
 
 @dataclass(frozen=True)
@@ -97,7 +98,26 @@ class SessionStore:
     def end_others(self, gh_id: int, current_token: str) -> int:
         return self.db.execute("DELETE FROM sessions WHERE gh_id=? AND id<>?", (gh_id, _h(current_token or ""))).rowcount
 
-    def active(self) -> list[dict]:
+    def active(self, current_token: str = "") -> list[dict]:
+        """Every live session; "sid" (a prefix of the stored hash, never the token) names one to end."""
         self.purge()
-        rows = self.db.execute("SELECT login, created, last_seen, ip, ua FROM sessions ORDER BY last_seen DESC").fetchall()
-        return [dict(zip(("login", "created", "last_seen", "ip", "ua"), r)) for r in rows]
+        cur = _h(current_token or "")
+        rows = self.db.execute("SELECT id, gh_id, login, created, last_seen, ip, ua FROM sessions ORDER BY last_seen DESC").fetchall()
+        return [{"sid": i[:SID_LEN], "gh_id": g, "login": lo, "created": c, "last_seen": ls, "ip": ip, "ua": ua, "current": i == cur}
+                for i, g, lo, c, ls, ip, ua in rows]
+
+    def owner_of(self, sid: str) -> int | None:
+        if len(sid) != SID_LEN or not all(c in "0123456789abcdef" for c in sid):
+            return None
+        row = self.db.execute("SELECT gh_id FROM sessions WHERE substr(id, 1, ?) = ?", (SID_LEN, sid)).fetchone()
+        return row[0] if row else None
+
+    def revoke(self, sid: str, current_token: str) -> bool:
+        """End one session by its sid; never the caller's own (that is "log out")."""
+        if self.owner_of(sid) is None or _h(current_token or "").startswith(sid):
+            return False
+        return self.db.execute("DELETE FROM sessions WHERE substr(id, 1, ?) = ?", (SID_LEN, sid)).rowcount > 0
+
+    def end_all(self, current_token: str) -> int:
+        """Emergency: everyone out except the caller."""
+        return self.db.execute("DELETE FROM sessions WHERE id <> ?", (_h(current_token or ""),)).rowcount

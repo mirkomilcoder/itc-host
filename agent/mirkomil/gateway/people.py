@@ -191,6 +191,19 @@ class People:
                         (int(self.now()), gh_id, login, action[:60], target[:200], detail[:500], ip[:64], int(ok)))
         self.db.execute("DELETE FROM audit WHERE ts < ?", (int(self.now()) - 180 * 86400,))
 
+    def audit_since(self, since: int, actions: tuple[str, ...] = (), failed: bool = False, n: int = 50) -> list[dict]:
+        """Audit rows newer than `since`: of some actions, or only the refused / failed ones."""
+        cols = ("id", "ts", "gh_id", "login", "action", "target", "detail", "ip", "ok")
+        q, args = f"SELECT {', '.join(cols)} FROM audit WHERE ts >= ?", [int(since)]
+        if actions:
+            q += f" AND action IN ({','.join('?' * len(actions))})"
+            args += list(actions)
+        if failed:
+            q += " AND ok = 0"
+        q += " ORDER BY id DESC LIMIT ?"
+        args.append(max(1, min(n, 1000)))
+        return [{**dict(zip(cols, r)), "ok": bool(r[8])} for r in self.db.execute(q, args).fetchall()]
+
     def audit(self, n: int = 200, login: str = "", gh_id: int | None = None) -> list[dict]:
         cols = ("id", "ts", "gh_id", "login", "action", "target", "detail", "ip", "ok")
         q, args = f"SELECT {', '.join(cols)} FROM audit", []

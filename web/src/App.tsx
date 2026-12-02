@@ -205,7 +205,8 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
   const work = !admin || can('projects'); // staff without "projects" have no work area of their own
   const shown = ([to, , , need]: MenuItem) => can(need) && !(pub && TAILNET_PAGES.includes(to));
   const menu = adminView ? ADMIN_MENU.filter(shown)
-    : DEV_MENU.filter(([to]) => !admin || (to !== '/terminal' && to !== '/usage'));
+    // staff have the whole server in the admin panel: no "my share of the server" pages for them
+    : DEV_MENU.filter(([to]) => !admin || !['/terminal', '/usage', '/server'].includes(to));
   const mon = admin && can('monitoring');
   const status = useData<Status>(mon ? '/api/v1/status' : null, undefined, 15000);
   const warns = status.data?.checks.filter((c) => c.severity === 'warn' || c.severity === 'crit') ?? [];
