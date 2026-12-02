@@ -63,10 +63,10 @@ type MenuItem = [string, string, LucideIcon, Need, string?];
 /** Developer panel (also the staff's own work area): their services, their server, their share. */
 const DEV_MENU: MenuItem[] = [
   ['/', 'Loyihalar', LayoutGrid, null], ['/deploys', 'Deploylar', Rocket, null], ['/logs', 'Loglar', FileText, null],
+  ['/devices', 'Qurilmalarim', Laptop, null, 'Infratuzilma'], ['/server', 'Mening serverim', Server, null], ['/usage', 'Resurslar', Gauge, null], ['/terminal', 'Terminal', SquareTerminal, null],
   ['/templates', 'Shablonlar', Boxes, null, 'Ishni tezlashtirish'], ['/cron', 'Rejali ishlar', AlarmClock, null], ['/domains', 'Domenlar', Globe, null],
-  ['/server', 'Mening serverim', Server, null, 'Infratuzilma'], ['/usage', 'Resurslar', Gauge, null], ['/terminal', 'Terminal', SquareTerminal, null],
   ['/activity', 'Faollik', History, null, 'Hisob'], ['/notify', 'Bildirishnomalar', BellRing, null], ['/team', 'Jamoa', Users, null],
-  ['/devices', 'Qurilmalarim', Laptop, null], ['/profile', 'Sozlamalar', Settings, null],
+  ['/profile', 'Sozlamalar', Settings, null],
 ];
 /** Admin panel: the whole server, every developer, security and the system itself. */
 const ADMIN_MENU: MenuItem[] = [

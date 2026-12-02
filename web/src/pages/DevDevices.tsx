@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clock, Laptop, Plus, Terminal } from 'lucide-react';
+import { Clock, Laptop, Monitor, Plus, Terminal } from 'lucide-react';
 import { post, type DeviceKind, type DeviceRequest } from '../api';
 import { ago, useData } from '../data';
 import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
@@ -10,6 +10,8 @@ const STATUS_CHIP: Record<DeviceRequest['status'], [string, string]> = {
   rejected: ['chip-bad', 'Rad etilgan'],
 };
 const KIND_LABEL: Record<DeviceKind, string> = { computer: 'Kompyuter', laptop: 'Noutbuk' };
+const KIND_ICON: Record<DeviceKind, typeof Laptop> = { computer: Monitor, laptop: Laptop };
+const KIND_HINT: Record<DeviceKind, string> = { laptop: "Har doim yoningizda olib yuradigan qurilma", computer: "Doim bir joyda turadigan ish/uy kompyuteri" };
 const ERR: Record<string, string> = { label: "Nom kiriting (1–60 belgi)", kind: "Turini tanlang" };
 const errText = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return ERR[m] || m; };
 
@@ -34,12 +36,17 @@ function AddDevice({ onClose, onDone }: { onClose: () => void; onDone: () => voi
                onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && label.trim()) save(); }} />
       </div>
       <div className="field">
-        <label>Turi</label>
-        <div className="seg" role="group" aria-label="Qurilma turi">
-          {(['laptop', 'computer'] as DeviceKind[]).map((k) => (
-            <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{KIND_LABEL[k]}</button>
-          ))}
-        </div>
+        <span className="label">Turi</span>
+        {(['laptop', 'computer'] as DeviceKind[]).map((k) => {
+          const Icon = KIND_ICON[k];
+          return (
+            <label key={k} className="radio-card">
+              <input type="radio" name="dev-kind" checked={kind === k} onChange={() => setKind(k)} />
+              <span className="lp-ico"><Icon size={18} strokeWidth={1.8} /></span>
+              <span><b>{KIND_LABEL[k]}</b><span className="hint" style={{ display: 'block' }}>{KIND_HINT[k]}</span></span>
+            </label>
+          );
+        })}
       </div>
       <span className="dim" style={{ fontSize: 12.5 }}>Admin tasdiqlagandan keyin ulash yo'riqnomasini olasiz.</span>
       {err && <div className="notice notice-bad" role="alert">{err}</div>}
