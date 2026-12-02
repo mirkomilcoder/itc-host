@@ -47,7 +47,7 @@ TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{30,200}$")
 SESSION = "168h"  # 7 days between Access logins
 
 Requester = Callable[[str, str, Any], Any]
-Uploader = Callable[[str, str, dict[str, Any]], Any]  # (account, script, metadata) -> upload the watch Worker
+Uploader = Callable[..., Any]  # (account, script, metadata[, code]) -> upload a Worker (the watch one by default)
 
 
 class CFError(Exception):
@@ -78,13 +78,13 @@ def _urllib_request(token: str) -> Requester:
 
 def _urllib_upload(token: str) -> Uploader:
     """Workers script upload is multipart (metadata + module), not JSON."""
-    def up(acc: str, script: str, metadata: dict[str, Any]) -> Any:
+    def up(acc: str, script: str, metadata: dict[str, Any], code: str | None = None) -> Any:
         b = "itc" + os.urandom(12).hex()
         body = (f"--{b}\r\nContent-Disposition: form-data; name=\"metadata\"\r\nContent-Type: application/json\r\n\r\n"
                 + json.dumps(metadata)
                 + f"\r\n--{b}\r\nContent-Disposition: form-data; name=\"worker.js\"; filename=\"worker.js\"\r\n"
                   "Content-Type: application/javascript+module\r\n\r\n"
-                + WATCH_JS + f"\r\n--{b}--\r\n").encode()
+                + (code or WATCH_JS) + f"\r\n--{b}--\r\n").encode()
         r = urllib.request.Request(f"{API}/accounts/{acc}/workers/scripts/{script}", data=body, method="PUT",
                                    headers={"Authorization": f"Bearer {token}", "Content-Type": f"multipart/form-data; boundary={b}"})
         try:
@@ -544,7 +544,13 @@ def sync(requester: Requester | None = None) -> dict[str, Any]:
     st["zones"] = {a: z for a, z in zones.items() if any(h == a or h.endswith("." + a) for h in hosts)}
     st["hosts"] = hosts
     save_state(st)
-    return {"configured": True, "hosts": st["hosts"], "dns": dns}
+    out = {"configured": True, "hosts": st["hosts"], "dns": dns}
+    if (st.get("outage") or {}).get("enabled"):
+        try:  # a new project's address gets the outage page too
+            out["outage"] = _outage_routes(cf, st, True)
+        except CFError as e:
+            out["outage_error"] = str(_workers_error(e))[:200]
+    return out
 
 
 def set_sites(sites: Any, login_host: str = "", requester: Requester | None = None) -> dict[str, Any]:
@@ -733,7 +739,8 @@ def _workers_error(e: CFError) -> CFError:
     t = str(e)
     if any(c in t for c in ("10000", "9109", "Authentication error", "Unauthorized", "10042")):
         return CFError("Tokenda Workers ruxsati yo'q: Cloudflare → API tokens → tokenni tahrirlang va "
-                       "«Account · Workers Scripts · Edit» hamda «Account · Workers KV Storage · Edit» qo'shing")
+                       "«Account · Workers Scripts · Edit», «Account · Workers KV Storage · Edit» hamda "
+                       "«Zone · Workers Routes · Edit» qo'shing")
     return e
 
 
@@ -794,6 +801,163 @@ def set_watch(enabled: bool, bot_token: str = "", chats: Any = None, name: str =
     st["watch"] = {"enabled": True, "url": url, "chats": len(ids), "at": int(time.time())}
     save_state(st)
     return st["watch"]
+
+
+# ---------------------------------------------------------------- outage page
+#
+# When the server has no internet (power cut, ISP down) Cloudflare can't reach the tunnel and shows its
+# own "Error 1033" page. This Worker sits in front of every project address: it passes each request
+# through untouched, and only when Cloudflare itself can't reach the server (530 / no connection) it
+# answers instead — a short page for people, JSON for APIs and webhooks (503 + Retry-After, so
+# Telegram and other senders retry). A project's own errors (its 500s, 502s) are never hidden.
+# Panel domains are left out, so the panel's own traffic never counts toward the free 100k/day,
+# and each route is set to "fail open": past that limit requests go straight through as before.
+
+OUTAGE_SCRIPT = "itc-host-outage"
+OUTAGE_TITLE = "Vaqtinchalik server muammosi"
+OUTAGE_TEXT = ("Diqqat: bu muammo loyihangizga emas, hostingga tegishli. Qisqa fursatda tuzatamiz. "
+               "Kutganingiz uchun rahmat, kamchilik uchun uzr.")
+OUTAGE_HTML = """<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Vaqtinchalik server muammosi</title>
+<style>
+:root{color-scheme:dark light;--bg:#0b0b10;--card:#14141c;--line:#262633;--text:#f2f2f7;--muted:#a1a1b5;--accent:#8b5cf6;--warn:#f59e0b}
+@media (prefers-color-scheme:light){:root{--bg:#f6f6fa;--card:#fff;--line:#e4e4ee;--text:#121217;--muted:#5b5b70}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--bg);color:var(--text);
+font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.c{width:100%;max-width:520px;padding:36px 32px;border:1px solid var(--line);border-radius:20px;background:var(--card);text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.i{width:64px;height:64px;margin:0 auto 20px;display:grid;place-items:center;border-radius:18px;background:rgba(245,158,11,.12);color:var(--warn)}
+.i svg{width:32px;height:32px;animation:p 2.4s ease-in-out infinite}@keyframes p{50%{opacity:.45}}
+h1{margin:0 0 12px;font-size:24px;line-height:1.25}p{margin:0 0 10px;color:var(--muted)}
+.n{margin:18px 0;padding:12px 14px;border-radius:12px;background:rgba(139,92,246,.1);color:var(--text);font-size:14.5px}
+.o{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.b{display:inline-flex;align-items:center;gap:8px;margin-top:16px;font-size:13px;color:var(--muted)}
+.d{width:8px;height:8px;border-radius:50%;background:var(--warn);animation:p 1.2s infinite}
+.l{margin-top:22px;font-weight:800;letter-spacing:.06em;font-size:13px;color:var(--accent)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body><main class="c" role="alert">
+<div class="i"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div>
+<h1>Vaqtinchalik server muammosi</h1>
+<div class="n"><b>Diqqat:</b> bu muammo loyihangizga emas, hostingga tegishli.</div>
+<p>Qisqa fursatda tuzatamiz.</p>
+<p>Kutganingiz uchun rahmat, kamchilik uchun uzr.</p>
+<div class="o">Временная проблема с сервером хостинга — скоро исправим.<br>Temporary hosting server issue — we will fix it shortly.</div>
+<div class="b"><span class="d"></span><span id="t">Sahifa 30 soniyada o'zi yangilanadi</span></div>
+<div class="l">ITC-HOST</div>
+</main><script>let s=30;const t=document.getElementById("t");setInterval(()=>{s--;if(s<=0)location.reload();else t.textContent="Sahifa "+s+" soniyada o'zi yangilanadi"},1000)</script>
+</body></html>"""
+OUTAGE_JS = (
+    "const HTML = " + json.dumps(OUTAGE_HTML) + ";\n"
+    "const MSG = " + json.dumps(f"{OUTAGE_TITLE}. {OUTAGE_TEXT}") + ";\n" + r"""
+function down(req) {
+  const url = new URL(req.url);
+  const accept = req.headers.get("accept") || "";
+  const api = !["GET", "HEAD"].includes(req.method) || url.pathname.startsWith("/api")
+    || (accept.includes("json") && !accept.includes("text/html"));
+  const headers = { "retry-after": "60", "cache-control": "no-store", "x-itc-host": "outage" };
+  if (api) {
+    return new Response(JSON.stringify({ error: "server_unavailable", message: MSG }), {
+      status: 503, headers: { ...headers, "content-type": "application/json; charset=utf-8" } });
+  }
+  return new Response(req.method === "HEAD" ? null : HTML, {
+    status: 503, headers: { ...headers, "content-type": "text/html; charset=utf-8" } });
+}
+
+export default {
+  async fetch(req) {
+    let r;
+    try {
+      r = await fetch(req);
+    } catch (e) {
+      return down(req);  // Cloudflare could not reach the server at all
+    }
+    // 530 = Cloudflare's own "origin unreachable" (tunnel 1033): the hosting is down, not the project
+    if (r.status === 530) return down(req);
+    return r;
+  },
+};
+""")
+
+
+def _outage_hosts(st: dict[str, Any]) -> list[str]:
+    """Project addresses only: never the panel's own domains or the GitHub webhook host."""
+    skip = {x["host"] for x in st.get("sites") or []} | {hooks_host(st), st.get("login_host") or ""}
+    return sorted(h for h in st.get("hosts") or [] if h not in skip)
+
+
+def _zone_of(st: dict[str, Any], host: str) -> str | None:
+    zones = {st.get("domain", ""): st.get("zone_id", ""), **(st.get("zones") or {})}
+    best = max((a for a in zones if a and (host == a or host.endswith("." + a))), key=len, default=None)
+    return zones[best] if best else None
+
+
+def _outage_routes(cf: CF, st: dict[str, Any], enabled: bool) -> dict[str, Any]:
+    """Make the Worker's routes match the project hosts (or remove them all). Never touches routes
+    that belong to another Worker."""
+    want: dict[str, set[str]] = {}
+    if enabled:
+        for h in _outage_hosts(st):
+            zid = _zone_of(st, h)
+            if zid:
+                want.setdefault(zid, set()).add(f"{h}/*")
+    zids = {z for z in [st.get("zone_id"), *(st.get("zones") or {}).values()] if z} | set(want)
+    made, removed, busy = [], [], []
+    for zid in sorted(zids):
+        have = cf.req("GET", f"/zones/{zid}/workers/routes", None) or []
+        ours = {r["pattern"]: r["id"] for r in have if r.get("script") == OUTAGE_SCRIPT}
+        others = {r["pattern"] for r in have if r.get("script") != OUTAGE_SCRIPT}
+        for pat, rid in ours.items():
+            if pat not in want.get(zid, set()):
+                cf.req("DELETE", f"/zones/{zid}/workers/routes/{rid}", None)
+                removed.append(pat)
+        for pat in sorted(want.get(zid, set())):
+            if pat in ours:
+                continue
+            if pat in others:
+                busy.append(pat)  # the user's own Worker already serves it
+                continue
+            cf.req("POST", f"/zones/{zid}/workers/routes",
+                   {"pattern": pat, "script": OUTAGE_SCRIPT, "request_limit_fail_open": True})
+            made.append(pat)
+    return {"routes": sum(len(v) for v in want.values()) - len(busy), "created": made, "removed": removed, "skipped": busy}
+
+
+def set_outage(enabled: bool, requester: Requester | None = None, uploader: Uploader | None = None) -> dict[str, Any]:
+    """Outage page on/off for every project address."""
+    st = load_state()
+    if not st.get("tunnel_id"):
+        raise CFError("avval Cloudflare'ni ulang (Domenlar sahifasi)")
+    cf = CF(_read_secret("api_token"), requester, uploader)
+    acc = st["account_id"]
+    try:
+        if enabled:
+            cf.upload(acc, OUTAGE_SCRIPT, {"main_module": "worker.js", "compatibility_date": "2024-09-23", "bindings": []}, OUTAGE_JS)
+            res = _outage_routes(cf, st, True)
+        else:
+            res = _outage_routes(cf, st, False)
+            try:
+                cf.req("DELETE", f"/accounts/{acc}/workers/scripts/{OUTAGE_SCRIPT}?force=true", None)
+            except CFError as e:
+                if "10007" not in str(e) and "not found" not in str(e).lower():
+                    raise
+    except CFError as e:
+        raise _workers_error(e)
+    if enabled:
+        try:  # the Worker only runs on our routes, never on a public workers.dev address
+            cf.req("POST", f"/accounts/{acc}/workers/scripts/{OUTAGE_SCRIPT}/subdomain", {"enabled": False})
+        except CFError:
+            pass
+    st["outage"] = {"enabled": bool(enabled), "at": int(time.time()), "routes": res["routes"]}
+    save_state(st)
+    return {**outage_status(), **res}
+
+
+def outage_status() -> dict[str, Any]:
+    st = load_state()
+    o = dict(st.get("outage") or {"enabled": False})
+    o.update(configured=bool(st.get("tunnel_id")), hosts=_outage_hosts(st), title=OUTAGE_TITLE, text=OUTAGE_TEXT, html=OUTAGE_HTML)
+    return o
 
 
 def watch_status() -> dict[str, Any]:

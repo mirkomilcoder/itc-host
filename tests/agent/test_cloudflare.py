@@ -384,6 +384,7 @@ class WatchAPI(FakeAPI):
     def __init__(self, workers=True, **kw):
         super().__init__(access=False, **kw)
         self.workers, self.kv, self.uploads, self.cron = workers, [], [], None
+        self.routes: dict = {}
 
     def __call__(self, method, path, body):
         if "/workers/" in path or "/storage/kv/" in path:
@@ -398,12 +399,23 @@ class WatchAPI(FakeAPI):
             if path.endswith("/schedules"):
                 self.cron = body
                 return {}
+            if path.endswith("/workers/routes") and path.startswith("/zones/"):
+                routes = self.routes.setdefault(path, [{"id": "u1", "pattern": "mine.example.uz/*", "script": "user-worker"}])
+                if method == "POST":
+                    routes.append({"id": f"r{len(routes)}", **body})
+                    return routes[-1]
+                return routes
+            if "/workers/routes/" in path and method == "DELETE":
+                base, rid = path.rsplit("/", 1)
+                self.routes[base] = [r for r in self.routes[base] if r["id"] != rid]
+                return {}
             if path.endswith("/subdomain") or method == "DELETE":
                 return {}
         return super().__call__(method, path, body)
 
-    def upload(self, acc, script, metadata):
+    def upload(self, acc, script, metadata, code=None):
         self.uploads.append((acc, script, metadata))
+        self.code = code
         return {}
 
 
@@ -488,3 +500,32 @@ def test_add_domain_to_cloudflare_and_check_nameservers(monkeypatch):
         cfm.check_zone("b" * 32, requester=api)  # another account's zone
     with pytest.raises(CFError):
         cfm.check_zone("../x", requester=api)
+
+
+def test_outage_page_only_on_project_hosts(env):
+    api = WatchAPI()
+    cfm.setup(TOKEN, "example.uz", [], sites=[{"host": "example.uz", "page": "panel"}], requester=api)
+    st = cfm.load_state()
+    st["hosts"] = ["example.uz", "kafe.example.uz", "bot.example.uz", "mine.example.uz", cfm.hooks_host(st)]
+    cfm.save_state(st)
+    out = cfm.set_outage(True, requester=api, uploader=api.upload)
+    assert api.uploads[-1][1] == "itc-host-outage" and "Vaqtinchalik server muammosi" in api.code
+    pats = {r["pattern"]: r for rs in api.routes.values() for r in rs if r["script"] == "itc-host-outage"}
+    # never the panel or the webhook host; a route another Worker owns is left alone
+    assert set(pats) == {"kafe.example.uz/*", "bot.example.uz/*"} and out["skipped"] == ["mine.example.uz/*"]
+    assert all(r["request_limit_fail_open"] for r in pats.values())  # past the free limit sites still open
+    assert out["enabled"] and cfm.outage_status()["hosts"] == ["bot.example.uz", "kafe.example.uz", "mine.example.uz"]
+    st = cfm.load_state()
+    st["hosts"].remove("bot.example.uz")
+    cfm.save_state(st)
+    cfm.set_outage(True, requester=api, uploader=api.upload)  # resync drops the gone project
+    assert {r["pattern"] for rs in api.routes.values() for r in rs if r["script"] == "itc-host-outage"} == {"kafe.example.uz/*"}
+    off = cfm.set_outage(False, requester=api, uploader=api.upload)
+    assert not off["enabled"] and not [r for rs in api.routes.values() for r in rs if r["script"] == "itc-host-outage"]
+    assert any(r["script"] == "user-worker" for rs in api.routes.values() for r in rs)
+
+
+def test_outage_script_shape():
+    js = cfm.OUTAGE_JS
+    assert "r.status === 530" in js and "status: 503" in js and "retry-after" in js
+    assert "server_unavailable" in js and "fetch(req)" in js

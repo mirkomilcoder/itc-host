@@ -620,6 +620,19 @@ def register(api: Any, state: Any) -> None:
         db.add_event("action", "info", "Uzilish ogohlantirishi " + ("yoqildi" if on else "o'chirildi"), "", actor=p.user)
         return res
 
+    @api.route("GET", "/v1/tunnel/outage", role="admin")
+    async def tunnel_outage_get(p: Peer, _q: dict[str, str], _b: Any) -> Any:
+        return await h("tunnel.outage", {}, timeout=15)
+
+    @api.route("POST", "/v1/tunnel/outage", role="admin")
+    async def tunnel_outage_set(p: Peer, _q: dict[str, str], b: Any) -> Any:
+        """Outage page in front of every project address (shown only when the server can't be reached)."""
+        on = bool((b or {}).get("enabled"))
+        res = await h("tunnel.outage", {"enabled": on}, timeout=180)
+        db.add_event("action", "info", "Uzilish sahifasi " + ("yoqildi" if on else "o'chirildi"),
+                     f"{res.get('routes', 0)} ta manzil", actor=p.user)
+        return res
+
     @api.route("POST", "/v1/tunnel/access", role="admin")
     async def tunnel_access(p: Peer, _q: dict[str, str], b: Any) -> Any:
         """Cloudflare Access step in front of the panel on/off (panel setting "2FA")."""

@@ -494,6 +494,14 @@ def v_tunnel_watch(a: dict[str, Any]) -> Any:
                                                  a.get("chats"), str(a.get("name") or "ITC-HOST")))
 
 
+def v_tunnel_outage(a: dict[str, Any]) -> Any:
+    """Outage page in front of every project address; no "enabled" = just the status."""
+    from . import cloudflare
+    if a.get("enabled") is None:
+        return cloudflare.outage_status()
+    return _cf_call(lambda: cloudflare.set_outage(bool(a.get("enabled"))))
+
+
 def v_tunnel_access(a: dict[str, Any]) -> Any:
     from . import cloudflare
     return _cf_call(lambda: cloudflare.set_panel_access(bool(a.get("enabled"))))
@@ -600,6 +608,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "tunnel.hosting": v_tunnel_hosting,
     "tunnel.token": v_tunnel_token,
     "tunnel.watch": v_tunnel_watch,
+    "tunnel.outage": v_tunnel_outage,
     "app.deploykey": v_app_deploykey,
     "app.remote_head": v_app_remote_head,
     "db.create": v_db_create,

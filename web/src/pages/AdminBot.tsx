@@ -3,6 +3,7 @@ import { Bot, ExternalLink, KeyRound, Power, RefreshCw, Send, Trash2, Unplug } f
 import { post } from '../api';
 import { useData } from '../data';
 import { Card, ErrorBox, PageHead, Skel } from '../ui';
+import OutageCard from './OutageCard';
 
 interface BotInfo {
   configured: boolean; enabled: boolean; username: string; name: string; token_hint: string; error: string; linked: number;
@@ -109,6 +110,8 @@ export default function AdminBot() {
           )}
         </Card>
       )}
+
+      <OutageCard />
 
       {b?.configured && (
         <Card title="Xavfli amallar" pad>
