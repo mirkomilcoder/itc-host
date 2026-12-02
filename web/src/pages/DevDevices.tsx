@@ -1,127 +1,177 @@
-import { useState } from 'react';
-import { Clock, Laptop, Monitor, Plus, Terminal } from 'lucide-react';
-import { post, type DeviceKind, type DeviceRequest } from '../api';
+import { useEffect, useState } from 'react';
+import { Apple, Check, CircleCheck, Copy, Laptop, LoaderCircle, Monitor, Plus, SquareTerminal, Terminal, Trash2 } from 'lucide-react';
+import { post, type DeviceOs, type DeviceRequest } from '../api';
 import { ago, useData } from '../data';
-import { Card, DockerChip, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
+import { Card, DockerChip, Empty, ErrorBox, Modal, PageHead, SkelRows, useCopy } from '../ui';
 
-const STATUS_CHIP: Record<DeviceRequest['status'], [string, string]> = {
-  pending: ['chip-mute', 'Kutilmoqda'],
-  approved: ['chip-ok', 'Tasdiqlangan'],
-  rejected: ['chip-bad', 'Rad etilgan'],
+interface Devices { devices: DeviceRequest[]; max: number }
+
+export const OS_LABEL: Record<DeviceOs, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
+export const OS_ICON: Record<DeviceOs, typeof Laptop> = { windows: Monitor, macos: Apple, linux: SquareTerminal };
+const OS_WHERE: Record<DeviceOs, string> = {
+  windows: "PowerShell'da (Start → «PowerShell»)",
+  macos: 'Terminal ilovasida (Python 3 kerak)',
+  linux: 'terminalda (Python 3 kerak)',
 };
-const KIND_LABEL: Record<DeviceKind, string> = { computer: 'Kompyuter', laptop: 'Noutbuk' };
-const KIND_ICON: Record<DeviceKind, typeof Laptop> = { computer: Monitor, laptop: Laptop };
-const KIND_HINT: Record<DeviceKind, string> = { laptop: "Har doim yoningizda olib yuradigan qurilma", computer: "Doim bir joyda turadigan ish/uy kompyuteri" };
-const ERR: Record<string, string> = { label: "Nom kiriting (1–60 belgi)", kind: "Turini tanlang" };
+const OSES: DeviceOs[] = ['windows', 'macos', 'linux'];
+const ERR: Record<string, string> = {
+  label: 'Nom kiriting (1–60 belgi)', os: 'Operatsion tizimni tanlang', too_many: "Ko'pi bilan 5 ta qurilma. Keraksizini o'chiring.",
+};
 const errText = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return ERR[m] || m; };
 
-function AddDevice({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function guessOs(): DeviceOs {
+  const ua = navigator.userAgent;
+  return /Windows/i.test(ua) ? 'windows' : /Mac/i.test(ua) ? 'macos' : 'linux';
+}
+
+/** The one-line install command for that OS: the panel serves the agent script itself. */
+function installCmd(os: DeviceOs, token: string): string {
+  const server = window.location.origin;
+  if (os === 'windows') return `$env:ITC_TOKEN='${token}'; $env:ITC_SERVER='${server}'; irm ${server}/device/agent.ps1 | iex`;
+  return `curl -fsSL ${server}/device/agent.py -o ~/.itc-device-agent.py && ITC_TOKEN=${token} ITC_SERVER=${server} python3 ~/.itc-device-agent.py`;
+}
+
+function Status({ r }: { r: DeviceRequest }) {
+  if (r.status === 'pending') return <span className="chip chip-mute"><LoaderCircle size={13} className="spin" />Kutilmoqda</span>;
+  if (r.online) return <span className="chip chip-ok"><span className="pulse" style={{ width: 7, height: 7 }} />Ulangan</span>;
+  return <span className="chip chip-mute" title={r.last_seen ? `oxirgi aloqa ${ago(r.last_seen)}` : ''}>Oflayn</span>;
+}
+
+/** The command plus a live "waiting → connected" line, so the person sees the moment it works. */
+function CommandBox({ os, token, device }: { os: DeviceOs; token: string; device?: DeviceRequest }) {
+  const [copied, copy] = useCopy();
+  const cmd = installCmd(os, token);
+  const done = device?.status === 'connected' && device.online;
+  return (
+    <>
+      <span className="dim" style={{ fontSize: 12.5 }}>
+        <b>{OS_LABEL[os]}</b> kompyuteringizda {OS_WHERE[os]} shu buyruqni ishga tushiring. Buyruq <b>faqat hozir</b> ko'rinadi
+        va faqat <b>bitta</b> qurilmani ulaydi.
+      </span>
+      <div className="mcp-copy">
+        <code className="mono" style={{ wordBreak: 'break-all' }}>{cmd}</code>
+        <button type="button" className="btn btn-sm tb-ico" aria-label="Buyruqdan nusxa olish" title="Nusxa olish" onClick={() => copy(cmd)}>
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+        </button>
+      </div>
+      {device && (done
+        ? <div className="notice notice-ok" role="status"><CircleCheck size={16} /> Ulandi: {device.hostname || device.label}</div>
+        : <div className="notice" role="status"><LoaderCircle size={16} className="spin" /> Ulanish kutilmoqda… Oynani ochiq qoldiring.</div>)}
+    </>
+  );
+}
+
+function AddDevice({ rows, onClose }: { rows: DeviceRequest[]; onClose: () => void }) {
   const [label, setLabel] = useState('');
-  const [kind, setKind] = useState<DeviceKind>('laptop');
+  const [os, setOs] = useState<DeviceOs>(guessOs);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [made, setMade] = useState<{ id: number; token: string } | null>(null);
   async function save() {
     setBusy(true); setErr('');
-    try { await post('/api/me/devices', { label: label.trim(), kind }); onDone(); }
+    try { setMade(await post<{ id: number; token: string }>('/api/me/devices', { label: label.trim(), os })); }
     catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   }
+  if (made) {
+    return (
+      <Modal title="Qurilmani ulash" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Tayyor</button>}>
+        <CommandBox os={os} token={made.token} device={rows.find((d) => d.id === made.id)} />
+      </Modal>
+    );
+  }
   return (
-    <Modal title="Kompyuter/noutbuk qo'shish" onClose={onClose} footer={<>
+    <Modal title="Qurilma qo'shish" onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Bekor qilish</button>
-      <button className="btn btn-primary" disabled={busy || !label.trim()} onClick={save}><Plus size={17} />{busy ? 'Yuborilmoqda…' : "So'rov yuborish"}</button>
+      <button className="btn btn-primary" disabled={busy || !label.trim()} onClick={save}><Terminal size={17} />{busy ? 'Tayyorlanmoqda…' : 'Ulash'}</button>
     </>}>
       <div className="field">
         <label htmlFor="dev-label">Nomi</label>
-        <input id="dev-label" className="input" placeholder="masalan: Ish noutbukim" autoFocus value={label}
+        <input id="dev-label" className="input" placeholder="masalan: Ish noutbukim" autoFocus value={label} maxLength={60}
                onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && label.trim()) save(); }} />
       </div>
       <div className="field">
-        <span className="label">Turi</span>
-        {(['laptop', 'computer'] as DeviceKind[]).map((k) => {
-          const Icon = KIND_ICON[k];
+        <span className="label">Operatsion tizim</span>
+        {OSES.map((k) => {
+          const Icon = OS_ICON[k];
           return (
             <label key={k} className="radio-card">
-              <input type="radio" name="dev-kind" checked={kind === k} onChange={() => setKind(k)} />
+              <input type="radio" name="dev-os" checked={os === k} onChange={() => setOs(k)} />
               <span className="lp-ico"><Icon size={18} strokeWidth={1.8} /></span>
-              <span><b>{KIND_LABEL[k]}</b><span className="hint" style={{ display: 'block' }}>{KIND_HINT[k]}</span></span>
+              <span><b>{OS_LABEL[k]}</b><span className="hint" style={{ display: 'block' }}>{k === 'windows' ? "PowerShell buyrug'i" : "Terminal buyrug'i (Python 3)"}</span></span>
             </label>
           );
         })}
       </div>
-      <span className="dim" style={{ fontSize: 12.5 }}>Admin tasdiqlagandan keyin ulash yo'riqnomasini olasiz.</span>
       {err && <div className="notice notice-bad" role="alert">{err}</div>}
-    </Modal>
-  );
-}
-
-const SCRIPT_URL = 'https://raw.githubusercontent.com/mirkomilcoder/itc-host/main/agent/mirkomil/device_agent.py';
-
-function InstallModal({ token, onClose }: { token: string; onClose: () => void }) {
-  const server = window.location.origin;
-  const cmd = `curl -fsSL ${SCRIPT_URL} -o itc-device-agent.py && ITC_TOKEN=${token} ITC_SERVER=${server} python3 itc-device-agent.py`;
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try { await navigator.clipboard.writeText(cmd); setCopied(true); } catch { /* clipboard not available */ }
-  }
-  return (
-    <Modal title="O'rnatish buyrug'i" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Yopish</button>}>
-      <span className="dim" style={{ fontSize: 12.5 }}>
-        Bu buyruq <b>faqat hozir</b> ko'rsatiladi. O'z kompyuteringiz yoki noutbukingizda terminal oching
-        (Windows: PowerShell, macOS/Linux: Terminal), Python 3 o'rnatilgan bo'lishi kerak, va shu buyruqni bosing.
-      </span>
-      <pre className="mono" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: 'var(--card-2)',
-                                       border: '1px solid var(--line)', borderRadius: 10, padding: 12, fontSize: 12.5 }}>{cmd}</pre>
-      <button className="btn btn-sm" onClick={copy}>{copied ? 'Nusxalandi' : 'Nusxalash'}</button>
-      <span className="dim" style={{ fontSize: 12.5, display: 'block' }}>Skript oynani ochiq qoldiradi va har 30 soniyada "men onlaynman" deb xabar beradi.</span>
     </Modal>
   );
 }
 
 export default function DevDevices() {
-  const list = useData<{ devices: DeviceRequest[] }>('/api/me/devices', undefined, 30000);
+  const list = useData<Devices>('/api/me/devices', undefined, 30000);
   const [adding, setAdding] = useState(false);
-  const [token, setToken] = useState<string | null>(null);
+  const [again, setAgain] = useState<{ id: number; os: DeviceOs; token: string } | null>(null);
   const [err, setErr] = useState('');
   const rows = list.data?.devices || [];
-  async function getInstallCmd(id: number) {
+  const max = list.data?.max ?? 5;
+  const full = rows.length >= max;
+  const waiting = adding || again !== null;
+  const reload = list.reload;
+  useEffect(() => {  // while a command is on screen, look for the agent's first heartbeat every 3 s
+    if (!waiting) return;
+    const t = setInterval(reload, 3000);
+    return () => clearInterval(t);
+  }, [waiting, reload]);
+  async function newCommand(r: DeviceRequest) {
     setErr('');
-    try { setToken((await post<{ token: string }>(`/api/me/devices/${id}/token`)).token); }
-    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    try { setAgain({ id: r.id, os: r.kind, token: (await post<{ token: string }>(`/api/me/devices/${r.id}/token`)).token }); }
+    catch (e) { setErr(errText(e)); }
+  }
+  async function remove(r: DeviceRequest) {
+    if (!confirm(`«${r.label}» o'chirilsinmi? Undagi agent darhol uziladi.`)) return;
+    setErr('');
+    try { await post(`/api/me/devices/${r.id}/delete`); } catch (e) { setErr(errText(e)); } finally { list.reload(); }
   }
   return (
     <>
-      <PageHead icon={Laptop} title="Qurilmalarim" sub="O'zingizning kompyuter yoki noutbukingizni ulash uchun so'rov yuboring">
-        <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={18} />Qurilma qo'shish</button>
+      <PageHead icon={Laptop} title="Qurilmalarim" sub={`O'z kompyuter yoki noutbukingizni ulang · ko'pi bilan ${max} ta`}>
+        <button className="btn btn-primary" disabled={!list.data || full} title={full ? `Ko'pi bilan ${max} ta qurilma` : ''} onClick={() => setAdding(true)}>
+          <Plus size={18} />Qurilma qo'shish
+        </button>
       </PageHead>
       {err && <div className="notice notice-bad" role="alert">{err}</div>}
       {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
-      <Card title={`So'rovlarim${list.data ? ` · ${rows.length}` : ''}`}>
+      <Card title={`Qurilmalar${list.data ? ` · ${rows.length} / ${max}` : ''}`}>
         {!list.data ? <SkelRows n={2} h={48} /> : rows.length === 0 ? (
-          <Empty icon={Clock} title="Hali so'rov yo'q"><button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={17} />Birinchi qurilmani qo'shish</button></Empty>
+          <Empty icon={Laptop} title="Hali qurilma yo'q"><button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={17} />Birinchi qurilmani ulash</button></Empty>
         ) : rows.map((r) => {
-          const [cls, text] = STATUS_CHIP[r.status];
+          const Icon = OS_ICON[r.kind] || Laptop;
           return (
             <div key={r.id} className="row-line" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, padding: '14px 20px' }}>
-              <span className="grow">
-                <b style={{ display: 'block' }}>{r.label} {r.online && <span className="chip chip-ok" style={{ marginLeft: 6 }}><span className="pulse" style={{ width: 7, height: 7 }} />Onlayn</span>}</b>
+              <span className="lp-ico"><Icon size={18} strokeWidth={1.8} /></span>
+              <span className="grow" style={{ minWidth: 160 }}>
+                <b style={{ display: 'block' }}>{r.label}</b>
                 <span className="dim" style={{ fontSize: 12.5 }}>
-                  {KIND_LABEL[r.kind]} · so'ralgan {ago(r.created_at)}
+                  {OS_LABEL[r.kind] || r.kind} · qo'shilgan {ago(r.created_at)}
                   {r.hostname && ` · ${r.hostname}`}
-                  {!r.online && r.last_seen && ` · oxirgi aloqa ${ago(r.last_seen)}`}
                 </span>
                 {r.metrics?.docker?.error && <span className="dim" style={{ fontSize: 12.5, color: 'var(--bad-text)', display: 'block' }}>Docker xatosi: {r.metrics.docker.error}</span>}
               </span>
-              <span className={`chip ${cls}`}>{text}</span>
-              {r.status === 'approved' && <DockerChip docker={r.metrics?.docker} />}
-              {r.status === 'approved' && (
-                <button className="btn btn-sm" onClick={() => getInstallCmd(r.id)}><Terminal size={14} />O'rnatish buyrug'i</button>
-              )}
+              <Status r={r} />
+              {r.status === 'connected' && <DockerChip docker={r.metrics?.docker} />}
+              <button className="btn btn-sm" onClick={() => newCommand(r)}><Terminal size={14} />{r.status === 'pending' ? 'Buyruq' : 'Qayta ulash'}</button>
+              <button className="btn btn-danger-ghost btn-sm" onClick={() => remove(r)} aria-label={`${r.label} qurilmasini o'chirish`}><Trash2 size={15} /></button>
             </div>
           );
         })}
       </Card>
-      {adding && <AddDevice onClose={() => setAdding(false)} onDone={() => { setAdding(false); list.reload(); }} />}
-      {token && <InstallModal token={token} onClose={() => setToken(null)} />}
+      {adding && <AddDevice rows={rows} onClose={() => { setAdding(false); list.reload(); }} />}
+      {again && (
+        <Modal title="Ulash buyrug'i" onClose={() => setAgain(null)} footer={<button className="btn btn-primary" onClick={() => setAgain(null)}>Tayyor</button>}>
+          <CommandBox os={again.os} token={again.token} device={rows.find((d) => d.id === again.id)} />
+          <span className="dim" style={{ fontSize: 12.5 }}>Eski buyruq endi ishlamaydi. Qurilma ulangan bo'lsa, faqat o'sha kompyuterning o'zida qayta ulanadi.</span>
+        </Modal>
+      )}
     </>
   );
 }

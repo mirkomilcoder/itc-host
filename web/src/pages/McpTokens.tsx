@@ -14,11 +14,14 @@ const SCOPE: Record<string, [string, string]> = {
 };
 const ERR: Record<string, string> = { too_many: "Ko'pi bilan 5 ta token. Keraksizini o'chiring.", name: 'Nom yozing', scope: "Ruxsat turini tanlang" };
 
+const CLIENTS = ['Claude Code', 'Codex'] as const;
+type Client = typeof CLIENTS[number];
+
 function CopyLine({ text, label }: { text: string; label: string }) {
   const [ok, copy] = useCopy();
   return (
     <div className="mcp-copy">
-      <code className="mono">{text}</code>
+      <code className="mono" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{text}</code>
       <button type="button" className="btn btn-sm tb-ico" aria-label={label} title={label} onClick={() => copy(text)}>
         {ok ? <Check size={14} /> : <Copy size={14} />}
       </button>
@@ -33,6 +36,9 @@ function NewToken({ d, onClose, onMade }: { d: Tokens; onClose: () => void; onMa
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [made, setMade] = useState<{ token: string; url: string } | null>(null);
+  const [client, setClient] = useState<Client>('Claude Code');
+  const [win, setWin] = useState(() => /Windows/i.test(navigator.userAgent));
+  const [shell, setShell] = useState<'zsh' | 'bash'>(() => (/Mac/i.test(navigator.userAgent) ? 'zsh' : 'bash'));
   async function create() {
     setBusy(true); setErr(null);
     try { setMade(await post<{ token: string; url: string }>('/api/me/mcp-tokens', { name: name.trim(), scope, days })); onMade(); }
@@ -40,15 +46,33 @@ function NewToken({ d, onClose, onMade }: { d: Tokens; onClose: () => void; onMa
     finally { setBusy(false); }
   }
   if (made) {
-    const cmd = `claude mcp add --transport http itc-host ${made.url} --header "Authorization: Bearer ${made.token}"`;
+    const claude = `claude mcp add --transport http itc-host ${made.url} --header "Authorization: Bearer ${made.token}"`;
+    // Codex takes no literal header: it reads the bearer token from the environment variable it is told
+    const codexAdd = `codex mcp add itc-host --url ${made.url} --bearer-token-env-var ITC_HOST_TOKEN`;
+    const codexEnv = win ? `setx ITC_HOST_TOKEN "${made.token}"` : `echo 'export ITC_HOST_TOKEN=${made.token}' >> ~/.${shell}rc`;
     return (
       <Modal title="Token tayyor" onClose={onClose}>
         <div className="notice notice-warn" role="status">Token faqat hozir ko'rinadi — nusxa oling. Serverda uning faqat xeshi saqlanadi.</div>
-        <span className="hint">Terminalda Claude Code'ga ulang:</span>
-        <CopyLine text={cmd} label="Buyruqdan nusxa olish" />
+        <div className="chips" role="tablist" aria-label="AI agent">
+          {CLIENTS.map((c) => <button key={c} type="button" role="tab" aria-selected={client === c} aria-pressed={client === c} onClick={() => setClient(c)}>{c}</button>)}
+        </div>
+        {client === 'Claude Code' ? <>
+          <span className="hint">Terminalda Claude Code'ga ulang:</span>
+          <CopyLine text={claude} label="Buyruqdan nusxa olish" />
+        </> : <>
+          <span className="hint">1. Tokenni o'zgaruvchiga yozing ({win ? 'PowerShell' : 'Terminal'}), keyin terminalni qayta oching:</span>
+          <div className="chips">
+            <button type="button" aria-pressed={win} onClick={() => setWin(true)}>Windows</button>
+            <button type="button" aria-pressed={!win && shell === 'zsh'} onClick={() => { setWin(false); setShell('zsh'); }}>macOS (zsh)</button>
+            <button type="button" aria-pressed={!win && shell === 'bash'} onClick={() => { setWin(false); setShell('bash'); }}>Linux (bash)</button>
+          </div>
+          <CopyLine text={codexEnv} label="Buyruqdan nusxa olish" />
+          <span className="hint">2. Yangi terminalda Codex'ga ulang:</span>
+          <CopyLine text={codexAdd} label="Buyruqdan nusxa olish" />
+        </>}
         <span className="hint">Yoki faqat token:</span>
         <CopyLine text={made.token} label="Tokendan nusxa olish" />
-        <span className="hint">Keyin Claude Code'da: <span className="mono">«itc-host servislarimni ko'rsat»</span>, <span className="mono">«my-shop logini tekshir va xatoni tuzat»</span>.</span>
+        <span className="hint">Keyin {client}'da: <span className="mono">«itc-host servislarimni ko'rsat»</span>, <span className="mono">«my-shop logini tekshir va xatoni tuzat»</span>.</span>
         <button className="btn btn-primary" style={{ alignSelf: 'flex-end' }} onClick={onClose}>Tayyor</button>
       </Modal>
     );
@@ -74,21 +98,21 @@ function NewToken({ d, onClose, onMade }: { d: Tokens; onClose: () => void; onMa
   );
 }
 
-/** Claude Code (MCP): personal tokens that let an AI client manage the person's own services. */
+/** MCP for Claude Code and Codex: personal tokens that let an AI client manage the person's own services. */
 export default function McpTokens() {
   const t = useData<Tokens>('/api/me/mcp-tokens');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const d = t.data;
   async function revoke(x: Token) {
-    if (!confirm(`«${x.name}» tokeni o'chirilsinmi? U bilan ulangan Claude Code darhol uziladi.`)) return;
+    if (!confirm(`«${x.name}» tokeni o'chirilsinmi? U bilan ulangan Claude Code yoki Codex darhol uziladi.`)) return;
     setBusy(x.id);
     try { await post(`/api/me/mcp-tokens/${x.id}/revoke`); } finally { setBusy(null); t.reload(); }
   }
   return (
-    <section id="ac-mcp" className="card ac-card" aria-label="Claude Code (MCP)">
+    <section id="ac-mcp" className="card ac-card" aria-label="Claude Code va Codex (MCP)">
       <div className="ac-row">
-        <div><h2>Claude Code (MCP)</h2><p>Claude Code'ni panelga ulang: servislaringizni ko'radi, loglarni o'qiydi, deploy qiladi va xatolarni tuzatadi.</p></div>
+        <div><h2>Claude Code va Codex (MCP)</h2><p>Claude Code yoki Codex'ni panelga ulang: servislaringizni ko'radi, loglarni o'qiydi, deploy qiladi va xatolarni tuzatadi.</p></div>
         <button className="btn btn-primary" disabled={!d} onClick={() => setOpen(true)}><Plus size={15} />Token</button>
       </div>
       <div className="mcp-safe">

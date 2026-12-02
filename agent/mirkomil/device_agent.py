@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""ITC Host device agent: runs on YOUR OWN computer/laptop (Windows, macOS or Linux) once the
-server's owner has approved your device in the panel. Stdlib only — nothing else to install.
+"""ITC Host device agent for macOS and Linux (Windows has device_agent.ps1): runs on YOUR OWN
+computer once you add it in the panel ("Qurilmalarim"). Stdlib only — nothing else to install.
 
-    ITC_TOKEN=itc_device_... ITC_SERVER=https://panel.example.com python3 device_agent.py
-    python3 device_agent.py --token itc_device_... --server https://panel.example.com
+    curl -fsSL https://panel.example.com/device/agent.py -o ~/.itc-device-agent.py
+    ITC_TOKEN=itc_device_... ITC_SERVER=https://panel.example.com python3 ~/.itc-device-agent.py
+
+One token = one computer: the first heartbeat binds the token to this machine's id (kept in
+~/.itc-device-id, shared with the PowerShell agent); the server refuses it from anywhere else.
 
 Sends a heartbeat (hostname, OS, rough load) every 30 seconds so the panel shows this device as
 online. Runs in the foreground; Ctrl+C to stop. Does not install itself as a startup service —
@@ -29,9 +32,25 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
+from pathlib import Path
 
 INTERVAL = 30
 DOCKER_DOWNLOAD = "https://www.docker.com/products/docker-desktop"
+ID_FILE = Path.home() / ".itc-device-id"
+
+
+def machine_id(path: Path = ID_FILE) -> str:
+    """This computer's id for the server's one-token-one-device rule: made once, then reused."""
+    try:
+        mid = path.read_text().strip()
+        if 8 <= len(mid) <= 64:
+            return mid
+    except OSError:
+        pass
+    mid = str(uuid.uuid4())
+    path.write_text(mid)
+    return mid
 
 
 def collect_metrics() -> dict:
@@ -82,8 +101,9 @@ def install_docker() -> str | None:
     return f"Bu OS'da ({system}) avtomatik o'rnatib bo'lmaydi — qo'lda o'rnating: {DOCKER_DOWNLOAD}"
 
 
-def heartbeat(server: str, token: str, docker: dict) -> None:
+def heartbeat(server: str, token: str, mid: str, docker: dict) -> None:
     body = json.dumps({
+        "machine_id": mid,
         "hostname": socket.gethostname(),
         "os": platform.platform(),
         "metrics": {**collect_metrics(), "docker": docker},
@@ -104,6 +124,7 @@ def main(argv: list[str] | None = None) -> None:
     if not args.token or not args.server:
         sys.exit("ITC_TOKEN va ITC_SERVER kerak (yoki --token / --server)")
     print(f"ITC Host device agent: {socket.gethostname()} -> {args.server}")
+    mid = machine_id()
     docker = docker_status()
     if not docker["installed"]:
         print("Docker topilmadi, o'rnatishga harakat qilinmoqda…")
@@ -111,12 +132,20 @@ def main(argv: list[str] | None = None) -> None:
         if msg:
             print(msg)
         docker = docker_status()
+    told = False
     while True:
         try:
-            heartbeat(args.server, args.token, docker)
+            heartbeat(args.server, args.token, mid, docker)
+            if not told:
+                print("Ulandi. Panelda qurilma «Ulangan» bo'ladi. Oynani yopmang (Ctrl+C — to'xtatish).")
+                told = True
             docker = docker_status()  # pick up "started it manually" / "it crashed" without reinstalling
         except urllib.error.HTTPError as e:
-            print(f"server rad etdi ({e.code}) — token bekor qilingan bo'lishi mumkin", file=sys.stderr)
+            if e.code == 401:
+                sys.exit("Token bekor qilingan yoki qurilma o'chirilgan — panelda yangi buyruq oling.")
+            if e.code == 409:
+                sys.exit("Bu token boshqa qurilmaga ulangan. Bitta token = bitta qurilma: panelda yangi qurilma qo'shing.")
+            print(f"server rad etdi ({e.code})", file=sys.stderr)
         except (urllib.error.URLError, OSError) as e:
             print(f"ulanib bo'lmadi: {e}", file=sys.stderr)
         time.sleep(INTERVAL)

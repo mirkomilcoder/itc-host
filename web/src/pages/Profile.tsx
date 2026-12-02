@@ -26,7 +26,7 @@ const MODES: [ThemePref, string, string][] = [
   ['light', "Yorug'", 'linear-gradient(135deg,#FFFFFF 50%,#F1F1F4 50%)'],
   ['system', "Tizim bo'yicha", 'linear-gradient(135deg,#0A0A0D 50%,#FFFFFF 50%)'],
 ];
-const SECTIONS: [string, string][] = [['profil', 'Profil'], ['ulanishlar', 'Ulanishlar'], ['mcp', 'Claude Code (MCP)'], ['korinish', "Ko'rinish"], ['sessiyalar', 'Sessiyalar']];
+const SECTIONS: [string, string][] = [['profil', 'Profil'], ['ulanishlar', 'Ulanishlar'], ['mcp', 'Claude Code / Codex (MCP)'], ['korinish', "Ko'rinish"], ['sessiyalar', 'Sessiyalar']];
 
 function device(ua: string): [string, typeof Laptop] {
   const mobile = /iPhone|iPad|Android|Mobile/i.test(ua);

@@ -252,25 +252,47 @@ def test_device_heartbeat_bearer_auth(tmp_path):
     async def s(app, c):
         tok, csrf = login(app)
         ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
-        r = await c.post("/api/me/devices", cookies=ck, headers=h, json={"label": "Ish noutbuki", "kind": "laptop"})
-        rid = (await r.json())["id"]
+        r = await c.post("/api/me/devices", cookies=ck, headers=h, json={"label": "Ish noutbuki", "os": "windows"})
+        body = await r.json()
+        rid, token = body["id"], body["token"]
+        assert token.startswith("itc_device_")
+        devs = (await (await c.get("/api/me/devices", cookies=ck)).json())
+        assert devs["max"] == 5 and devs["devices"][0]["status"] == "pending"
         r = await c.post("/api/device/heartbeat", json={"hostname": "x"})
         assert r.status == 401  # no bearer token at all
         r = await c.post("/api/device/heartbeat", cookies=ck, json={"hostname": "x"})
         assert r.status == 401  # a browser session is not a device token
-        r = await c.post(f"/api/me/devices/{rid}/token", cookies=ck, headers=h)
-        assert r.status == 404  # still pending: nothing to pair yet
-        app[gw.K_DEVICES].decide(rid, "approved", "mirkomilcoder")
-        r = await c.post(f"/api/me/devices/{rid}/token", cookies=ck, headers=h)
-        token = (await r.json())["token"]
-        assert token.startswith("itc_device_")
         r = await c.post("/api/device/heartbeat", headers={"Authorization": "Bearer wrong"}, json={"hostname": "x"})
         assert r.status == 401
-        r = await c.post("/api/device/heartbeat", headers={"Authorization": "Bearer " + token},
-                         json={"hostname": "mbp.local", "os": "macOS", "metrics": {"cpu_pct": 10}})
+        bearer = {"Authorization": "Bearer " + token}
+        mid = "0b8f6a52-1111-4c55-9d7e-3a3a3a3a3a3a"
+        r = await c.post("/api/device/heartbeat", headers=bearer,
+                         json={"machine_id": mid, "hostname": "DESKTOP-1", "os": "Windows 11", "metrics": {"cpu_count": 8}})
         assert r.status == 200
-        r = await c.get("/api/session", headers={"Authorization": "Bearer " + token})
+        r = await c.post("/api/device/heartbeat", headers=bearer,
+                         json={"machine_id": "7c1d2e3f-2222-4c55-9d7e-4b4b4b4b4b4b", "hostname": "other"})
+        assert r.status == 409  # one token = one device
+        r = await c.get("/api/session", headers=bearer)
         assert r.status == 401  # a device token opens nothing else
         devs = (await (await c.get("/api/me/devices", cookies=ck)).json())["devices"]
-        assert devs[0]["hostname"] == "mbp.local" and devs[0]["online"] is True
+        assert devs[0]["hostname"] == "DESKTOP-1" and devs[0]["status"] == "connected" and devs[0]["online"] is True
+        r = await c.post(f"/api/me/devices/{rid}/delete", cookies=ck, headers=h)
+        assert r.status == 200
+        r = await c.post("/api/device/heartbeat", headers=bearer, json={"machine_id": mid})
+        assert r.status == 401  # deleted: the agent is cut off
+    run(tmp_path, s)
+
+
+def test_device_limit_and_agent_scripts(tmp_path):
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        for i in range(5):
+            r = await c.post("/api/me/devices", cookies=ck, headers=h, json={"label": f"PC {i}", "os": "linux"})
+            assert r.status == 200
+        r = await c.post("/api/me/devices", cookies=ck, headers=h, json={"label": "PC 6", "os": "linux"})
+        assert r.status == 409 and (await r.json())["error"] == "too_many"
+        for name, needle in (("agent.ps1", "Invoke-RestMethod"), ("agent.py", "def heartbeat")):
+            r = await c.get(f"/device/{name}")  # public: the install command needs no session
+            assert r.status == 200 and needle in await r.text()
     run(tmp_path, s)

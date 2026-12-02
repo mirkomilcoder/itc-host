@@ -18,14 +18,15 @@ export const PERMS: [Perm, string, string][] = [
   ['bot', 'Telegram bot', 'Bot tokeni va ogohlantirishlar'],
   ['audit', 'Faoliyat jurnali', 'Kim nima qilganini ko\'rish'],
   ['sessions', 'Sessiyalar', 'Serverdagi kirishlar va foydalanuvchilar'],
-  ['devices', 'Qurilmalar', "Qurilma qo'shish so'rovlarini tasdiqlash"],
+  ['devices', 'Qurilmalar', "Dasturchilar ulagan qurilmalarni ko'rish va o'chirish"],
 ];
-export type DeviceKind = 'computer' | 'laptop';
-export type DeviceStatus = 'pending' | 'approved' | 'rejected';
+export type DeviceOs = 'windows' | 'macos' | 'linux';
+/** pending: added, its agent has not called in yet; connected: bound to one computer */
+export type DeviceStatus = 'pending' | 'connected';
 export interface DeviceMetrics { cpu_count?: number; load1?: number; docker?: { installed: boolean; running: boolean; error: string | null } }
 export interface DeviceRequest {
-  id: number; gh_id: number; login: string; name: string; avatar: string; label: string; kind: DeviceKind;
-  status: DeviceStatus; created_at: number; decided_by: string | null; decided_at: number | null;
+  id: number; gh_id: number; login: string; name: string; avatar: string; label: string; kind: DeviceOs;
+  status: DeviceStatus; created_at: number;
   hostname: string | null; os_name: string | null; metrics: DeviceMetrics | null;
   last_seen: number | null; connected_at: number | null; online: boolean;
 }

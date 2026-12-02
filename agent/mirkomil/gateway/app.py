@@ -24,6 +24,7 @@ from urllib.parse import urlencode
 from aiohttp import BasicAuth, ClientSession, ClientTimeout, UnixConnector, web
 
 from . import config as cfgmod
+from . import devices as devmod
 from .guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
 from .devices import Devices
 from .ghlink import GitHubLinks
@@ -1736,52 +1737,60 @@ async def admin_delete_user(req: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
-# ---------------------------------------------------------------- devices (phase 1: request + approve, no agent yet)
+# ---------------------------------------------------------------- devices (a developer's own computers)
+
+AGENT_SCRIPTS = {"agent.py": ("device_agent.py", "text/x-python"), "agent.ps1": ("device_agent.ps1", "text/plain")}
+
 
 async def api_me_devices(req: web.Request) -> web.Response:
-    return web.json_response({"devices": req.app[K_DEVICES].mine(req[K_SESS].gh_id)})
+    return web.json_response({"devices": req.app[K_DEVICES].mine(req[K_SESS].gh_id), "max": devmod.MAX_PER_USER})
 
 
 async def api_me_devices_create(req: web.Request) -> web.Response:
+    """Pick the OS, get the install command's token at once; the device stays pending until it calls in."""
     doc = await _json(req)
     s: Session = req[K_SESS]
     try:
-        rid = req.app[K_DEVICES].request(s.gh_id, s.login, s.name, s.avatar,
-                                         str(doc.get("label", "")), str(doc.get("kind", "")))
+        rid, token = req.app[K_DEVICES].add(s.gh_id, s.login, s.name, s.avatar,
+                                            str(doc.get("label", "")), str(doc.get("os", "")))
     except ValueError as e:
-        raise jerr(web.HTTPBadRequest, str(e))
-    audit(req, "device.request", str(rid), str(doc.get("label", ""))[:200])
-    return web.json_response({"ok": True, "id": rid})
+        raise jerr(web.HTTPConflict if str(e) == "too_many" else web.HTTPBadRequest, str(e))
+    audit(req, "device.add", str(rid), str(doc.get("label", ""))[:200])
+    resp = web.json_response({"ok": True, "id": rid, "token": token})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+async def api_me_device_token(req: web.Request) -> web.Response:
+    """A fresh pairing token for one's own device (the old one dies; the machine binding stays)."""
+    req_id = int(req.match_info["id"])
+    token = req.app[K_DEVICES].issue_token(req_id, req[K_SESS].gh_id)
+    if token is None:
+        raise jerr(web.HTTPNotFound, "device")
+    audit(req, "device.token", str(req_id))
+    resp = web.json_response({"ok": True, "token": token})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+async def api_me_device_delete(req: web.Request) -> web.Response:
+    req_id = int(req.match_info["id"])
+    if not req.app[K_DEVICES].delete(req_id, req[K_SESS].gh_id):
+        raise jerr(web.HTTPNotFound, "device")
+    audit(req, "device.delete", str(req_id))
+    return web.json_response({"ok": True})
 
 
 async def admin_devices(req: web.Request) -> web.Response:
     return web.json_response({"devices": req.app[K_DEVICES].all()})
 
 
-async def _admin_device_decide(req: web.Request, status: str) -> web.Response:
+async def admin_device_delete(req: web.Request) -> web.Response:
     req_id = int(req.match_info["id"])
-    if not req.app[K_DEVICES].decide(req_id, status, req[K_SESS].login):
-        raise jerr(web.HTTPNotFound, "request")
-    audit(req, "device." + status, str(req_id))
-    return web.json_response({"ok": True})
-
-
-async def admin_device_approve(req: web.Request) -> web.Response:
-    return await _admin_device_decide(req, "approved")
-
-
-async def admin_device_reject(req: web.Request) -> web.Response:
-    return await _admin_device_decide(req, "rejected")
-
-
-async def api_me_device_token(req: web.Request) -> web.Response:
-    """A fresh one-time pairing token for the agent script, once the owner has approved the device."""
-    req_id = int(req.match_info["id"])
-    token = req.app[K_DEVICES].issue_token(req_id, req[K_SESS].gh_id)
-    if token is None:
+    if not req.app[K_DEVICES].delete(req_id):
         raise jerr(web.HTTPNotFound, "device")
-    audit(req, "device.token", str(req_id))
-    return web.json_response({"ok": True, "token": token})
+    audit(req, "device.delete", str(req_id))
+    return web.json_response({"ok": True})
 
 
 async def api_device_heartbeat(req: web.Request) -> web.Response:
@@ -1789,9 +1798,18 @@ async def api_device_heartbeat(req: web.Request) -> web.Response:
     doc = await _json(req)
     dev = req[K_DEVICE]
     metrics = doc.get("metrics")
-    req.app[K_DEVICES].heartbeat(dev["id"], str(doc.get("hostname", ""))[:120], str(doc.get("os", ""))[:40],
-                                 metrics if isinstance(metrics, dict) else {})
+    err = req.app[K_DEVICES].heartbeat(dev["id"], str(doc.get("machine_id", "")), str(doc.get("hostname", ""))[:120],
+                                       str(doc.get("os", ""))[:40], metrics if isinstance(metrics, dict) else {})
+    if err:
+        raise jerr(web.HTTPConflict if err == "other_device" else web.HTTPBadRequest, err)
     return web.json_response({"ok": True})
+
+
+async def device_agent_script(req: web.Request) -> web.Response:
+    """The agent script itself, so the install command needs nothing but this panel's address."""
+    fname, ctype = AGENT_SCRIPTS[req.match_info["name"]]
+    body = (Path(__file__).resolve().parent.parent / fname).read_text(encoding="utf-8")
+    return web.Response(text=body, content_type=ctype, headers={"Cache-Control": "no-cache"})
 
 
 # ---------------------------------------------------------------- developer environment (itc-devenv, root)
@@ -2501,10 +2519,11 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/me/devices", api_me_devices)
     r.add_post("/api/me/devices", api_me_devices_create)
     r.add_post("/api/me/devices/{id:[0-9]+}/token", api_me_device_token)
+    r.add_post("/api/me/devices/{id:[0-9]+}/delete", api_me_device_delete)
     r.add_get("/api/admin/devices", admin_devices)
-    r.add_post("/api/admin/devices/{id:[0-9]+}/approve", admin_device_approve)
-    r.add_post("/api/admin/devices/{id:[0-9]+}/reject", admin_device_reject)
+    r.add_post("/api/admin/devices/{id:[0-9]+}/delete", admin_device_delete)
     r.add_post("/api/device/heartbeat", api_device_heartbeat)
+    r.add_get(r"/device/{name:agent\.(?:py|ps1)}", device_agent_script)
     r.add_get("/api/me/sessions", api_me_sessions)
     r.add_get("/api/me/github", api_me_github)
     r.add_get("/api/me/github/repos", api_me_github_repos)
