@@ -161,7 +161,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   const K = KINDS[a ? kindOf(a) : 'web'];
   const items: SubItem[] = [['overview', 'Umumiy', LayoutDashboard], ['deployments', 'Deploylar', Rocket], ['logs', 'Loglar', FileText]];
   const manage: SubItem[] = [];
-  if (isOwner) manage.push(['variables', 'Environment', KeyRound]);
+  if (isOwner && !a?.env_admin?.hidden) manage.push(['variables', 'Environment', KeyRound]);
   manage.push(['domains', 'Domenlar', Globe]);
   const shellOk = canDeploy && !a?.env_admin?.hidden; // the shell's `env` would show what the owner keeps private
   if (canDeploy) manage.push(['files', 'Fayllar', FolderOpen], ['data', "Ma'lumotlar", DbIcon]);
@@ -218,7 +218,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
           {tab === 'overview' && <Overview c={ctx} />}
           {tab === 'deployments' && (sub ? <DeploymentDetail c={ctx} id={sub} /> : <Deployments c={ctx} />)}
           {tab === 'logs' && <RuntimeLogs c={ctx} />}
-          {tab === 'variables' && <Variables c={ctx} />}
+          {tab === 'variables' && !a?.env_admin?.hidden && <Variables c={ctx} />}
           {tab === 'domains' && <ProjectDomains c={ctx} />}
           {tab === 'files' && (
             <Suspense fallback={<SkelRows n={6} />}>
@@ -237,7 +237,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   }
   // Railway's service panel: name and actions on top, a few plain tabs, the content under them
   const ptabs: SubItem[] = [['deployments', 'Deploylar', Rocket]];
-  if (isOwner) ptabs.push(['variables', "O'zgaruvchilar", KeyRound]);
+  if (isOwner && !a?.env_admin?.hidden) ptabs.push(['variables', "O'zgaruvchilar", KeyRound]);
   ptabs.push(['logs', 'Loglar', FileText], ['metrics', 'Metrikalar', Gauge]);
   if (canDeploy) ptabs.push(['data', "Ma'lumotlar", DbIcon]);
   if (canDeploy && !a?.env_admin?.hidden) ptabs.push(['terminal', 'Konsol', SquareTerminal]);
@@ -274,7 +274,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
             {tab === 'deployments' && <PanelDeploys c={ctx} />}
             {tab === 'metrics' && <PanelMetrics c={ctx} />}
             {tab === 'logs' && <RuntimeLogs c={ctx} embedded />}
-            {tab === 'variables' && isOwner && <Variables c={ctx} />}
+            {tab === 'variables' && isOwner && !a?.env_admin?.hidden && <Variables c={ctx} />}
             {tab === 'data' && canDeploy && <Suspense fallback={<SkelRows n={4} />}><ProjectData app={name} isOwner={isOwner && !a?.env_admin?.hidden} /></Suspense>}
             {tab === 'terminal' && canDeploy && <Suspense fallback={<SkelRows n={4} />}><ProjectTerminal app={name} /></Suspense>}
             {tab === 'settings' && isOwner && <ProjectSettings c={ctx} />}

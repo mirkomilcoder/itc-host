@@ -590,3 +590,14 @@ button.ad-kpi:hover { border-color: var(--line-2); transform: translateY(-1px); 
 .env-private svg { color: var(--muted); }
 .env-acc .env-acc-row + .env-acc-row { border-top: 1px solid var(--line); }
 .env-acc-note { margin: 0; padding: 10px 16px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.55; }
+
+/* Profile → Claude Code (MCP) tokens */
+.mcp-safe { display: flex; gap: 10px; align-items: flex-start; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); color: var(--text-2); font-size: 12.5px; line-height: 1.55; }
+.mcp-safe svg { flex: none; margin-top: 2px; color: var(--ok-text); }
+.mcp-scopes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mcp-scope { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); color: var(--text-2); font-size: 12px; line-height: 1.45; }
+.mcp-scope b { color: var(--text); font-size: 13.5px; }
+.mcp-scope.on { border-color: var(--accent, #7c5cff); box-shadow: 0 0 0 1px var(--accent, #7c5cff) inset; }
+.mcp-copy { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--inset); }
+.mcp-copy code { flex: 1; min-width: 0; font-size: 12px; line-height: 1.5; word-break: break-all; white-space: pre-wrap; }
+@media (max-width: 640px) { .mcp-scopes { grid-template-columns: 1fr; } }

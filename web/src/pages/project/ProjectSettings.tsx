@@ -185,7 +185,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
         {q && <button className="linkish" onClick={() => setQ('')}>Tozalash</button>}
       </div>
       <nav className="settings-nav" aria-label="Sozlamalar bo'limlari">
-        {SECTIONS.map(([k, l, Icon]) => (
+        {SECTIONS.filter(([k]) => k !== 'env' || !a.env_admin?.hidden).map(([k, l, Icon]) => (
           <a key={k} href={`#s-${k}`} aria-current={cur === k ? 'true' : undefined} className={`${k === 'danger' ? 'danger' : ''}${hidden.includes(k) ? ' off' : ''}`}
             onClick={(e) => { e.preventDefault(); goTo(k); }}><Icon size={16} strokeWidth={1.9} /><span>{l}</span></a>
         ))}
@@ -254,9 +254,9 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
           <p className="hint" style={{ margin: '10px 0 0' }}>Konteyner RAM chegarasidan oshsa, Docker uni qayta ishga tushiradi. Yangi reja keyingi deploydan kuchga kiradi.</p>
         </Block></div>
 
-        <div id="s-env"><Block title="O'zgaruvchilar">
+        {!a.env_admin?.hidden && <div id="s-env"><Block title="O'zgaruvchilar">
           <Row label="Muhit o'zgaruvchilari" help="Konteynerga deploy paytida beriladi."><button className="linkish" onClick={() => c.go('variables')}>{a.env.length} ta o'zgaruvchi →</button></Row>
-        </Block></div>
+        </Block></div>}
 
         <div id="s-cron"><Block flush title="Rejali ishlar" sub="Shu servis ichida jadval bo'yicha ishlaydigan buyruqlar: zaxira, hisobot, tozalash.">
           <CronList app={a.name} />

@@ -51,7 +51,7 @@ async function parse(r: Response): Promise<unknown> {
   if (r.status === 401) { onLoggedOut(); throw new ApiError(401, 'Sessiya tugadi, qaytadan kiring'); }
   if (!r.ok) {
     let msg = (body && typeof body === 'object' && ('error' in body) ? String((body as { error: unknown }).error) : '') || `Xato ${r.status}`;
-    if (msg === 'env_private') msg = "Loyiha egasi bu servis maxfiy ma'lumotlarini (o'zgaruvchilar, konsol, .env, baza paroli) sizga ochmagan";
+    if (msg === 'env_private') msg = "Bu servisning maxfiy ma'lumotlari (o'zgaruvchilar, konsol, .env, baza paroli) faqat loyiha egasi va u qo'shgan akkauntlarga ochiq";
     throw new ApiError(r.status, msg);
   }
   return body;
@@ -113,7 +113,7 @@ export interface EnvKey { key: string; length: number }
 export interface AppDetail extends App {
   deploys: Deploy[]; env: EnvKey[]; root_dir?: string; public?: number | null; local_edits?: boolean;
   /** may staff see this developer's variables: the owner decides (gateway) */
-  env_admin?: { applies: boolean; allow: boolean; members?: boolean; can_set: boolean; hidden: boolean };
+  env_admin?: { hidden: boolean }; // staff on a service they did not create: no variables at all
 }
 export interface Database {
   name: string; kind: string; image: string; mem_mb: number; created_by: string; created_at: number; attached: string[]; state: string; host: string; port: number;

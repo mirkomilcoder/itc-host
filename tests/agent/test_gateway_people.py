@@ -236,7 +236,7 @@ def test_admin_levels_and_perms(tmp_path):
         me = (await (await c.get("/api/session", cookies=ak)).json())["user"]
         assert me["role"] == "admin" and me["level"] == "admin" and me["perms"] == ["monitoring", "projects"]
         sme = (await (await c.get("/api/session", cookies=sk)).json())["user"]
-        assert sme["level"] == "super" and len(sme["perms"]) == len(gw.PERMS)
+        assert sme["level"] == "super" and set(sme["perms"]) == set(gw.PERMS) - {"terminal", "files"}  # those two: the server owner only
         # the admin: projects + monitoring only
         for path in ("/api/fs/list", "/api/terminal", "/api/admin/users", "/api/admin/audit", "/api/admin/bot",
                      "/api/v1/tunnel", "/api/sessions", "/api/admin/admins", "/api/v1/settings"):
@@ -518,40 +518,34 @@ def test_cron_jobs_only_for_deployers(tmp_path, monkeypatch):
     run(tmp_path, s)
 
 
-def test_only_the_owner_sees_a_services_secrets_unless_they_share_them(tmp_path):
+def test_staff_never_see_a_services_secrets_unless_they_made_it(tmp_path):
     people = People(tmp_path / "p.db")
     groups = Groups(people.db)
     people.add(7, "dev1", "Dev", "", "boss")
     people.add(8, "dev2", "Dev2", "", "boss")
     people.share("shop", 7, "owner")
-    people.share("shop", 8, "owner")  # a collaborator with full rights is still not the owner
+    people.share("shop", 8, "deploy")  # added by the owner: sees them
     groups.set_creator("shop", 7, "dev1")
     groups.set_creator("staff-app", 1, "boss")
 
     class Req(dict):
-        def __init__(self, role, gh_id):
+        def __init__(self, role, gh_id, level=""):
             super().__init__()
             self.app = {gw.K_PEOPLE: people, gw.K_GROUPS: groups}
-            self[gw.K_ROLE] = role
+            self[gw.K_ROLE], self[gw.K_LEVEL] = role, level
             self[gw.K_SESS] = gw.Session(gh_id, "x", "", "", "", 0, 0)
 
-    admin, owner, mate = Req("admin", 42), Req("developer", 7), Req("developer", 8)
+    admin, boss, owner, mate = Req("admin", 42, "super"), Req("admin", 99, "owner"), Req("developer", 7), Req("developer", 8)
     assert gw.env_owner(admin, "shop") == 7
-    assert gw.env_blocked(admin, "shop") and gw.env_blocked(mate, "shop")  # private by default
-    assert not gw.env_blocked(owner, "shop")
+    assert not gw.env_blocked(owner, "shop") and not gw.env_blocked(mate, "shop")
+    assert gw.env_blocked(admin, "shop") and gw.env_blocked(boss, "shop")  # no switch opens them to staff
     assert gw.env_blocked(admin, "staff-app") and not gw.env_blocked(Req("admin", 1), "staff-app")
-    assert not gw.env_blocked(admin, "legacy-app")  # nobody recorded: staff decide
-    people.set_env_access("shop", admins=True)
-    assert not gw.env_blocked(admin, "shop") and gw.env_blocked(mate, "shop")
-    people.set_env_access("shop", members=True)
-    assert not gw.env_blocked(mate, "shop")
-    people.set_env_access("shop", admins=False)
-    assert gw.env_blocked(admin, "shop") and not gw._cron_can_edit(admin, "shop")
-    assert people.env_access("shop") == {"admins": False, "members": True}
+    assert gw.env_blocked(admin, "legacy-app") and not gw.env_blocked(boss, "legacy-app")  # nobody recorded: the server owner's
+    assert not gw._cron_can_edit(admin, "shop")
     # a database follows the services it feeds
     creators = groups.db_creators()
     assert gw.db_locked(admin, {"name": "pg1", "attached": ["shop"]}, creators)
-    assert not gw.db_locked(admin, {"name": "pg1", "attached": ["legacy-app"]}, creators)
+    assert not gw.db_locked(boss, {"name": "pg1", "attached": ["legacy-app"]}, creators)
     groups.set_db_creator("pg2", 7, "dev1")
     creators = groups.db_creators()
     assert gw.db_locked(admin, {"name": "pg2", "attached": []}, creators)
@@ -559,9 +553,6 @@ def test_only_the_owner_sees_a_services_secrets_unless_they_share_them(tmp_path)
     assert gw.SECRET_FILE.search(".env") and gw.SECRET_FILE.search("api/.env.production")
     assert gw.SECRET_FILE.search("certs/server.key") and not gw.SECRET_FILE.search("src/env.ts")
     assert gw.CONTAINER_APP.match("mk-my-shop-20261202abc").group(1) == "my-shop"
-    people.forget_app("shop")
-    assert people.env_access("shop") == {"admins": False, "members": False}
-
 
 def test_staff_never_pull_someone_elses_service_into_their_project(tmp_path):
     async def s(app, c):

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, ClipboardPaste, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Rocket, Search, ShieldCheck, Trash2, Undo2, X } from 'lucide-react';
+import { Check, ClipboardPaste, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Rocket, Search, Trash2, Undo2, X } from 'lucide-react';
 import { post, type EnvKey } from '../../api';
 import { Empty, Modal } from '../../ui';
 import type { ProjectCtx } from '../Project';
@@ -22,46 +22,6 @@ function keyError(key: string, rows: Row[], id: number): string | null {
 }
 
 /** The owner's switch: may the panel's admins see these variables (and open the service shell)? */
-type Access = { allow: boolean; members: boolean };
-
-/** The owner decides who besides them sees the variables (and the shell, scheduled output, .env files,
- *  database passwords that could show them). Both off by default. */
-function AdminAccess({ c }: { c: ProjectCtx }) {
-  const ea = c.app.env_admin;
-  const [acc, setAcc] = useState<Access>({ allow: !!ea?.allow, members: !!ea?.members });
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  if (!ea?.can_set) return null;
-  async function flip(key: keyof Access) {
-    setBusy(true); setErr(null);
-    try { const r = await post<Access>(`/api/apps/${c.name}/env-access`, { [key]: !acc[key] }); setAcc({ allow: !!r.allow, members: !!r.members }); }
-    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
-  }
-  const row = (key: keyof Access, title: string, on: string, off: string) => (
-    <div className="env-acc-row">
-      <span className={`env-acc-ico${acc[key] ? ' on' : ''}`}>{acc[key] ? <ShieldCheck size={18} /> : <Lock size={18} />}</span>
-      <span className="grow">
-        <b>{title}</b>
-        <small>{acc[key] ? on : off}</small>
-      </span>
-      <button className="switch" role="switch" aria-checked={acc[key]} aria-label={title} disabled={busy} onClick={() => flip(key)} />
-    </div>
-  );
-  return (
-    <section className="pblock env-acc" aria-label="Kim ko'ra oladi">
-      {row('allow', 'Adminga ruxsat',
-        "Yoqilgan: panel adminlari o'zgaruvchilaringizni ko'ra oladi (har bir ko'rish jurnalga yoziladi).",
-        "O'chiq: adminlar o'zgaruvchilaringizni umuman ko'rmaydi — na kalitlar, na qiymatlar, na loglardagi qiymatlar.")}
-      {row('members', 'Hamkorlarga ruxsat',
-        "Yoqilgan: loyihaga qo'shilgan dasturchilar ham o'zgaruvchilarni ko'radi.",
-        "O'chiq: hamkorlar ham ko'rmaydi. Faqat siz — loyiha egasi.")}
-      <p className="env-acc-note">O'chiq bo'lsa ularga konsol, rejali ish natijalari, <span className="mono">.env</span> fayllar, kod tahriri, SQLite so'rovi va baza paroli ham yopiq; loglarda qiymatlar •••••• bo'lib ko'rinadi.</p>
-      {err && <div className="notice notice-bad" role="alert" style={{ margin: '0 16px 14px' }}>{err}</div>}
-    </section>
-  );
-}
-
 /**
  * Variables: values stay hidden until revealed (each reveal is written to the audit log);
  * changes are staged locally and applied in one save, like a pending deploy.
@@ -71,8 +31,8 @@ export default function Variables({ c }: { c: ProjectCtx }) {
     return (
       <div className="empty env-private">
         <Lock size={22} />
-        <b>Loyiha egasi o'zgaruvchilarni yashirgan</b>
-        <span>Faqat loyiha egasi ko'radi. Egasi ruxsat bermaguncha kalitlar ham, qiymatlar ham, konsol, <span className="mono">.env</span> fayllar va baza paroli ham sizga yopiq.</span>
+        <b>O'zgaruvchilar yopiq</b>
+        <span>Ularni faqat loyiha egasi va u qo'shgan GitHub akkauntlar ko'radi. Adminlarga kalitlar ham, qiymatlar ham, konsol, <span className="mono">.env</span> fayllar va baza paroli ham yopiq.</span>
       </div>
     );
   }
@@ -202,7 +162,6 @@ function VariablesEditor({ c }: { c: ProjectCtx }) {
 
   return (
     <>
-      <AdminAccess c={c} />
       <div className="toolbar">
         <label className="logv-search" style={{ maxWidth: 300 }}>
           <Search size={15} aria-hidden="true" /><span className="sr-only">O'zgaruvchilardan qidirish</span>

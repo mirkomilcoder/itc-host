@@ -5,6 +5,7 @@ import { roleName, useSession } from '../App';
 import { ago, stamp, useData } from '../data';
 import { Link, Logo, setThemePref, SkelRows, useTheme, type ThemePref } from '../ui';
 import TelegramCard from './TelegramCard';
+import McpTokens from './McpTokens';
 import { ConnectNotice, connectUrl } from './GitHubRepos';
 
 interface MySession { created: number; last_seen: number; ip: string; ua: string; current: boolean }
@@ -17,13 +18,15 @@ export const ACTION: Record<string, string> = {
   'github.deploykey': "Repoga deploy kaliti qo'shdi", 'api.settings': "Sozlamalarni o'zgartirdi", 'api.delete': "O'chirdi",
   'api.databases': 'Baza yaratdi', 'api.attach': 'Bazani uladi', 'project.create': 'Loyiha ochdi', 'project.rename': "Loyiha nomini o'zgartirdi",
   'project.delete': "Loyihani o'chirdi", 'project.place': "Servisni ko'chirdi", 'project.env.add': "Muhit qo'shdi", 'api.domains': 'Domen sozladi',
+  'mcp.token_create': 'MCP token yaratdi', 'mcp.token_revoke': "MCP tokenni o'chirdi", 'mcp.deploy': 'Claude Code: deploy', 'mcp.control': 'Claude Code: boshqaruv',
+  'mcp.rollback': 'Claude Code: orqaga qaytarish', 'mcp.write_file': 'Claude Code: fayl yozdi', 'mcp.set_variables': "Claude Code: o'zgaruvchilar",
 };
 const MODES: [ThemePref, string, string][] = [
   ['dark', "Qorong'i", 'linear-gradient(135deg,#0A0A0D 50%,#17171D 50%)'],
   ['light', "Yorug'", 'linear-gradient(135deg,#FFFFFF 50%,#F1F1F4 50%)'],
   ['system', "Tizim bo'yicha", 'linear-gradient(135deg,#0A0A0D 50%,#FFFFFF 50%)'],
 ];
-const SECTIONS: [string, string][] = [['profil', 'Profil'], ['ulanishlar', 'Ulanishlar'], ['korinish', "Ko'rinish"], ['sessiyalar', 'Sessiyalar']];
+const SECTIONS: [string, string][] = [['profil', 'Profil'], ['ulanishlar', 'Ulanishlar'], ['mcp', 'Claude Code (MCP)'], ['korinish', "Ko'rinish"], ['sessiyalar', 'Sessiyalar']];
 
 function device(ua: string): [string, typeof Laptop] {
   const mobile = /iPhone|iPad|Android|Mobile/i.test(ua);
@@ -114,6 +117,8 @@ export default function Profile() {
             <GitHubSection />
             <TelegramCard />
           </div>
+
+          <McpTokens />
 
           <section id="ac-korinish" className="card ac-card" aria-label="Ko'rinish">
             <div><h2>Ko'rinish</h2><p>Faqat shu brauzer uchun saqlanadi.</p></div>

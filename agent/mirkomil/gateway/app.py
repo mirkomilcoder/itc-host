@@ -35,6 +35,8 @@ from .presence import Presence
 from .sites import Site, Sites
 from .sessions import Session, SessionStore
 from .terminal import run_terminal
+from . import tokens as tokmod
+from .tokens import Tokens
 
 log = logging.getLogger("itc.gateway")
 
@@ -63,6 +65,8 @@ K_CRON = web.AppKey("cron", Cron)
 K_GH = web.AppKey("github", GitHubLinks)
 K_STATES = web.AppKey("states", OAuthStates)
 K_LIMIT = web.AppKey("limit", RateLimiter)
+K_MCP_LIMIT = web.AppKey("mcp_limit", RateLimiter)
+K_TOKENS = web.AppKey("tokens", Tokens)
 K_AGENT = web.AppKey("agent", ClientSession)
 K_HTTP = web.AppKey("http", ClientSession)
 # per-request session (RequestKey exists in aiohttp >= 3.12; plain str key before that)
@@ -260,6 +264,9 @@ async def security(req: web.Request, handler):
                 raise web.HTTPForbidden(text='{"error":"developer_portal"}', content_type="application/json")
             if role == "developer" and site.page == "admin":
                 raise web.HTTPForbidden(text='{"error":"admin_portal"}', content_type="application/json")
+        if role == "admin" and level != "owner" and (path.startswith("/api/fs/") or path == "/api/terminal"):
+            # a root shell or the server's files would open every service's env file: the server owner only
+            raise web.HTTPForbidden(text='{"error":"owner_only"}', content_type="application/json")
         if site.public and (path.startswith(TAILNET_ONLY) or (path == "/api/terminal" and role == "admin")):
             raise web.HTTPForbidden(text='{"error":"tailscale_only"}', content_type="application/json")
         req[K_SESS] = sess
@@ -638,7 +645,9 @@ async def api_session(req: web.Request) -> web.Response:
                 "site": {"page": site.page, "public": site.public}}
     if me["role"] == "admin":
         st = staff_of(req.app, s.gh_id)
-        me.update(level=st[0] if st else "admin", perms=sorted(st[1]) if st else [])
+        lvl = st[0] if st else "admin"
+        # the root shell and the server's files open every service's env file: the server owner only
+        me.update(level=lvl, perms=sorted(x for x in (st[1] if st else ()) if lvl == "owner" or x not in ("terminal", "files")))
     if me["role"] == "developer":
         d = next((d for d in req.app[K_PEOPLE].developers() if d["gh_id"] == s.gh_id), {})
         me.update(limits={k: d.get(k) for k in ("cpu_pct", "mem_mb", "disk_gb")}, projects=d.get("projects", {}))
@@ -931,6 +940,7 @@ async def api_sessions_end_all(req: web.Request) -> web.Response:
     """Emergency button: everyone is signed out except the caller (a stolen session dies with it)."""
     _boss(req)
     n = req.app[K_SESSIONS].end_all(req.cookies.get(COOKIE, ""))
+    req.app[K_TOKENS].db.execute("DELETE FROM mcp_tokens")  # stolen MCP tokens die with the sessions
     audit(req, "security.end_all", "", str(n))
     log.warning("all sessions ended by %s (%d)", req[K_SESS].login, n)
     return web.json_response({"ended": n})
@@ -958,6 +968,287 @@ async def api_security(req: web.Request) -> web.Response:
         "no_telegram": [a["login"] or str(a["gh_id"]) for a in staff if a["gh_id"] not in linked],
         "bot": req.app[K_BOT].public()["enabled"],
     })
+
+
+# ---------------------------------------------------------------- MCP (Claude Code and other MCP clients)
+#
+# POST /mcp, JSON-RPC 2.0 over MCP's Streamable HTTP transport (plain JSON replies, no stream).
+# A personal access token (Authorization: Bearer itc_mcp_…) acts as its owner, never more:
+#  - only services that person created or was added to (staff included: no "every service" via MCP);
+#  - the token's scope caps it further: read < deploy < write;
+#  - variable values never leave the server: keys only, and every log comes with values as ••••••;
+#  - the owner's "who sees the secrets" switches apply here too;
+#  - every call is rate limited and written to the audit log.
+
+MCP_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+MCP_BODY = 1_200_000
+MCP_FILE_MAX = 1_000_000
+
+
+def _mcp_tool(name: str, title: str, about: str, scope: str, role: str, props: dict, required: tuple = ("service",),
+              read_only: bool = True) -> dict:
+    return {"name": name, "title": title, "description": about, "scope": scope, "role": role,
+            "inputSchema": {"type": "object", "properties": props, "required": list(required), "additionalProperties": False},
+            "annotations": {"readOnlyHint": read_only, "destructiveHint": False, "openWorldHint": False}}
+
+
+_SVC = {"service": {"type": "string", "description": "Service name, e.g. my-shop (see list_services)"}}
+MCP_TOOLS = [
+    _mcp_tool("list_services", "List services", "Services you own or were added to: state, URL, your role, project.",
+              "read", "view", {}, required=()),
+    _mcp_tool("service_status", "Service status", "One service: settings, current state, recent deploys, variable "
+              "names (never values).", "read", "view", _SVC),
+    _mcp_tool("service_logs", "Service logs", "Recent runtime logs. Variable values are shown as ••••••.", "read", "view",
+              {**_SVC, "lines": {"type": "integer", "minimum": 10, "maximum": 1000, "default": 200}}),
+    _mcp_tool("deploy_log", "Deploy log", "Build/deploy log and status of one deploy (ids come from service_status).",
+              "read", "view", {**_SVC, "deploy_id": {"type": "string"}}, required=("service", "deploy_id")),
+    _mcp_tool("list_files", "List code files", "Folder listing of the service's deployed code.", "read", "deploy",
+              {**_SVC, "path": {"type": "string", "default": ""}}),
+    _mcp_tool("read_file", "Read a code file", "One file of the service's code (.env, .key and .pem files are refused).",
+              "read", "deploy", {**_SVC, "path": {"type": "string"}}, required=("service", "path")),
+    _mcp_tool("deploy", "Deploy", "Pull the repository again and deploy. With local=true, deploy the code as edited "
+              "with write_file (only while auto-deploy from GitHub is off).", "deploy", "deploy",
+              {**_SVC, "local": {"type": "boolean", "default": False}}, read_only=False),
+    _mcp_tool("control", "Start / stop / restart", "Start, stop or restart the running container.", "deploy", "deploy",
+              {**_SVC, "op": {"type": "string", "enum": ["start", "stop", "restart"]}}, required=("service", "op"),
+              read_only=False),
+    _mcp_tool("rollback", "Roll back", "Run an earlier successful deploy's image again.", "deploy", "deploy",
+              {**_SVC, "deploy_id": {"type": "string"}}, required=("service", "deploy_id"), read_only=False),
+    _mcp_tool("write_file", "Write a code file", "Create or replace a file in the service's code; deploy with "
+              "deploy(local=true) afterwards. Only while auto-deploy from GitHub is off; secret files are refused.",
+              "write", "owner", {**_SVC, "path": {"type": "string"}, "content": {"type": "string"}},
+              required=("service", "path", "content"), read_only=False),
+    _mcp_tool("set_variables", "Set variables", "Add or change environment variables, or remove some. Values are "
+              "write-only: nothing ever reads them back. Takes effect on the next deploy.", "write", "owner",
+              {**_SVC, "set": {"type": "object", "additionalProperties": {"type": "string"}, "default": {}},
+               "remove": {"type": "array", "items": {"type": "string"}, "default": []}}, read_only=False),
+]
+MCP_BY_NAME = {t["name"]: t for t in MCP_TOOLS}
+
+
+class McpError(Exception):
+    """A refusal the model should read (tool result with isError), not a protocol failure."""
+
+
+def mcp_role(req: web.Request, app_name: str) -> str | None:
+    """Through MCP a person reaches only services they made or were added to — staff too."""
+    me = req[K_SESS].gh_id
+    who = req.app[K_GROUPS].creators().get(app_name)
+    if who and who[0] == me:
+        return "owner"
+    return req.app[K_PEOPLE].role_in(app_name, me)
+
+
+async def _mcp_agent(req: web.Request, method: str, path: str, doc: dict | None = None, timeout: float = 120) -> Any:
+    try:
+        status, data = await _agent_call(req, method, "/v1/" + path, doc, timeout=timeout)
+    except Exception:  # noqa: BLE001 — the agent may be restarting
+        raise McpError("the server agent is not answering; try again in a minute")
+    try:
+        body = json.loads(data) if data else {}
+    except ValueError:
+        body = {}
+    if status >= 400:
+        raise McpError(str(body.get("error") or body.get("detail") or f"agent error {status}") if isinstance(body, dict)
+                       else f"agent error {status}")
+    return body
+
+
+async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
+    name = tool["name"]
+    if not tokmod.allows(scope, tool["scope"]):
+        raise McpError(f"this token's scope is '{scope}'; {name} needs '{tool['scope']}' (make a new token in Profil → MCP)")
+    if name == "list_services":
+        apps = (await _mcp_agent(req, "GET", "apps")).get("apps", [])
+        places = {}
+        for p in req.app[K_GROUPS].all():
+            for e in p["envs"]:
+                for a in e["apps"]:
+                    places[a] = f"{p['name']} / {e['name']}"
+        out = []
+        for a in apps:
+            role = mcp_role(req, a.get("name", ""))
+            if role:
+                out.append({"service": a["name"], "role": role, "state": (a.get("current") or {}).get("state") or a.get("state"),
+                            "url": a.get("url"), "repo": a.get("repo"), "branch": a.get("branch"), "type": a.get("type"),
+                            "project": places.get(a["name"])})
+        return {"services": out}
+    svc = str(args.get("service", ""))
+    role = mcp_role(req, svc) if APP_NAME.match(svc) else None
+    if role is None:
+        raise McpError(f"no service '{svc}' that you own or were added to (see list_services)")
+    if MEMBER_ROLES.index(role) < MEMBER_ROLES.index(tool["role"]):
+        raise McpError(f"your role in '{svc}' is '{role}'; {name} needs '{tool['role']}'")
+    hidden = env_blocked(req, svc)
+    if name == "service_status":
+        d = await _mcp_agent(req, "GET", f"apps/{svc}")
+        keep = ("name", "repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "autodeploy", "url",
+                "domains", "current", "local_edits", "site_mode")
+        out = {k: d.get(k) for k in keep if k in d}
+        out["deploys"] = [{k: x.get(k) for k in ("id", "state", "by", "started", "finished", "commit", "message", "error")
+                           if k in x} for x in (d.get("deploys") or [])[:10]]
+        out["variables"] = [] if hidden else [e.get("key") for e in d.get("env") or []]
+        out["your_role"] = role
+        return out
+    if name == "service_logs":
+        lines = max(10, min(1000, int(args.get("lines") or 200)))
+        return await _mcp_agent(req, "GET", f"apps/{svc}/logs?{urlencode({'lines': lines, 'redact': '1'})}")
+    if name == "deploy_log":
+        did = str(args.get("deploy_id", ""))
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", did):
+            raise McpError("deploy_id is not valid")
+        d = await _mcp_agent(req, "GET", f"apps/{svc}/deploys/{did}?redact=1")
+        return {"status": d.get("status"), "log": (d.get("text") or "")[-200_000:]}
+    path = str(args.get("path", ""))
+    if len(path) > 400 or "\x00" in path:
+        raise McpError("path is not valid")
+    if name == "list_files":
+        return await _mcp_agent(req, "GET", f"apps/{svc}/files?{urlencode({'path': path})}")
+    if name in ("read_file", "write_file") and SECRET_FILE.search(path):
+        raise McpError("secret files (.env, .key, .pem) are not available over MCP")
+    if name == "read_file":
+        return await _mcp_agent(req, "GET", f"apps/{svc}/file?{urlencode({'path': path})}")
+    if name == "write_file":
+        content = args.get("content")
+        if hidden or not isinstance(content, str) or len(content.encode()) > MCP_FILE_MAX:
+            raise McpError("the owner keeps this service's secrets private" if hidden else "content: a string up to 1 MB")
+        return await _mcp_agent(req, "POST", f"apps/{svc}/files", {"path": path, "content": content})
+    if name == "deploy":
+        return await _mcp_agent(req, "POST", f"apps/{svc}/deploy", {"local": bool(args.get("local"))}, timeout=300)
+    if name == "control":
+        op = str(args.get("op", ""))
+        if op not in ("start", "stop", "restart"):
+            raise McpError("op: start | stop | restart")
+        return await _mcp_agent(req, "POST", f"apps/{svc}/control", {"op": op}, timeout=120)
+    if name == "rollback":
+        return await _mcp_agent(req, "POST", f"apps/{svc}/rollback", {"deploy_id": str(args.get("deploy_id", ""))}, timeout=300)
+    if name == "set_variables":
+        if hidden:
+            raise McpError("the owner keeps this service's secrets private")
+        new, drop = args.get("set") or {}, args.get("remove") or []
+        if not isinstance(new, dict) or not isinstance(drop, list) or not (new or drop):
+            raise McpError("give set (object) and/or remove (list of names)")
+        keys = [e.get("key") for e in (await _mcp_agent(req, "GET", f"apps/{svc}")).get("env") or []]
+        keep = [k for k in keys if k not in new and k not in drop]
+        res = await _mcp_agent(req, "POST", f"apps/{svc}/env", {"env": {str(k): str(v) for k, v in new.items()}, "keep": keep})
+        return {"variables": [e.get("key") for e in res.get("env") or []], "note": "takes effect on the next deploy"}
+    raise McpError("unknown tool")
+
+
+def _rpc(mid: Any, result: Any = None, error: tuple[int, str] | None = None) -> web.Response:
+    doc: dict = {"jsonrpc": "2.0", "id": mid}
+    if error:
+        doc["error"] = {"code": error[0], "message": error[1]}
+    else:
+        doc["result"] = result
+    return web.json_response(doc, headers={"Cache-Control": "no-store"})
+
+
+def _mcp_unauthorized(code: str) -> web.Response:
+    return web.json_response({"error": code}, status=401, headers={"WWW-Authenticate": 'Bearer realm="itc-host"'})
+
+
+async def api_mcp(req: web.Request) -> web.StreamResponse:
+    site: Site | None = req.get(K_SITE)
+    origin = req.headers.get("Origin")
+    if origin and (site is None or origin != site.origin):  # a web page must not drive it (DNS rebinding)
+        return web.json_response({"error": "origin"}, status=403)
+    if req.method != "POST":
+        return web.Response(status=405, headers={"Allow": "POST"})
+    ip = client_ip(req)
+    auth = req.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        return _mcp_unauthorized("token")
+    tok = req.app[K_TOKENS].check(auth[7:].strip(), ip)
+    role = role_of(req.app, tok["gh_id"]) if tok else None
+    if not tok or role is None:
+        if not req.app[K_LIMIT].allow("mcp-bad:" + ip):
+            return web.json_response({"error": "rate"}, status=429)
+        return _mcp_unauthorized("token")
+    if not req.app[K_MCP_LIMIT].allow(f"mcp:{tok['id']}"):
+        return web.json_response({"error": "rate"}, status=429, headers={"Retry-After": "30"})
+    if (req.content_length or 0) > MCP_BODY:
+        return web.json_response({"error": "too_big"}, status=413)
+    person = req.app[K_PEOPLE].get(tok["gh_id"]) if role == "developer" else None
+    staff = staff_of(req.app, tok["gh_id"]) if role == "admin" else None
+    login = (person or {}).get("login") or next((a["login"] for a in req.app[K_PEOPLE].admins() if a["gh_id"] == tok["gh_id"]), "")
+    req[K_SESS] = Session(tok["gh_id"], login or str(tok["gh_id"]), "", "", "", 0, 0)
+    req[K_ROLE], req[K_LEVEL] = role, (staff[0] if staff else "")
+    try:
+        msg = json.loads(await req.read())
+    except ValueError:
+        return _rpc(None, error=(-32700, "parse error"))
+    if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
+        return _rpc(None, error=(-32600, "invalid request"))
+    method, mid, params = msg["method"], msg.get("id"), msg.get("params") or {}
+    if "id" not in msg:  # a notification (initialized, cancelled …): nothing to answer
+        return web.Response(status=202)
+    if method == "initialize":
+        want = str(params.get("protocolVersion", ""))
+        return _rpc(mid, {
+            "protocolVersion": want if want in MCP_VERSIONS else MCP_VERSIONS[0],
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "itc-host", "title": "ITC-HOST", "version": "1.0"},
+            "instructions": "ITC-HOST hosting panel. Start with list_services. Variable values are never readable; "
+                            "logs show them as ••••••. Your token scope: " + tok["scope"] + ".",
+        })
+    if method == "ping":
+        return _rpc(mid, {})
+    if method == "tools/list":
+        shown = [{k: v for k, v in t.items() if k not in ("scope", "role")} for t in MCP_TOOLS
+                 if tokmod.allows(tok["scope"], t["scope"])]
+        return _rpc(mid, {"tools": shown})
+    if method == "tools/call":
+        tool = MCP_BY_NAME.get(str(params.get("name", "")))
+        args = params.get("arguments") or {}
+        if tool is None or not isinstance(args, dict):
+            return _rpc(mid, error=(-32602, "unknown tool"))
+        target = str(args.get("service", ""))[:40]
+        try:
+            out = await mcp_call(req, tok["scope"], tool, args)
+        except McpError as e:
+            audit(req, "mcp." + tool["name"], target, f"{tok['name']}: {e}"[:300], ok=False)
+            return _rpc(mid, {"content": [{"type": "text", "text": f"Error: {e}"}], "isError": True})
+        if not tool["annotations"]["readOnlyHint"]:
+            audit(req, "mcp." + tool["name"], target, tok["name"][:80])
+        text = json.dumps(out, ensure_ascii=False, indent=1)
+        return _rpc(mid, {"content": [{"type": "text", "text": text}], "structuredContent": out if isinstance(out, dict) else {"result": out},
+                          "isError": False})
+    return _rpc(mid, error=(-32601, "method not found"))
+
+
+# ---- the panel side: make, list and revoke one's own tokens
+
+async def api_mcp_tokens(req: web.Request) -> web.Response:
+    return web.json_response({"tokens": req.app[K_TOKENS].of(req[K_SESS].gh_id), "scopes": list(tokmod.SCOPES),
+                              "days": list(tokmod.DAYS), "url": req[K_SITE].origin + "/mcp"})
+
+
+async def api_mcp_token_create(req: web.Request) -> web.Response:
+    doc = await _json(req)
+    name = clean_name(doc.get("name") or "Claude Code")
+    try:
+        days = int(doc.get("days") or 30)
+    except (TypeError, ValueError):
+        raise jerr(web.HTTPBadRequest, "days")
+    if not name:
+        raise jerr(web.HTTPBadRequest, "name")
+    try:
+        tid, token = req.app[K_TOKENS].create(req[K_SESS].gh_id, name, str(doc.get("scope", "read")), days)
+    except ValueError as e:
+        raise jerr(web.HTTPBadRequest if str(e) == "scope" else web.HTTPConflict, str(e))
+    audit(req, "mcp.token_create", name, f"{doc.get('scope')}, {days} kun")
+    resp = web.json_response({"id": tid, "token": token, "url": req[K_SITE].origin + "/mcp"})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+async def api_mcp_token_revoke(req: web.Request) -> web.Response:
+    tid = int(req.match_info["tid"])
+    if not req.app[K_TOKENS].revoke(req[K_SESS].gh_id, tid):
+        raise jerr(web.HTTPNotFound, "token")
+    audit(req, "mcp.token_revoke", str(tid))
+    return web.json_response({"ok": True})
 
 
 # ---------------------------------------------------------------- Guardian API proxy
@@ -1039,10 +1330,7 @@ async def api_agent(req: web.Request) -> web.Response:
             name = tail.split("/")[1]
             if dev:  # say what they may do
                 doc["my_role"] = req.app[K_PEOPLE].role_in(name, req[K_SESS].gh_id)
-            owner = env_owner(req, name)
-            acc = req.app[K_PEOPLE].env_access(name)
-            doc["env_admin"] = {"applies": owner is not None, "allow": acc["admins"], "members": acc["members"],
-                                "can_set": owner is not None and owner == req[K_SESS].gh_id, "hidden": hidden}
+            doc["env_admin"] = {"hidden": hidden}
             if hidden:
                 doc["env"] = []  # not even the names
             data = json.dumps(doc).encode()
@@ -1152,14 +1440,17 @@ def env_owner(req: web.Request, app_name: str) -> int | None:
 
 
 def env_blocked(req: web.Request, app_name: str) -> bool:
-    """Only the owner sees a service's secrets — its variables, and everything that could print them:
-    the service shell, scheduled commands and their output, .env files in the code, the webhook key.
-    Admins and collaborators get them only when the owner switched that on."""
-    owner = env_owner(req, app_name)
-    if owner is None or owner == req[K_SESS].gh_id:
+    """A service's secrets — its variables, and everything that could print them: the service shell,
+    scheduled commands and their output, .env files in the code, the webhook key — belong to the
+    GitHub accounts on the project: its owner and the people they added (developers only reach
+    projects they are on). Staff never get them for a service they did not create, by any path;
+    a service with nobody recorded is the server owner's."""
+    if req[K_ROLE] != "admin":
         return False
-    acc = req.app[K_PEOPLE].env_access(app_name)
-    return not (acc["admins"] if req[K_ROLE] == "admin" else acc["members"])
+    owner = env_owner(req, app_name)
+    if owner is None:
+        return req.get(K_LEVEL) != "owner"
+    return owner != req[K_SESS].gh_id
 
 
 SECRET_FILE = re.compile(r"(^|/)\.env(\.[^/]*)?$|(^|/)[^/]*\.(pem|key)$")
@@ -1944,19 +2235,6 @@ async def api_terminal(req: web.Request) -> web.WebSocketResponse:
     return ws
 
 
-async def api_app_env_access(req: web.Request) -> web.Response:
-    """The developer who owns the service decides whether admins may see its variables."""
-    name = req.match_info["name"]
-    if env_owner(req, name) != req[K_SESS].gh_id:
-        raise jerr(web.HTTPForbidden, "owner")
-    doc = await _json(req)
-    admins = bool(doc["allow"]) if "allow" in doc else None
-    members = bool(doc["members"]) if "members" in doc else None
-    acc = req.app[K_PEOPLE].set_env_access(name, admins, members)
-    audit(req, "env.access", name, f"adminlar: {'ha' if acc['admins'] else 'yoq'}, hamkorlar: {'ha' if acc['members'] else 'yoq'}")
-    return web.json_response({"allow": acc["admins"], "members": acc["members"]})
-
-
 async def api_app_terminal(req: web.Request) -> web.WebSocketResponse:
     """Shell inside the project's running container — for its owner/deployers and admins."""
     name = req.match_info["name"]
@@ -2017,6 +2295,8 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_PEOPLE] = People(cfg.state_dir / "people.db")
     app[K_GROUPS] = Groups(app[K_PEOPLE].db)
     app[K_CRON] = Cron(app[K_PEOPLE].db)
+    app[K_TOKENS] = Tokens(app[K_PEOPLE].db)
+    app[K_MCP_LIMIT] = RateLimiter(limit=120, window=60)
     app[K_PRESENCE] = Presence()
     app[K_SITES] = Sites(cfg.origin, cfg.state_dir / "sites.json")
     app[K_HANDOFF] = {}
@@ -2091,6 +2371,10 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/projects/place", projects_place)
     r.add_get("/api/projects/{pid:[0-9]+}", project_get)
     r.add_get("/api/projects/where", project_where)
+    r.add_route("*", "/mcp", api_mcp)
+    r.add_get("/api/me/mcp-tokens", api_mcp_tokens)
+    r.add_post("/api/me/mcp-tokens", api_mcp_token_create)
+    r.add_post("/api/me/mcp-tokens/{tid:[0-9]+}/revoke", api_mcp_token_revoke)
     r.add_post("/api/projects/{pid:[0-9]+}", project_rename)
     r.add_post("/api/projects/{pid:[0-9]+}/delete", project_delete)
     r.add_post("/api/projects/{pid:[0-9]+}/envs", project_env_add)
@@ -2133,7 +2417,6 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/fs/read", api_fs_read)
     r.add_get("/api/terminal", api_terminal)
     r.add_get("/api/apps/{name:[a-z][a-z0-9-]{2,31}}/terminal", api_app_terminal)
-    r.add_post("/api/apps/{name:[a-z][a-z0-9-]{2,31}}/env-access", api_app_env_access)
     r.add_get("/", static_files)
     r.add_get("/{path:.+}", static_files)
     return app

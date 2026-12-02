@@ -1,6 +1,7 @@
 """HTTP-level checks of the gateway's guards (needs aiohttp: apt install python3-aiohttp)."""
 
 import asyncio
+import json
 import os
 
 import pytest
@@ -167,4 +168,79 @@ def test_fs_guards(tmp_path):
         r = await c.get("/api/fs/list", params={"path": str(tmp_path)}, cookies=ck)
         names = [i["name"] for i in (await r.json())["items"]]
         assert "note.txt" in names
+    run(tmp_path, s)
+
+
+def test_mcp_tokens_and_endpoint(tmp_path):
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        r = await c.post("/api/me/mcp-tokens", cookies=ck, headers=h, json={"name": "Laptop", "scope": "read", "days": 30})
+        made = await r.json()
+        assert r.status == 200 and made["token"].startswith("itc_mcp_") and made["url"] == ORIGIN + "/mcp"
+        r = await c.get("/api/me/mcp-tokens", cookies=ck)
+        listed = (await r.json())["tokens"]
+        assert len(listed) == 1 and made["token"] not in json.dumps(listed)  # shown once, stored hashed
+        bad = await c.post("/api/me/mcp-tokens", cookies=ck, headers=h, json={"scope": "root", "days": 30})
+        assert bad.status == 400
+
+        def rpc(method, params=None, mid=1, token=made["token"], **kw):
+            hd = {"Authorization": "Bearer " + token, **kw.pop("headers", {})}
+            return c.post("/mcp", headers=hd, json={"jsonrpc": "2.0", "id": mid, "method": method, "params": params or {}})
+        r = await c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert r.status == 401 and "Bearer" in r.headers["WWW-Authenticate"]
+        r = await rpc("tools/list", token="itc_mcp_wrong")
+        assert r.status == 401
+        r = await rpc("tools/list", headers={"Origin": "https://evil.example"})
+        assert r.status == 403  # a web page cannot drive it
+        r = await rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t"}})
+        assert (await r.json())["result"]["serverInfo"]["name"] == "itc-host"
+        r = await c.post("/mcp", headers={"Authorization": "Bearer " + made["token"]},
+                         json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+        assert r.status == 202
+        names = {t["name"] for t in (await (await rpc("tools/list")).json())["result"]["tools"]}
+        assert "service_logs" in names and "deploy" not in names and "write_file" not in names  # read scope
+        res = (await (await rpc("tools/call", {"name": "deploy", "arguments": {"service": "shop"}})).json())["result"]
+        assert res["isError"] and "scope" in res["content"][0]["text"]
+        # staff reach only services they made or were added to — not every service on the server
+        res = (await (await rpc("tools/call", {"name": "service_status", "arguments": {"service": "shop"}})).json())["result"]
+        assert res["isError"] and "no service" in res["content"][0]["text"]
+        app[gw.K_GROUPS].set_creator("shop", 42, "mirkomilcoder")
+        res = (await (await rpc("tools/call", {"name": "read_file", "arguments": {"service": "shop", "path": "api/.env"}})).json())["result"]
+        assert res["isError"] and "secret" in res["content"][0]["text"]
+        assert any(a["action"] == "mcp.read_file" and not a["ok"] for a in app[gw.K_PEOPLE].audit(20))
+        # revoked: gone at once
+        r = await c.post(f"/api/me/mcp-tokens/{made['id']}/revoke", cookies=ck, headers=h)
+        assert r.status == 200
+        assert (await rpc("tools/list")).status == 401
+    run(tmp_path, s)
+
+
+def test_mcp_tokens_expire_and_cap(tmp_path):
+    from mirkomil.gateway.tokens import Tokens
+    import sqlite3
+    now = [1_000_000.0]
+    t = Tokens(sqlite3.connect(":memory:", isolation_level=None), now=lambda: now[0])
+    tid, tok = t.create(7, "a", "deploy", 7)
+    assert t.check(tok)["scope"] == "deploy" and t.check(tok + "x") is None
+    for i in range(4):
+        t.create(7, str(i), "read", 30)
+    with pytest.raises(ValueError):
+        t.create(7, "six", "read", 30)
+    now[0] += 8 * 86400
+    assert t.check(tok) is None and len(t.of(7)) == 4  # expired and purged
+
+
+def test_root_shell_and_files_are_the_server_owners_alone(tmp_path):
+    async def s(app, c):
+        app[gw.K_PEOPLE].add_admin(77, "sup", "Sup", "", "mirkomilcoder", "super", None)
+        tok, _ = login(app, 77)
+        ck = {gw.COOKIE: tok}
+        r = await c.get("/api/fs/list", cookies=ck)
+        assert r.status == 403 and (await r.json())["error"] == "owner_only"
+        me = (await (await c.get("/api/session", cookies=ck)).json())["user"]
+        assert "terminal" not in me["perms"] and "files" not in me["perms"]
+        tok, _ = login(app)  # the server owner keeps them
+        r = await c.get("/api/fs/list", cookies={gw.COOKIE: tok})
+        assert (await r.json()).get("error") != "owner_only"
     run(tmp_path, s)

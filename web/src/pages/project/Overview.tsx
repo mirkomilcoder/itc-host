@@ -126,7 +126,7 @@ export default function Overview({ c }: { c: ProjectCtx }) {
           <KV rows={[
             ['Muhit', 'Production'],
             ['Branch', <span className="mono">{a.branch}</span>],
-            ["O'zgaruvchilar", c.isOwner ? <button className="linkish" onClick={() => c.go('variables')}>{a.env.length} ta</button> : `${a.env.length} ta`],
+            ...(a.env_admin?.hidden ? [] : [["O'zgaruvchilar", c.isOwner ? <button className="linkish" onClick={() => c.go('variables')}>{a.env.length} ta</button> : `${a.env.length} ta`] as [string, React.ReactNode]]),
             ['Avto-deploy', a.autodeploy ? 'Yoqilgan' : "O'chiq"],
             ['Webhook', a.hook ? 'Ulangan' : "Yo'q"],
             ['Yaratgan', `@${a.created_by} · ${ago(a.created_at)}`],
@@ -143,7 +143,7 @@ export default function Overview({ c }: { c: ProjectCtx }) {
                 : <button className="btn btn-sm" disabled={!!c.busy} onClick={() => c.act('Ishga tushirish', `/api/v1/apps/${c.name}/control`, { op: 'start' }).catch(() => {})}><Play size={15} />Ishga tushirish</button>)}
               <button className="btn btn-sm" onClick={() => c.go('logs')}><FileText size={15} />Loglar</button>
               <button className="btn btn-sm" onClick={() => c.go('terminal')}><SquareTerminal size={15} />Terminal</button>
-              {c.isOwner && <button className="btn btn-sm" onClick={() => c.go('variables')}><KeyRound size={15} />O'zgaruvchilar</button>}
+              {c.isOwner && !a.env_admin?.hidden && <button className="btn btn-sm" onClick={() => c.go('variables')}><KeyRound size={15} />O'zgaruvchilar</button>}
             </div>
           </Block>
         )}
