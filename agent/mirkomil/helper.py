@@ -371,6 +371,29 @@ def v_db_attach(a: dict[str, Any]) -> Any:
     return _paas_call(lambda: dbs.attach(str(a.get("name", "")), app, str(var) if var else None))
 
 
+def v_db_credentials(a: dict[str, Any]) -> Any:
+    from .paas import dbs
+    return _paas_call(lambda: dbs.credentials(str(a.get("name", ""))))
+
+
+def v_db_query(a: dict[str, Any]) -> Any:
+    from .paas import dbs
+    return _paas_call(lambda: dbs.query(str(a.get("name", "")), str(a.get("text", ""))))
+
+
+def v_app_sqlite(a: dict[str, Any]) -> Any:
+    from .paas import sqlite
+    return _paas_call(lambda: sqlite.inspect(_app(a), tables=a.get("tables", True) is not False))
+
+
+def v_app_sqlite_query(a: dict[str, Any]) -> Any:
+    from .paas import sqlite
+    app, path = _app(a), str(a.get("path", ""))
+    if not path.startswith("/") or len(path) > 500:
+        raise VerbError("invalid path")
+    return _paas_call(lambda: sqlite.query(app, path, str(a.get("sql", ""))))
+
+
 def v_db_delete(a: dict[str, Any]) -> Any:
     from .paas import dbs
     return _paas_call(lambda: dbs.delete(str(a.get("name", "")), bool(a.get("drop_data"))))
@@ -583,6 +606,10 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "db.list": v_db_list,
     "db.attach": v_db_attach,
     "db.delete": v_db_delete,
+    "db.credentials": v_db_credentials,
+    "db.query": v_db_query,
+    "app.sqlite": v_app_sqlite,
+    "app.sqlite.query": v_app_sqlite_query,
     "app.deploy": v_app_deploy,
     "app.env.set": v_app_env_set,
     "app.env.keys": v_app_env_keys,

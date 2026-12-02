@@ -82,6 +82,7 @@ APP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 DEV_APP_ACTIONS = {
     ("GET", ""): "view", ("GET", "logs"): "view", ("GET", "deploys/*"): "view",
     ("GET", "files"): "deploy", ("GET", "file"): "deploy", ("POST", "files"): "owner",
+    ("GET", "sqlite"): "deploy", ("POST", "sqlite/query"): "owner",
     ("POST", "deploy"): "deploy", ("POST", "control"): "deploy", ("POST", "rollback"): "deploy",
     # their own projects: everything, like a GitHub repo owner
     ("POST", "settings"): "owner", ("POST", "env"): "owner", ("POST", "env/reveal"): "owner",
@@ -200,7 +201,7 @@ def dev_of_user(name: str) -> int | None:
 
 
 # what the `itc` command may reach: the developer's own services and numbers, nothing else
-DEV_SOCKET_PATHS = ("/api/v1/apps", "/api/me/usage", "/api/me/server", "/api/me/databases", "/api/me/members")
+DEV_SOCKET_PATHS = ("/api/v1/apps", "/api/me/usage", "/api/me/server", "/api/me/databases", "/api/me/members", "/api/projects")
 
 
 async def via_dev_socket(req: web.Request, handler, uid: int):
@@ -877,9 +878,10 @@ async def api_agent(req: web.Request) -> web.Response:
             req.app[K_GROUPS].forget_app(parts[1])
             req.app[K_CRON].forget_app(parts[1])
         if len(parts) == 3 and parts[0] == "databases" and parts[2] == "delete" and status < 400:
-            req.app[K_GROUPS].place_db(parts[1], None)
+            req.app[K_GROUPS].forget_db(parts[1])
         if tail == "databases" and status < 400:  # a new database goes straight onto its project's board
             try:
+                req.app[K_GROUPS].set_db_creator(str(json.loads(data)["name"]), req[K_SESS].gh_id, req[K_SESS].login)
                 eid = json.loads(body).get("env")
                 if eid is not None and req.app[K_GROUPS].env(int(eid)):
                     req.app[K_GROUPS].place_db(str(json.loads(data)["name"]), int(eid))
@@ -924,6 +926,15 @@ async def dev_taken(req: web.Request, editing: str | None) -> tuple[int, float, 
             cur_mem, cur_cpu = m, c
         else:
             mem, cpu = mem + m, cpu + c
+    # the databases they made share the same RAM
+    made = {n for n, (gh, _) in req.app[K_GROUPS].db_creators().items() if gh == req[K_SESS].gh_id}
+    if made:
+        try:
+            async with req.app[K_AGENT].get("http://agent/v1/databases") as r:
+                dbs = (await r.json()).get("databases", []) if r.status == 200 else []
+        except Exception:  # noqa: BLE001
+            dbs = []
+        mem += sum(int(d.get("mem_mb") or 0) for d in dbs if d.get("name") in made)
     return mem, cpu, cur_mem, cur_cpu
 
 
@@ -1273,15 +1284,165 @@ async def api_me_server(req: web.Request) -> web.Response:
                               "health": worst, "metrics": {k: m.get(k) for k in keep}})
 
 
-async def api_me_databases(req: web.Request) -> web.Response:
-    """Databases attached to the caller's services (staff who manage projects: all of them)."""
-    doc = await _agent_get(req, "/v1/databases")
-    dbs = doc.get("databases") or []
+DB_NAME = re.compile(r"^[a-z][a-z0-9-]{1,30}[a-z0-9]$")
+DB_MEM = sorted({m for m, _ in PLANS.values()})  # a developer's database takes one of the plan sizes
+
+
+def _db_manager(req: web.Request) -> bool:
+    """Staff who manage projects see and run every database."""
     st = staff_of(req.app, req[K_SESS].gh_id) if req[K_ROLE] == "admin" else None
-    if not (st and (st[0] in ("owner", "super") or "projects" in st[1])):
-        mine = set(req.app[K_PEOPLE].projects_of(req[K_SESS].gh_id))
-        dbs = [d for d in dbs if mine.intersection(d.get("attached") or [])]
-    return web.json_response({"databases": dbs})
+    return bool(st and (st[0] in ("owner", "super") or "projects" in st[1]))
+
+
+def _my_envs(req: web.Request) -> set[int]:
+    me = req[K_SESS].gh_id
+    return {e["id"] for p in req.app[K_GROUPS].all() if p["created_by"] == me for e in p["envs"]}
+
+
+def _db_mine(req: web.Request, d: dict, creators: dict, envs: set[int]) -> str | None:
+    """How the caller relates to a database: "owner" (made it, it sits in their project, or it feeds
+    a service they own), "view" (feeds a service shared with them), None (not theirs)."""
+    me = req[K_SESS].gh_id
+    roles = req.app[K_PEOPLE].projects_of(me)
+    attached = d.get("attached") or []
+    if creators.get(d["name"], (None,))[0] == me or req.app[K_GROUPS].db_env(d["name"]) in envs \
+            or any(roles.get(a) == "owner" for a in attached):
+        return "owner"
+    if any(a in roles for a in attached):
+        return "view"
+    return None
+
+
+async def _dbs_seen(req: web.Request) -> list[dict]:
+    """Databases the caller may see, each with "my_role" and who made it."""
+    doc = await _agent_get(req, "/v1/databases")
+    groups = req.app[K_GROUPS]
+    creators, envs, boss = groups.db_creators(), _my_envs(req), _db_manager(req)
+    out = []
+    for d in doc.get("databases") or []:
+        role = "owner" if boss else _db_mine(req, d, creators, envs)
+        if role:
+            who = creators.get(d["name"])
+            out.append({**d, "my_role": role, "owner_login": who[1] if who else d.get("created_by"),
+                        "env": groups.db_env(d["name"])})
+    return out
+
+
+async def _db_owned(req: web.Request, name: str) -> dict:
+    if not DB_NAME.match(name):
+        raise jerr(web.HTTPBadRequest, "name")
+    for d in await _dbs_seen(req):
+        if d["name"] == name:
+            if d["my_role"] != "owner":
+                raise jerr(web.HTTPForbidden, "db")
+            return d
+    raise jerr(web.HTTPNotFound, "db")
+
+
+async def _agent_call(req: web.Request, method: str, path: str, doc: dict | None = None,
+                      timeout: float = 120) -> tuple[int, bytes]:
+    body = json.dumps(doc).encode() if doc is not None else None
+    async with req.app[K_AGENT].request(method, "http://agent" + path, data=body,
+                                       headers={"Content-Type": "application/json"} if body else None,
+                                       timeout=ClientTimeout(total=timeout)) as r:
+        return r.status, await r.read()
+
+
+def _agent_reply(status: int, data: bytes) -> web.Response:
+    return web.Response(body=data, status=status, content_type="application/json")
+
+
+async def api_me_databases(req: web.Request) -> web.Response:
+    """The caller's databases: ones they made, ones on their projects' boards, ones feeding their services."""
+    return web.json_response({"databases": await _dbs_seen(req)})
+
+
+async def api_me_db_create(req: web.Request) -> web.Response:
+    """A developer makes a database on their own project's board; its RAM comes out of their share."""
+    doc = await _json(req)
+    name, kind = str(doc.get("name", "")), str(doc.get("kind", ""))
+    if not DB_NAME.match(name):
+        raise jerr(web.HTTPBadRequest, "name")
+    if kind not in ("postgres", "redis"):
+        raise jerr(web.HTTPBadRequest, "kind")
+    try:
+        mem = int(doc.get("mem_mb") or (128 if kind == "redis" else 256))
+    except (TypeError, ValueError):
+        raise jerr(web.HTTPBadRequest, "mem_mb")
+    eid = doc.get("env")
+    if eid is not None:
+        try:
+            eid = int(eid)
+        except (TypeError, ValueError):
+            raise jerr(web.HTTPBadRequest, "env")
+        if not req.app[K_GROUPS].env(eid):
+            raise jerr(web.HTTPNotFound, "env")
+    if req[K_ROLE] != "admin":
+        if mem not in DB_MEM:
+            raise jerr(web.HTTPBadRequest, "plan")
+        if eid is not None and eid not in _my_envs(req):
+            raise jerr(web.HTTPForbidden, "project")
+        me = req.app[K_PEOPLE].get(req[K_SESS].gh_id) or {}
+        if (await dev_taken(req, None))[0] + mem > int(me.get("mem_mb") or 512):
+            raise jerr(web.HTTPForbidden, "over_quota_mem")
+    elif not _db_manager(req):
+        raise jerr(web.HTTPForbidden, "projects")
+    status, data = await _agent_call(req, "POST", "/v1/databases", {"name": name, "kind": kind, "mem_mb": mem}, timeout=420)
+    audit(req, "db.create", name, f"{kind}, {mem} MB", ok=status < 400)
+    if status < 400:
+        s: Session = req[K_SESS]
+        req.app[K_GROUPS].set_db_creator(name, s.gh_id, s.login)
+        if eid is not None:
+            req.app[K_GROUPS].place_db(name, eid)
+    return _agent_reply(status, data)
+
+
+async def api_me_db_credentials(req: web.Request) -> web.Response:
+    name = req.match_info["name"]
+    await _db_owned(req, name)
+    status, data = await _agent_call(req, "GET", f"/v1/databases/{name}/credentials")
+    audit(req, "db.credentials", name, ok=status < 400)
+    resp = _agent_reply(status, data)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+async def api_me_db_query(req: web.Request) -> web.Response:
+    name = req.match_info["name"]
+    await _db_owned(req, name)
+    text = str((await _json(req)).get("text", ""))
+    status, data = await _agent_call(req, "POST", f"/v1/databases/{name}/query", {"text": text}, timeout=90)
+    audit(req, "db.query", name, text[:200], ok=status < 400)
+    return _agent_reply(status, data)
+
+
+async def api_me_db_attach(req: web.Request) -> web.Response:
+    """Connect a database to a service: DATABASE_URL / REDIS_URL lands in the service's env."""
+    name = req.match_info["name"]
+    await _db_owned(req, name)
+    doc = await _json(req)
+    app_name = str(doc.get("app", ""))
+    if not APP_NAME.match(app_name):
+        raise jerr(web.HTTPBadRequest, "app")
+    if req[K_ROLE] != "admin" and req.app[K_PEOPLE].role_in(app_name, req[K_SESS].gh_id) != "owner":
+        raise jerr(web.HTTPForbidden, "project")
+    status, data = await _agent_call(req, "POST", f"/v1/databases/{name}/attach", {"app": app_name, "var": doc.get("var") or None})
+    audit(req, "db.attach", name, app_name, ok=status < 400)
+    return _agent_reply(status, data)
+
+
+async def api_me_db_delete(req: web.Request) -> web.Response:
+    name = req.match_info["name"]
+    await _db_owned(req, name)
+    doc = await _json(req)
+    if str(doc.get("confirm", "")) != name:
+        raise jerr(web.HTTPBadRequest, "confirm")
+    status, data = await _agent_call(req, "POST", f"/v1/databases/{name}/delete",
+                                     {"confirm": name, "drop_data": bool(doc.get("drop_data"))}, timeout=320)
+    audit(req, "db.delete", name, "data too" if doc.get("drop_data") else "", ok=status < 400)
+    if status < 400:
+        req.app[K_GROUPS].forget_db(name)
+    return _agent_reply(status, data)
 
 
 async def api_me_members(req: web.Request) -> web.Response:
@@ -1703,6 +1864,11 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/me/usage", api_me_usage)
     r.add_get("/api/me/server", api_me_server)
     r.add_get("/api/me/databases", api_me_databases)
+    r.add_post("/api/me/databases", api_me_db_create)
+    r.add_get("/api/me/databases/{name}/credentials", api_me_db_credentials)
+    r.add_post("/api/me/databases/{name}/query", api_me_db_query)
+    r.add_post("/api/me/databases/{name}/attach", api_me_db_attach)
+    r.add_post("/api/me/databases/{name}/delete", api_me_db_delete)
     r.add_get("/api/me/members", api_me_members)
     r.add_get("/api/me/telegram", api_me_telegram)
     r.add_post("/api/me/telegram/link", api_me_telegram_link)

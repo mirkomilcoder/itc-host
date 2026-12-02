@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
-  Boxes, ChevronDown, Copy, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Gauge, Maximize2, Play, RotateCcw, Rocket,
+  Boxes, ChevronDown, Copy, Database as DbIcon, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Gauge, Maximize2, Play, RotateCcw, Rocket,
   Settings as SettingsIcon, Square, SquareTerminal, X,
 } from 'lucide-react';
 import { FrameworkLogo, frameworkName, frameworkOf } from '../framework';
@@ -24,9 +24,10 @@ import { memText, planOf } from '../plans';
 
 const ProjectTerminal = lazy(() => import('./ProjectTerminal'));
 const ProjectFiles = lazy(() => import('./ProjectFiles'));
+const ProjectData = lazy(() => import('./project/ProjectData'));
 
-type Tab = 'overview' | 'deployments' | 'logs' | 'variables' | 'domains' | 'files' | 'terminal' | 'settings' | 'metrics';
-const TABS: Tab[] = ['overview', 'deployments', 'logs', 'variables', 'domains', 'files', 'terminal', 'settings', 'metrics'];
+type Tab = 'overview' | 'deployments' | 'logs' | 'variables' | 'domains' | 'files' | 'data' | 'terminal' | 'settings' | 'metrics';
+const TABS: Tab[] = ['overview', 'deployments', 'logs', 'variables', 'domains', 'files', 'data', 'terminal', 'settings', 'metrics'];
 
 /** Everything a service screen needs: data, the caller's rights and the shared actions. */
 export interface ProjectCtx {
@@ -159,7 +160,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   const manage: SubItem[] = [];
   if (isOwner) manage.push(['variables', 'Environment', KeyRound]);
   manage.push(['domains', 'Domenlar', Globe]);
-  if (canDeploy) manage.push(['files', 'Fayllar', FolderOpen], ['terminal', 'Shell', SquareTerminal]);
+  if (canDeploy) manage.push(['files', 'Fayllar', FolderOpen], ['data', "Ma'lumotlar", DbIcon], ['terminal', 'Shell', SquareTerminal]);
   if (isOwner) manage.push(['settings', 'Sozlamalar', SettingsIcon]);
   const allowed = [...items, ...manage].some(([k]) => k === tab);
   const live = list.data?.apps.find((x) => x.name === name);
@@ -219,6 +220,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
               <ProjectFiles app={name} canEdit={isOwner} onDeploy={() => { ctx.reload(); go('deployments'); }} />
             </Suspense>
           )}
+          {tab === 'data' && <Suspense fallback={<SkelRows n={4} />}><ProjectData app={name} isOwner={isOwner} /></Suspense>}
           {tab === 'terminal' && <Suspense fallback={<SkelRows n={4} />}><ProjectTerminal app={name} /></Suspense>}
           {tab === 'settings' && <ProjectSettings c={ctx} />}
         </div>
@@ -232,6 +234,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   const ptabs: SubItem[] = [['deployments', 'Deploylar', Rocket]];
   if (isOwner) ptabs.push(['variables', "O'zgaruvchilar", KeyRound]);
   ptabs.push(['logs', 'Loglar', FileText], ['metrics', 'Metrikalar', Gauge]);
+  if (canDeploy) ptabs.push(['data', "Ma'lumotlar", DbIcon]);
   if (canDeploy) ptabs.push(['terminal', 'Konsol', SquareTerminal]);
   if (isOwner) ptabs.push(['settings', 'Sozlamalar', SettingsIcon]);
   const plan = a ? planOf(a.mem_mb, a.cpus) : undefined;
@@ -267,6 +270,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
             {tab === 'metrics' && <PanelMetrics c={ctx} />}
             {tab === 'logs' && <RuntimeLogs c={ctx} embedded />}
             {tab === 'variables' && isOwner && <Variables c={ctx} />}
+            {tab === 'data' && canDeploy && <Suspense fallback={<SkelRows n={4} />}><ProjectData app={name} isOwner={isOwner} /></Suspense>}
             {tab === 'terminal' && canDeploy && <Suspense fallback={<SkelRows n={4} />}><ProjectTerminal app={name} /></Suspense>}
             {tab === 'settings' && isOwner && <ProjectSettings c={ctx} />}
             {tab === 'domains' && <ProjectDomains c={ctx} />}

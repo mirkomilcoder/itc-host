@@ -186,14 +186,13 @@ function EmptyProject() {
 /** "Nimani joylaymiz?": the source on the left, what to deploy on the right (NewProject.dc.html). */
 export default function NewPicker() {
   const u = useSession().user;
-  const admin = u.role === 'admin';
   const [src, setSrc] = useState<Src>('github');
   const apps = useData<{ apps: App[] }>('/api/v1/apps');
   const taken = new Set((apps.data?.apps || []).map((a) => a.name));
   const deployed = new Set((apps.data?.apps || []).map((a) => a.repo.replace(/^(https:\/\/|git@)github\.com[/:]/, '').replace(/\.git$/, '').toLowerCase()));
   const small = !!u.limits; // developers: size picked by the gateway from what their share has left
   const SRC: [Src, string, typeof Github][] = [['github', 'GitHub repo', Github], ['url', 'Ochiq repo havolasi', Link2],
-    ...(admin ? [['db', "Ma'lumotlar bazasi", Database] as [Src, string, typeof Github]] : []), ['empty', "Bo'sh loyiha", Boxes]];
+    ['db', "Ma'lumotlar bazasi", Database], ['empty', "Bo'sh loyiha", Boxes]];
   return (
     <div className="np">
       <div>

@@ -37,6 +37,8 @@ class Groups:
             "CREATE TABLE IF NOT EXISTS project_dbs (db TEXT PRIMARY KEY, env INTEGER NOT NULL);"
             # who created each service (the agent only sees the gateway, not the GitHub user)
             "CREATE TABLE IF NOT EXISTS app_creators (app TEXT PRIMARY KEY, gh_id INTEGER, login TEXT, created_at INTEGER);"
+            # and who created each managed database (its password is theirs to see)
+            "CREATE TABLE IF NOT EXISTS db_creators (db TEXT PRIMARY KEY, gh_id INTEGER, login TEXT, created_at INTEGER);"
         )
 
     # ---- read
@@ -134,3 +136,17 @@ class Groups:
 
     def creators(self) -> dict[str, tuple[int, str]]:
         return {r[0]: (r[1], r[2]) for r in self.db.execute("SELECT app, gh_id, login FROM app_creators")}
+
+    def set_db_creator(self, name: str, gh_id: int, login: str) -> None:
+        self.db.execute("INSERT OR REPLACE INTO db_creators VALUES (?,?,?,?)", (name, gh_id, login, int(self.now())))
+
+    def db_creators(self) -> dict[str, tuple[int, str]]:
+        return {r[0]: (r[1], r[2]) for r in self.db.execute("SELECT db, gh_id, login FROM db_creators")}
+
+    def db_env(self, name: str) -> int | None:
+        row = self.db.execute("SELECT env FROM project_dbs WHERE db=?", (name,)).fetchone()
+        return row[0] if row else None
+
+    def forget_db(self, name: str) -> None:
+        self.place_db(name, None)
+        self.db.execute("DELETE FROM db_creators WHERE db=?", (name,))

@@ -730,7 +730,7 @@ select.pv-env { cursor: pointer; }
 .pv-rail-i.on { background: var(--nav-on); color: var(--text); }
 .pv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pv-pad { flex: 1; overflow-y: auto; padding: 8px 20px 24px; display: flex; flex-direction: column; gap: 16px; max-width: 1120px; width: 100%; }
-.pv-board { flex: 1; min-height: 0; position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; cursor: grab; touch-action: none; user-select: none;
+.pv-board { flex: 1; min-height: 0; position: relative; overflow: hidden; overflow: clip; /* clip: focusing a field in the side panel must not scroll the board */ border: 1px solid var(--line); border-radius: 14px; cursor: grab; touch-action: none; user-select: none;
   background-color: var(--canvas); background-image: radial-gradient(var(--dot) 1px, transparent 1.2px); background-size: 22px 22px; }
 .pv-board:active { cursor: grabbing; }
 .pv-layer { position: absolute; inset: 0; transform-origin: 0 0; }

@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Database, Layers, Lock, Maximize, Minus, Monitor, Plus, X } from 'lucide-react';
+import { Bot, Database, FileText, Layers, Lock, Maximize, Minus, Monitor, Plus, X } from 'lucide-react';
 import { FrameworkLogo, frameworkName, frameworkOf } from '../framework';
-import type { App, Database as Db } from '../api';
+import { get, type App, type Database as Db } from '../api';
 import { ago, useData } from '../data';
 import { navigate } from '../ui';
 import { useSession } from '../App';
 import { appState } from './groups';
+import { DbDetail, kindLabel, SqliteView, type SqliteFile } from './DbTools';
 
 const W = 280, H = 128, GAP_X = 96, GAP_Y = 88, PAD = 72;
 type Pos = Record<string, [number, number]>;
-type Node = { id: string; kind: 'app'; app: App } | { id: string; kind: 'db'; db: Db };
+type Node = { id: string; kind: 'app'; app: App } | { id: string; kind: 'db'; db: Db } | { id: string; kind: 'sqlite'; app: string; file: SqliteFile };
 type View = { x: number; y: number; z: number };
 
 const store = (k: string): Pos => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; } };
@@ -61,7 +62,27 @@ function layout(nodes: Node[], pos: Pos): Pos {
     const owner = n.db.attached.find((a) => out[a]);
     put(n.id, owner ? [out[owner][0], out[owner][1] + H + GAP_Y] : [0, H + GAP_Y]);
   }
+  for (const n of nodes) {
+    if (n.kind !== 'sqlite' || out[n.id]) continue;
+    put(n.id, out[n.app] ? [out[n.app][0], out[n.app][1] + H + GAP_Y] : [0, H + GAP_Y]);
+  }
   return out;
+}
+
+/** SQLite files inside the board's running services (looked up once, then every 2 minutes). */
+function useSqlite(apps: App[]): Record<string, SqliteFile[]> {
+  const [found, setFound] = useState<Record<string, SqliteFile[]>>({});
+  const names = apps.filter((a) => appState(a) === 'running' && (a.my_role ?? 'owner') !== 'view').map((a) => a.name).join(',');
+  useEffect(() => {
+    let live = true;
+    const scan = () => Promise.all(names.split(',').filter(Boolean).map((n) =>
+      get<{ files: SqliteFile[] }>(`/api/v1/apps/${n}/sqlite`, { tables: 0 }).then((r) => [n, r.files || []] as const, () => [n, []] as const)))
+      .then((all) => { if (live) setFound(Object.fromEntries(all)); });
+    scan();
+    const t = window.setInterval(scan, 120000);
+    return () => { live = false; window.clearInterval(t); };
+  }, [names]);
+  return found;
 }
 
 /** A wire between two cards: out of the facing sides, a soft S-curve between them. */
@@ -83,6 +104,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
 }) {
   const staff = useSession().user.role === 'admin';
   const dbs = useData<{ databases: Db[] }>('/api/me/databases', undefined, 30000);
+  const sqlite = useSqlite(apps);
   const key = `itc_canvas_${pid}_${envId}`;
   const [pos, setPos] = useState<Pos>(() => store(key));
   const [view, setView] = useState<View>({ x: PAD, y: PAD, z: 1 });
@@ -102,10 +124,13 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
     // a database belongs here when it was put in this environment, or one of its services is here
     ...(dbs.data?.databases || []).filter((d) => dbNames.includes(d.name) || d.attached.some((n) => names.includes(n)))
       .map((d) => ({ id: `db:${d.name}`, kind: 'db' as const, db: d })),
+    // a SQLite file the service's own code made shows as its database too
+    ...apps.flatMap((a) => (sqlite[a.name] || []).map((f) => ({ id: `sq:${a.name}:${f.path}`, kind: 'sqlite' as const, app: a.name, file: f }))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [apps, dbs.data, dbNames.join()]);
+  ], [apps, dbs.data, dbNames.join(), sqlite]);
   const byId = useMemo(() => layout(nodes, pos), [nodes, pos]);
-  const edges = nodes.flatMap((n) => (n.kind === 'db' ? n.db.attached.filter((a) => names.includes(a)).map((a) => [a, n.id] as const) : []));
+  const edges = nodes.flatMap((n) => (n.kind === 'db' ? n.db.attached.filter((a) => names.includes(a)).map((a) => [a, n.id] as const)
+    : n.kind === 'sqlite' ? [[n.app, n.id] as const] : []));
 
   /** Glide the view instead of jumping. */
   const glide = useCallback((v: View) => { setAnim(true); setView(v); window.setTimeout(() => setAnim(false), 380); }, []);
@@ -201,7 +226,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
   }
   const closeDb = () => { setClosing(true); window.setTimeout(() => { setClosing(false); setOpen(null); }, 180); };
   function pick(id: string) {
-    if (id.startsWith('db:')) { onSelect(null); setOpen(open === id ? null : id); return; }
+    if (id.startsWith('db:') || id.startsWith('sq:')) { onSelect(null); setOpen(open === id ? null : id); return; }
     setOpen(null);
     onSelect(selected === id ? null : id);
   }
@@ -220,14 +245,24 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
         </svg>
         {nodes.map((n) => {
           const [x, y] = byId[n.id];
-          const on = n.kind === 'db' ? open === n.id : selected === n.id;
+          const on = n.kind === 'app' ? selected === n.id : open === n.id;
+          if (n.kind === 'sqlite') {
+            return (
+              <div key={n.id} role="button" tabIndex={0} className={`pv-node pv-node-db${on ? ' sel' : ''}`} style={{ left: x, top: y, width: W, minHeight: H }} aria-pressed={on}
+                onPointerDown={(e) => down(e, n.id)} onKeyDown={(e) => e.key === 'Enter' && pick(n.id)}>
+                <div className="pn-head"><span className="pn-ico pn-ico-db pn-ico-sq"><FileText size={18} strokeWidth={1.8} /></span><div className="pn-name truncate">{n.file.path.split('/').pop()}</div></div>
+                <div className="pn-host truncate">SQLite · {n.app} ichida</div>
+                <div className="pn-state pn-ok"><span className="pn-dot" />Fayl</div>
+              </div>
+            );
+          }
           if (n.kind === 'db') {
             const up = n.db.state === 'running';
             return (
               <div key={n.id} role="button" tabIndex={0} className={`pv-node pv-node-db${on ? ' sel' : ''}`} style={{ left: x, top: y, width: W, minHeight: H }} aria-pressed={on}
                 onPointerDown={(e) => down(e, n.id)} onKeyDown={(e) => e.key === 'Enter' && pick(n.id)}>
                 <div className="pn-head"><span className="pn-ico pn-ico-db"><Database size={18} strokeWidth={1.8} /></span><div className="pn-name truncate">{n.db.name}</div></div>
-                <div className="pn-host">{n.db.kind === 'redis' ? 'Redis' : 'Postgres'} · ichki tarmoq</div>
+                <div className="pn-host">{kindLabel(n.db.kind)} · ichki tarmoq</div>
                 <div className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{up ? 'Online' : n.db.state}</div>
               </div>
             );
@@ -256,13 +291,30 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
           {onAdd && <button className="btn btn-primary" onClick={onAdd}><Plus size={16} />Qo'shish</button>}
         </div>
       )}
-      {sel?.kind === 'db' && <div onPointerDown={(e) => e.stopPropagation()}><DbPanel db={sel.db} staff={staff} leaving={closing} onClose={closeDb} onOpen={(a) => { setOpen(null); onSelect(a); }} /></div>}
+      {sel?.kind === 'db' && <div onPointerDown={(e) => e.stopPropagation()}><DbPanel db={sel.db} staff={staff} leaving={closing} onClose={closeDb} onOpen={(a) => { setOpen(null); onSelect(a); }} onChanged={dbs.reload} /></div>}
+      {sel?.kind === 'sqlite' && (
+        <div onPointerDown={(e) => e.stopPropagation()}>
+          <section className={`svc-side${closing ? ' out' : ''}`} aria-label={`${sel.file.path} fayli`}>
+            <header className="svp-head">
+              <span className="svp-ico pn-ico-db pn-ico-sq"><FileText size={20} strokeWidth={1.8} /></span>
+              <h2 className="truncate">{sel.file.path.split('/').pop()}</h2>
+              <span className="grow" />
+              <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={closeDb}><X size={18} /></button>
+            </header>
+            <div className="svp-body"><div className="svp-pane">
+              <div className="svp-meta"><span>SQLite</span><span className="mono">{sel.file.path}</span>
+                <button className="btn btn-sm" onClick={() => { setOpen(null); onSelect(sel.app); }}><Monitor size={14} />{sel.app}</button></div>
+              <SqliteView app={sel.app} focus={sel.file.path} />
+            </div></div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
 
-/** A database in the same side panel as a service: how to reach it and which services use it. */
-function DbPanel({ db, staff, leaving, onClose, onOpen }: { db: Db; staff: boolean; leaving: boolean; onClose: () => void; onOpen: (app: string) => void }) {
+/** A database in the same side panel as a service: how to reach it, a console, which services use it. */
+function DbPanel({ db, staff, leaving, onClose, onOpen, onChanged }: { db: Db; staff: boolean; leaving: boolean; onClose: () => void; onOpen: (app: string) => void; onChanged: () => void }) {
   const up = db.state === 'running';
   return (
     <section className={`svc-side${leaving ? ' out' : ''}`} aria-label={`${db.name} bazasi`}>
@@ -272,25 +324,20 @@ function DbPanel({ db, staff, leaving, onClose, onOpen }: { db: Db; staff: boole
         <span className="grow" />
         <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={onClose}><X size={18} /></button>
       </header>
-      <nav className="svp-tabs" role="tablist"><button role="tab" aria-selected="true">Ma'lumot</button></nav>
       <div className="svp-body">
         <div className="svp-pane">
           <div className="svp-meta">
             <span className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{up ? 'Online' : db.state}</span>
-            <span>{db.kind === 'redis' ? 'Redis' : 'Postgres'}</span><span className="mono">{db.image}</span><span>{db.mem_mb} MB RAM</span>
-          </div>
-          <div className="svp-card">
-            <div className="svp-kv"><span>Ichki manzil</span><b className="mono">{db.host}:{db.port}</b></div>
-            <div className="svp-kv"><span>Ulash satri</span><b className="mono">DATABASE_URL</b></div>
-            <div className="svp-kv"><span>Yaratilgan</span><b>{ago(db.created_at)}</b></div>
+            <span>{kindLabel(db.kind)}</span><span className="mono">{db.image}</span><span>{db.mem_mb} MB RAM</span>
+            <span>{db.owner_login || db.created_by}, {ago(db.created_at)}</span>
           </div>
           <div className="svp-card">
             <div className="svp-card-h">Ulangan servislar</div>
-            {db.attached.length === 0 ? <div className="svp-card-empty">Hali hech qaysi servisga ulanmagan.</div>
+            {db.attached.length === 0 ? <div className="svp-card-empty">Hali hech qaysi servisga ulanmagan — «Sozlamalar» bo'limida ulang.</div>
               : db.attached.map((a) => <button key={a} className="svp-link-row" onClick={() => onOpen(a)}><Monitor size={15} /><span className="grow truncate">{a}</span><span className="dim">ochish →</span></button>)}
           </div>
-          <p className="hint" style={{ margin: 0 }}>Ulash satri servisning o'zgaruvchilarida <span className="mono">DATABASE_URL</span> sifatida turadi. Baza faqat server ichidan ochiladi.</p>
-          {staff && <div><button className="btn" onClick={() => navigate('/admin/databases')}>Bazalarni boshqarish</button></div>}
+          <DbDetail db={db} onChanged={onChanged} onDeleted={() => { onChanged(); onClose(); }} />
+          {staff && <div><button className="btn" onClick={() => navigate('/admin/databases')}>Barcha bazalar</button></div>}
         </div>
       </div>
     </section>

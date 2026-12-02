@@ -5,9 +5,10 @@ import { useData } from '../data';
 import { navigate } from '../ui';
 import { useSession } from '../App';
 import { memText, PLANS, type Plan } from '../plans';
-import { DB_KINDS, errText, KINDS, type Kind } from './groups';
+import { DB_KINDS, KINDS, type Kind } from './groups';
 import { ConnectNotice, RepoPicker, type Repo } from './GitHubRepos';
 import NewPicker from './NewPicker';
+import { DB_NAME_PATTERN, dbErr } from './DbTools';
 
 const CREATE_ERR: Record<string, string> = {
   over_quota_mem: "RAM ulushingizdan ko'p so'raldi", over_quota_cpu: "CPU ulushingizdan ko'p so'raldi",
@@ -48,31 +49,44 @@ function PlaceSelect({ value, onChange }: { value: string; onChange: (v: string)
   );
 }
 
+const DB_SIZES: [number, string][] = [[128, 'Mikro'], [256, 'Kichik'], [512, 'Standart'], [1024, "O'rta"], [2048, 'Katta']];
+
 function NewDatabase({ kind }: { kind: string }) {
   const [, , label, about] = DB_KINDS.find(([k]) => k === kind) || DB_KINDS[0];
   const groups = useData<{ projects: Group[] }>('/api/projects');
   const [name, setName] = useState('');
+  const [env, setEnv] = useState(envQuery);
+  const [mem, setMem] = useState(kind === 'redis' ? 128 : 256);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setErr(null);
-    // opened from a project's «Qo'shish»: the database goes onto that board, and we go back to it
-    const env = Number(envQuery()) || null;
-    const pid = env ? groups.data?.projects.find((g) => g.envs.some((e) => e.id === env))?.id : undefined;
-    try { await post('/api/v1/databases', { name, kind, ...(env ? { env } : {}) }); navigate(pid ? `/project/${pid}` : '/admin/databases'); }
-    catch (x) { setErr(errText(x)); setBusy(false); }
+    // the database goes onto the chosen project's board, and we go back to that board
+    const eid = Number(env) || null;
+    const pid = eid ? groups.data?.projects.find((g) => g.envs.some((x) => x.id === eid))?.id : undefined;
+    try {
+      await post('/api/me/databases', { name, kind, mem_mb: mem, ...(eid ? { env: eid } : {}) });
+      navigate(pid ? `/project/${pid}` : '/projects');
+    } catch (x) { setErr(dbErr(x)); setBusy(false); }
   }
   return (
     <form onSubmit={submit} style={{ display: 'contents' }}>
       <div className="page-head"><div className="grow"><h1>Yangi {label}</h1><p>{about}</p></div></div>
       <div className="card card-pad">
-        <Row title="Nomi" about="3–32 belgi: kichik lotin harflari, raqam va '-'. Ulash satri servis env'iga yoziladi.">
-          <input className="input" required pattern="[a-z][a-z0-9-]{2,31}" value={name} onChange={(e) => setName(e.target.value)} placeholder="masalan: kafe-db" />
+        <Row title="Nomi" about="3–32 belgi: kichik lotin harflari, raqam va '-'. Harf bilan boshlanib, harf yoki raqam bilan tugasin.">
+          <input className="input" required pattern={DB_NAME_PATTERN} value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="masalan: kafe-db" />
+        </Row>
+        <Row title="Loyiha" about="Baza shu loyiha doskasida chiqadi.">
+          <PlaceSelect value={env} onChange={setEnv} />
+        </Row>
+        <Row title="Xotira (RAM)" about="Bazaga ajratiladigan RAM sizning umumiy ulushingizdan olinadi. Disk hajmi cheklanmagan.">
+          <div className="chips">{DB_SIZES.map(([m, l]) => <button key={m} type="button" aria-pressed={mem === m} onClick={() => setMem(m)}>{l} · {memText(m)}</button>)}</div>
         </Row>
       </div>
+      <div className="notice" style={{ fontSize: 13.5 }}>Parol avtomatik yaratiladi. Baza tayyor bo'lgach, doskada uni bosing: «Ulanish» bo'limida host, port, foydalanuvchi va parol, «Konsol»da SQL, «Sozlamalar»da servisga ulash bor.</div>
       {err && <div className="notice notice-bad" role="alert">{err}</div>}
-      <div className="form-actions"><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Yaratilmoqda…' : `${label} yaratish`}</button></div>
+      <div className="form-actions"><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Yaratilmoqda… (1–2 daqiqa)' : `${label} yaratish`}</button></div>
     </form>
   );
 }

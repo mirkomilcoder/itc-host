@@ -480,6 +480,28 @@ def register(api: Any, state: Any) -> None:
         db.add_event("action", "info", f"Baza ulandi: {q['name']} → {app} ({res['var']})", check_id=f"app:{app}", actor=p.user)
         return res
 
+    @api.route("GET", "/v1/databases/{name}/credentials", role="admin")
+    async def dbs_credentials(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        res = await h("db.credentials", {"name": q["name"]})
+        db.add_event("action", "warn", f"Baza paroli ko'rildi: {q['name']}", actor=p.user)
+        return res
+
+    @api.route("POST", "/v1/databases/{name}/query", role="admin")
+    async def dbs_query(p: Peer, q: dict[str, str], b: Any) -> Any:
+        b = b if isinstance(b, dict) else {}
+        return await h("db.query", {"name": q["name"], "text": str(b.get("text", ""))}, timeout=60)
+
+    @api.route("GET", "/v1/apps/{name}/sqlite")
+    async def app_sqlite(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        a = get_app(q["name"], p)
+        return await h("app.sqlite", {"app": a["name"], "tables": q.get("tables") != "0"}, timeout=300)
+
+    @api.route("POST", "/v1/apps/{name}/sqlite/query", role="developer")
+    async def app_sqlite_query(p: Peer, q: dict[str, str], b: Any) -> Any:
+        a = get_app(q["name"], p)
+        b = b if isinstance(b, dict) else {}
+        return await h("app.sqlite.query", {"app": a["name"], "path": str(b.get("path", "")), "sql": str(b.get("sql", ""))}, timeout=120)
+
     @api.route("POST", "/v1/databases/{name}/delete", role="admin")
     async def dbs_delete(p: Peer, q: dict[str, str], b: Any) -> Any:
         b = b if isinstance(b, dict) else {}

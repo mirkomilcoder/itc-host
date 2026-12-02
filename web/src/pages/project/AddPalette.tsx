@@ -28,12 +28,13 @@ export default function AddPalette({ env, staff, onClose, onPick }: {
       id: 'db', icon: Database, label: "Ma'lumotlar bazasi", about: 'Postgres yoki Redis — shu loyiha ichida',
       sub: [
         ...DB_KINDS.map(([k, icon, label, about]) => ({ id: `db-${k}`, icon, label, about, go: () => navigate(`/new/db-${k}?env=${env}`) })),
-        { id: 'db-existing', icon: ArrowRightLeft, label: 'Mavjud bazani qo\'shish', about: 'Serverdagi bazani shu muhitga joylash', go: () => onPick('db') },
+        // moving someone else's database here is for staff only
+        ...(staff ? [{ id: 'db-existing', icon: ArrowRightLeft, label: 'Mavjud bazani qo\'shish', about: 'Serverdagi bazani shu muhitga joylash', go: () => onPick('db') }] : []),
       ],
     };
     return [
       repo,
-      ...(staff ? [db] : []),
+      db,
       { id: 'existing', icon: ArrowRightLeft, label: "Mavjud servisni ko'chirish", about: 'Boshqa loyihadagi servisni shu yerga', go: () => onPick('existing') },
       { id: 'env', icon: Layers, label: "Muhit qo'shish", about: 'Masalan Staging', go: () => onPick('env') },
     ];

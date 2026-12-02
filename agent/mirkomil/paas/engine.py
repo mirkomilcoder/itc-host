@@ -436,7 +436,8 @@ def image_port(image: str) -> int | None:
 def run_container(job: Job, spec: dict[str, Any], image: str, port: int, web: bool) -> str:
     name = container_name(spec["app"], spec["deploy_id"])
     quiet(["docker", "rm", "-f", name])
-    argv = ["docker", "run", "-d", "--name", name, "--network", NETWORK, "--restart", "unless-stopped",
+    # created first, started below: the old container's SQLite files move in before the app opens them
+    argv = ["docker", "create", "--name", name, "--network", NETWORK, "--restart", "unless-stopped",
             "--memory", f"{spec['mem_mb']}m", "--memory-swap", f"{spec['mem_mb']}m", "--cpus", str(spec["cpus"]),
             "--label", f"mirkomil.app={spec['app']}", "--label", f"mirkomil.deploy={spec['deploy_id']}",
             *RUN_HARDENING]
@@ -447,6 +448,14 @@ def run_container(job: Job, spec: dict[str, Any], image: str, port: int, web: bo
         argv += ["-e", f"PORT={port}"]
     argv.append(image)
     sh(job, argv, timeout=120)
+    from . import sqlite
+    old = sqlite.live_container(spec["app"])
+    if old and old != name:
+        try:
+            sqlite.carry(job.log, old, name)
+        except (OSError, subprocess.SubprocessError) as e:
+            job.log(f"SQLite fayllarini ko'chirib bo'lmadi: {e}")
+    sh(job, ["docker", "start", name], timeout=120)
     return name
 
 

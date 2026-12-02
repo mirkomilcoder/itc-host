@@ -89,6 +89,8 @@ def create(name: str, kind: str, mem_mb: int, by: str) -> dict[str, Any]:
     if (_dir(name) / "meta.json").exists():
         raise DeployError("bu nomli baza allaqachon bor")
     k = KINDS[kind]
+    # a half-made database from an earlier failed try (container left, no meta): clear it so the name works again
+    quiet(["docker", "rm", "-f", container(name)], timeout=60)
     d = ensure_dir(_dir(name))
     priv = _private(name)
     # url-safe random secrets (no characters that need escaping in a URL)
@@ -165,6 +167,55 @@ def attach(name: str, app: str, var: str | None = None) -> dict[str, Any]:
         meta["attached"].append(app)
         write_shared(_dir(name) / "meta.json", json.dumps(meta))
     return {"app": app, "var": var}
+
+
+def credentials(name: str) -> dict[str, Any]:
+    """Everything needed to connect, password included (shown only to the database's own people)."""
+    _check(name)
+    try:
+        meta = json.loads((_dir(name) / "meta.json").read_text())
+    except (OSError, ValueError):
+        raise DeployError("baza topilmadi")
+    s = _secret(name)
+    out = {"kind": meta["kind"], "host": container(name), "port": KINDS[meta["kind"]]["port"],
+           "password": s["password"], "url": url(name), "var": KINDS[meta["kind"]]["var"]}
+    if meta["kind"] == "postgres":
+        out |= {"user": s["user"], "database": s["db"]}
+    else:
+        out |= {"user": "default", "database": "0"}
+    return out
+
+
+QUERY_MAX = 20_000  # characters of SQL / commands
+OUT_MAX = 200_000   # bytes of output shown
+
+
+def query(name: str, text: str) -> dict[str, Any]:
+    """Run SQL (Postgres) or commands (Redis) inside the database's own container, as its own user —
+    it reaches only this database. Text goes in on stdin, so nothing lands on the process list."""
+    _check(name)
+    if not text.strip() or len(text) > QUERY_MAX:
+        raise DeployError("so'rov bo'sh yoki juda uzun")
+    try:
+        meta = json.loads((_dir(name) / "meta.json").read_text())
+    except (OSError, ValueError):
+        raise DeployError("baza topilmadi")
+    if meta["kind"] == "postgres":
+        s = _secret(name)
+        argv = ["docker", "exec", "-i", container(name), "psql", "-X", "-v", "ON_ERROR_STOP=1", "--pset", "pager=off",
+                "-U", s["user"], "-d", s["db"]]
+    else:
+        # the password comes from the config file inside the container, never from our argv
+        argv = ["docker", "exec", "-i", container(name), "sh", "-c",
+                "REDISCLI_AUTH=$(sed -n 's/^requirepass //p' /usr/local/etc/redis/redis.conf) exec redis-cli --no-raw"]
+    t0 = time.monotonic()
+    try:
+        r = subprocess.run(argv, input=text, capture_output=True, text=True, timeout=30, check=False)
+    except subprocess.TimeoutExpired:
+        raise DeployError("so'rov 30 soniyadan oshdi va to'xtatildi")
+    out = r.stdout + ("\n" if r.stdout and r.stderr else "") + r.stderr
+    return {"ok": r.returncode == 0, "output": out[:OUT_MAX], "truncated": len(out) > OUT_MAX,
+            "ms": int((time.monotonic() - t0) * 1000)}
 
 
 def delete(name: str, drop_data: bool) -> str:

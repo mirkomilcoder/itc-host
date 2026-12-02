@@ -35,6 +35,13 @@ HELP = f"""{B}itc{X} — servislaringizni terminaldan boshqarish
   {B}itc files{X} <servis> [papka]     kod fayllari
   {B}itc cat{X} <servis> <fayl>        faylni o'qish
   {B}itc put{X} <servis> <fayl> [mahalliy-fayl]   faylni yozish (avto-deploy o'chiq bo'lsa)
+  {B}itc db{X}                         bazalaringiz (PostgreSQL / Redis)
+  {B}itc db new{X} <nom> [postgres|redis] [--project <id>] [--mb 256]   yangi baza
+  {B}itc db info{X} <nom>              ulanish: host, port, foydalanuvchi, parol, URL
+  {B}itc db attach{X} <nom> <servis>   servisga ulash (DATABASE_URL / REDIS_URL)
+  {B}itc db sql{X} <nom> ["SQL"]       so'rov (SQL matni stdin dan ham o'qiladi)
+  {B}itc sqlite{X} <servis>            servis ichidagi SQLite fayllar va jadvallar
+  {B}itc projects{X}                   loyihalaringiz (bazani qaysi loyihaga qo'shish uchun id)
   {B}itc usage{X}                      ulushingiz va band qilingani
   {B}itc server{X}                     servislaringiz ishlayotgan server
 
@@ -59,6 +66,9 @@ ERR = {
     "project": "bu servisga huquqingiz yo'q (yoki bu amal uchun egasi bo'lish kerak)",
     "plan": f"faqat standart rejalar: {', '.join(PLANS)}",
     "over_quota_mem": "RAM ulushingiz yetmaydi — boshqa servislaringiz bilan birga ulushdan oshadi",
+    "name": "nom: 3–32 belgi, kichik harf/raqam/chiziqcha, harf bilan boshlanib, harf/raqam bilan tugasin",
+    "db": "bu bazaga huquqingiz yo'q",
+    "env": "bunday loyiha muhiti topilmadi",
     "over_quota_cpu": "CPU ulushingiz yetmaydi — boshqa servislaringiz bilan birga ulushdan oshadi",
 }
 
@@ -254,10 +264,91 @@ def cmd_server(_):
     print(f"  CPU {m.get('cores')} yadro, yuklama {m.get('cpu') or 0:.0f}% · RAM band {m.get('mem') or 0:.0f}% · disk band {m.get('disk') or 0:.0f}%")
 
 
+def db_path(name, sub=""):
+    if not name.replace("-", "").isalnum():
+        die("baza nomi noto'g'ri", 2)
+    return f"/api/me/databases/{name}" + (f"/{sub}" if sub else "")
+
+
+def cmd_projects(_):
+    ps = call("GET", "/api/projects").get("projects", [])
+    if not ps:
+        print("Hali loyiha yo'q. Panelda «Yangi loyiha» bilan yarating.")
+    for p in ps:
+        print(f"  {B}{p['name']}{X}")
+        for e in p.get("envs", []):
+            print(f"    {D}muhit id{X} {e['id']:<5} {e['name']}  {D}({len(e.get('apps', []))} servis, {len(e.get('dbs', []))} baza){X}")
+
+
+def cmd_db(args):
+    sub = args[0] if args else "ls"
+    if sub == "ls":
+        dbs = call("GET", "/api/me/databases").get("databases", [])
+        if not dbs:
+            print("Hali baza yo'q. Yaratish: itc db new <nom> postgres")
+            return
+        w = max(len(d["name"]) for d in dbs)
+        for d in dbs:
+            st = f"{G}ishlayapti{X}" if d.get("state") == "running" else f"{R}{d.get('state')}{X}"
+            att = ", ".join(d.get("attached") or []) or "—"
+            print(f"  {B}{d['name']:<{w}}{X}  {d['kind']:<8}  {st:<20}  {d.get('mem_mb')} MB  {D}ulangan: {att}{X}")
+    elif sub == "new":
+        need(args, 2, "db new <nom> [postgres|redis] [--project <muhit id>] [--mb 256]")
+        body = {"name": args[1], "kind": "postgres"}
+        rest = args[2:]
+        while rest:
+            k = rest.pop(0)
+            if k in ("postgres", "redis"):
+                body["kind"] = k
+            elif k == "--project" and rest:
+                body["env"] = rest.pop(0)
+            elif k == "--mb" and rest:
+                body["mem_mb"] = rest.pop(0)
+            else:
+                die(f"noma'lum parametr: {k}", 2)
+        print(f"{D}Yaratilmoqda (1–2 daqiqa)…{X}")
+        d = call("POST", "/api/me/databases", body, timeout=480)
+        print(f"{G}Tayyor:{X} {d['name']} ({d['kind']}). Ulanish: itc db info {d['name']}")
+    elif sub == "info":
+        need(args, 2, "db info <nom>")
+        c = call("GET", db_path(args[1], "credentials"))
+        for k, v in (("Host", c["host"]), ("Port", c["port"]), ("Foydalanuvchi", c["user"]), ("Parol", c["password"]),
+                     ("Baza", c["database"]), ("URL", c["url"]), ("O'zgaruvchi", c["var"])):
+            print(f"  {D}{k:<14}{X} {v}")
+        print(f"  {D}Faqat server ichidan ochiq (servislaringiz konteynerlaridan).{X}")
+    elif sub == "attach":
+        need(args, 3, "db attach <nom> <servis>")
+        r = call("POST", db_path(args[1], "attach"), {"app": args[2]})
+        print(f"{G}Ulandi:{X} {args[2]} da {r.get('var')} bor. Kuchga kirishi uchun: itc deploy {args[2]}")
+    elif sub == "sql":
+        need(args, 2, 'db sql <nom> ["SELECT ..."]')
+        text = " ".join(args[2:]) if len(args) > 2 else sys.stdin.read()
+        r = call("POST", db_path(args[1], "query"), {"text": text}, timeout=90)
+        out = r.get("output", "")
+        print(out, end="" if out.endswith("\n") else "\n", file=sys.stdout if r.get("ok") else sys.stderr)
+        if not r.get("ok"):
+            sys.exit(1)
+    else:
+        die("foydalanish: itc db [ls|new|info|attach|sql]", 2)
+
+
+def cmd_sqlite(args):
+    need(args, 1, "sqlite <servis>")
+    r = call("GET", app_path(args[0], "sqlite"), timeout=300)
+    if not r.get("running"):
+        die("servis ishlamayapti")
+    if not r.get("files"):
+        print("Bu servisda SQLite fayl topilmadi.")
+    for f in r.get("files", []):
+        print(f"  {B}{f['path']}{X}  {D}{f['size'] // 1024} KB{X}")
+        for t in f.get("tables") or []:
+            print(f"    {t['name']:<30} {t['rows'] if t['rows'] is not None else '?'} qator")
+
+
 CMDS = {"ls": cmd_ls, "info": cmd_info, "logs": cmd_logs, "deploys": cmd_deploys, "deploy": cmd_deploy,
         "restart": control("restart"), "stop": control("stop"), "start": control("start"), "rollback": cmd_rollback,
         "env": cmd_env, "plan": cmd_plan, "files": cmd_files, "cat": cmd_cat, "put": cmd_put,
-        "usage": cmd_usage, "server": cmd_server}
+        "usage": cmd_usage, "server": cmd_server, "db": cmd_db, "sqlite": cmd_sqlite, "projects": cmd_projects}
 
 
 def main():
