@@ -25,6 +25,8 @@ export type DeviceStatus = 'pending' | 'approved' | 'rejected';
 export interface DeviceRequest {
   id: number; gh_id: number; login: string; name: string; avatar: string; label: string; kind: DeviceKind;
   status: DeviceStatus; created_at: number; decided_by: string | null; decided_at: number | null;
+  hostname: string | null; os_name: string | null; metrics: Record<string, number> | null;
+  last_seen: number | null; connected_at: number | null; online: boolean;
 }
 export interface AdminRow { gh_id: number; login: string; name: string; avatar: string; added_by: string; added_at: number; last_login: number | null; online: boolean; level: 'super' | 'admin'; perms: Perm[] }
 export interface Usage { used: number | null; limit: number; ready: boolean; projects_owned: number; projects_max: number }

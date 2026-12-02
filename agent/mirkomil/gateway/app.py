@@ -76,6 +76,7 @@ K_SESS = web.RequestKey("session", Session) if hasattr(web, "RequestKey") else "
 K_ROLE = web.RequestKey("role", str) if hasattr(web, "RequestKey") else "role"
 K_LEVEL = web.RequestKey("level", str) if hasattr(web, "RequestKey") else "level"
 K_SITE = web.RequestKey("site", Site) if hasattr(web, "RequestKey") else "site"
+K_DEVICE = web.RequestKey("device", dict) if hasattr(web, "RequestKey") else "device"
 PRE_COOKIE = "__Host-itc_pre"
 GHC_COOKIE = "__Host-itc_ghc"  # binds a GitHub connect to the browser that started it
 HANDOFF_TTL = 60
@@ -244,6 +245,18 @@ async def security(req: web.Request, handler):
         raise web.HTTPMisdirectedRequest(text="ITC-HOST: noma'lum domen")
     if site is not None:
         req[K_SITE] = site
+    if path.startswith("/api/device/"):
+        # the agent on someone's own computer: a long-lived bearer token, never a browser session/cookie
+        auth = req.headers.get("Authorization", "")
+        token = auth[7:] if auth.startswith("Bearer ") else ""
+        dev = req.app[K_DEVICES].by_token(token) if token else None
+        if dev is None:
+            raise web.HTTPUnauthorized(text='{"error":"token"}', content_type="application/json")
+        req[K_DEVICE] = dev
+        resp = await handler(req)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Server"] = "ITC-HOST"
+        return resp
     if path.startswith("/api/") or path == "/auth/logout":
         sess = current(req)
         if sess is None:
@@ -1761,6 +1774,26 @@ async def admin_device_reject(req: web.Request) -> web.Response:
     return await _admin_device_decide(req, "rejected")
 
 
+async def api_me_device_token(req: web.Request) -> web.Response:
+    """A fresh one-time pairing token for the agent script, once the owner has approved the device."""
+    req_id = int(req.match_info["id"])
+    token = req.app[K_DEVICES].issue_token(req_id, req[K_SESS].gh_id)
+    if token is None:
+        raise jerr(web.HTTPNotFound, "device")
+    audit(req, "device.token", str(req_id))
+    return web.json_response({"ok": True, "token": token})
+
+
+async def api_device_heartbeat(req: web.Request) -> web.Response:
+    """The agent on someone's own computer calling in: bearer-token auth, set by the `security` middleware."""
+    doc = await _json(req)
+    dev = req[K_DEVICE]
+    metrics = doc.get("metrics")
+    req.app[K_DEVICES].heartbeat(dev["id"], str(doc.get("hostname", ""))[:120], str(doc.get("os", ""))[:40],
+                                 metrics if isinstance(metrics, dict) else {})
+    return web.json_response({"ok": True})
+
+
 # ---------------------------------------------------------------- developer environment (itc-devenv, root)
 
 async def devenv(cmd: str, gh_id: int) -> str | None:
@@ -2467,9 +2500,11 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/admin/bot/watch", admin_watch_set)
     r.add_get("/api/me/devices", api_me_devices)
     r.add_post("/api/me/devices", api_me_devices_create)
+    r.add_post("/api/me/devices/{id:[0-9]+}/token", api_me_device_token)
     r.add_get("/api/admin/devices", admin_devices)
     r.add_post("/api/admin/devices/{id:[0-9]+}/approve", admin_device_approve)
     r.add_post("/api/admin/devices/{id:[0-9]+}/reject", admin_device_reject)
+    r.add_post("/api/device/heartbeat", api_device_heartbeat)
     r.add_get("/api/me/sessions", api_me_sessions)
     r.add_get("/api/me/github", api_me_github)
     r.add_get("/api/me/github/repos", api_me_github_repos)

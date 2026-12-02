@@ -244,3 +244,33 @@ def test_root_shell_and_files_are_the_server_owners_alone(tmp_path):
         r = await c.get("/api/fs/list", cookies={gw.COOKIE: tok})
         assert (await r.json()).get("error") != "owner_only"
     run(tmp_path, s)
+
+
+def test_device_heartbeat_bearer_auth(tmp_path):
+    """The device agent authenticates with its own bearer token, never a browser session cookie,
+    and that token must not reach any other /api/ path (no CSRF/Origin to steal, no session)."""
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        r = await c.post("/api/me/devices", cookies=ck, headers=h, json={"label": "Ish noutbuki", "kind": "laptop"})
+        rid = (await r.json())["id"]
+        r = await c.post("/api/device/heartbeat", json={"hostname": "x"})
+        assert r.status == 401  # no bearer token at all
+        r = await c.post("/api/device/heartbeat", cookies=ck, json={"hostname": "x"})
+        assert r.status == 401  # a browser session is not a device token
+        r = await c.post(f"/api/me/devices/{rid}/token", cookies=ck, headers=h)
+        assert r.status == 404  # still pending: nothing to pair yet
+        app[gw.K_DEVICES].decide(rid, "approved", "mirkomilcoder")
+        r = await c.post(f"/api/me/devices/{rid}/token", cookies=ck, headers=h)
+        token = (await r.json())["token"]
+        assert token.startswith("itc_device_")
+        r = await c.post("/api/device/heartbeat", headers={"Authorization": "Bearer wrong"}, json={"hostname": "x"})
+        assert r.status == 401
+        r = await c.post("/api/device/heartbeat", headers={"Authorization": "Bearer " + token},
+                         json={"hostname": "mbp.local", "os": "macOS", "metrics": {"cpu_pct": 10}})
+        assert r.status == 200
+        r = await c.get("/api/session", headers={"Authorization": "Bearer " + token})
+        assert r.status == 401  # a device token opens nothing else
+        devs = (await (await c.get("/api/me/devices", cookies=ck)).json())["devices"]
+        assert devs[0]["hostname"] == "mbp.local" and devs[0]["online"] is True
+    run(tmp_path, s)

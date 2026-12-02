@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clock, Laptop, Plus } from 'lucide-react';
+import { Clock, Laptop, Plus, Terminal } from 'lucide-react';
 import { post, type DeviceKind, type DeviceRequest } from '../api';
 import { ago, useData } from '../data';
 import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
@@ -47,15 +47,46 @@ function AddDevice({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   );
 }
 
+const SCRIPT_URL = 'https://raw.githubusercontent.com/mirkomilcoder/itc-host/main/agent/mirkomil/device_agent.py';
+
+function InstallModal({ token, onClose }: { token: string; onClose: () => void }) {
+  const server = window.location.origin;
+  const cmd = `curl -fsSL ${SCRIPT_URL} -o itc-device-agent.py && ITC_TOKEN=${token} ITC_SERVER=${server} python3 itc-device-agent.py`;
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try { await navigator.clipboard.writeText(cmd); setCopied(true); } catch { /* clipboard not available */ }
+  }
+  return (
+    <Modal title="O'rnatish buyrug'i" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Yopish</button>}>
+      <span className="dim" style={{ fontSize: 12.5 }}>
+        Bu buyruq <b>faqat hozir</b> ko'rsatiladi. O'z kompyuteringiz yoki noutbukingizda terminal oching
+        (Windows: PowerShell, macOS/Linux: Terminal), Python 3 o'rnatilgan bo'lishi kerak, va shu buyruqni bosing.
+      </span>
+      <pre className="mono" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: 'var(--card-2)',
+                                       border: '1px solid var(--line)', borderRadius: 10, padding: 12, fontSize: 12.5 }}>{cmd}</pre>
+      <button className="btn btn-sm" onClick={copy}>{copied ? 'Nusxalandi' : 'Nusxalash'}</button>
+      <span className="dim" style={{ fontSize: 12.5, display: 'block' }}>Skript oynani ochiq qoldiradi va har 30 soniyada "men onlaynman" deb xabar beradi.</span>
+    </Modal>
+  );
+}
+
 export default function DevDevices() {
   const list = useData<{ devices: DeviceRequest[] }>('/api/me/devices', undefined, 30000);
   const [adding, setAdding] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  const [err, setErr] = useState('');
   const rows = list.data?.devices || [];
+  async function getInstallCmd(id: number) {
+    setErr('');
+    try { setToken((await post<{ token: string }>(`/api/me/devices/${id}/token`)).token); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  }
   return (
     <>
       <PageHead icon={Laptop} title="Qurilmalarim" sub="O'zingizning kompyuter yoki noutbukingizni ulash uchun so'rov yuboring">
         <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={18} />Qurilma qo'shish</button>
       </PageHead>
+      {err && <div className="notice notice-bad" role="alert">{err}</div>}
       {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
       <Card title={`So'rovlarim${list.data ? ` · ${rows.length}` : ''}`}>
         {!list.data ? <SkelRows n={2} h={48} /> : rows.length === 0 ? (
@@ -65,15 +96,23 @@ export default function DevDevices() {
           return (
             <div key={r.id} className="row-line" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 20px' }}>
               <span className="grow">
-                <b style={{ display: 'block' }}>{r.label}</b>
-                <span className="dim" style={{ fontSize: 12.5 }}>{KIND_LABEL[r.kind]} · so'ralgan {ago(r.created_at)}</span>
+                <b style={{ display: 'block' }}>{r.label} {r.online && <span className="chip chip-ok" style={{ marginLeft: 6 }}><span className="pulse" style={{ width: 7, height: 7 }} />Onlayn</span>}</b>
+                <span className="dim" style={{ fontSize: 12.5 }}>
+                  {KIND_LABEL[r.kind]} · so'ralgan {ago(r.created_at)}
+                  {r.hostname && ` · ${r.hostname}`}
+                  {!r.online && r.last_seen && ` · oxirgi aloqa ${ago(r.last_seen)}`}
+                </span>
               </span>
               <span className={`chip ${cls}`}>{text}</span>
+              {r.status === 'approved' && (
+                <button className="btn btn-sm" onClick={() => getInstallCmd(r.id)}><Terminal size={14} />O'rnatish buyrug'i</button>
+              )}
             </div>
           );
         })}
       </Card>
       {adding && <AddDevice onClose={() => setAdding(false)} onDone={() => { setAdding(false); list.reload(); }} />}
+      {token && <InstallModal token={token} onClose={() => setToken(null)} />}
     </>
   );
 }

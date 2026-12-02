@@ -31,8 +31,10 @@ export default function AdminDevices() {
           <div key={r.id} className="row-line" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, padding: '14px 20px' }}>
             <span className="avatar" style={{ width: 38, height: 38 }}>{r.avatar ? <img src={r.avatar} alt="" /> : r.login[0]?.toUpperCase()}</span>
             <span className="grow" style={{ minWidth: 180 }}>
-              <b style={{ display: 'block' }}>{r.label}</b>
-              <span className="dim" style={{ fontSize: 12.5 }}>@{r.login} · {KIND_LABEL[r.kind]} · {ago(r.created_at)}</span>
+              <b style={{ display: 'block' }}>{r.label} {r.online && <span className="chip chip-ok" style={{ marginLeft: 6 }}><span className="pulse" style={{ width: 7, height: 7 }} />Onlayn</span>}</b>
+              <span className="dim" style={{ fontSize: 12.5 }}>
+                @{r.login} · {KIND_LABEL[r.kind]} · {ago(r.created_at)}{r.hostname && ` · ${r.hostname}`}
+              </span>
             </span>
             <span className={`chip ${STATUS_CHIP[r.status][0]}`}>{STATUS_CHIP[r.status][1]}</span>
             {r.status === 'pending' && <>
