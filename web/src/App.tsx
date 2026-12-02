@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, AlarmClock, ArrowLeftRight, Bell, BellRing, BookOpen, Boxes, Bot, ChevronsUpDown, Database, FileText, FolderKanban, FolderOpen, Gauge, Globe, History, LayoutGrid, Lock,
+  Activity, AlarmClock, ArrowLeftRight, Bell, BellRing, BookOpen, Boxes, Bot, ChevronsUpDown, Database, FileText, FolderKanban, FolderOpen, Gauge, Globe, History, Laptop, LayoutGrid, Lock,
   LogOut, Menu, Monitor, Moon, Plus, Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, Sun, UserCog, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo, type Status } from './api';
@@ -39,6 +39,8 @@ const DevNotify = lazy(() => import('./pages/DevTools').then((m) => ({ default: 
 const DevDomains = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevDomains })));
 const DevServer = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevServer })));
 const DevTeam = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.DevTeam })));
+const DevDevices = lazy(() => import('./pages/DevDevices'));
+const AdminDevices = lazy(() => import('./pages/AdminDevices'));
 const AdminOverview = lazy(() => import('./pages/AdminPanel').then((m) => ({ default: m.AdminOverview })));
 const AdminSecurity = lazy(() => import('./pages/AdminPanel').then((m) => ({ default: m.AdminSecurity })));
 
@@ -61,14 +63,15 @@ type MenuItem = [string, string, LucideIcon, Need, string?];
 /** Developer panel (also the staff's own work area): their services, their server, their share. */
 const DEV_MENU: MenuItem[] = [
   ['/', 'Loyihalar', LayoutGrid, null], ['/deploys', 'Deploylar', Rocket, null], ['/logs', 'Loglar', FileText, null],
+  ['/devices', 'Qurilmalarim', Laptop, null, 'Infratuzilma'], ['/server', 'Mening serverim', Server, null], ['/usage', 'Resurslar', Gauge, null], ['/terminal', 'Terminal', SquareTerminal, null],
   ['/templates', 'Shablonlar', Boxes, null, 'Ishni tezlashtirish'], ['/cron', 'Rejali ishlar', AlarmClock, null], ['/domains', 'Domenlar', Globe, null],
-  ['/server', 'Mening serverim', Server, null, 'Infratuzilma'], ['/usage', 'Resurslar', Gauge, null], ['/terminal', 'Terminal', SquareTerminal, null],
-  ['/activity', 'Faollik', History, null, 'Hisob'], ['/notify', 'Bildirishnomalar', BellRing, null], ['/team', 'Jamoa', Users, null], ['/profile', 'Sozlamalar', Settings, null],
+  ['/activity', 'Faollik', History, null, 'Hisob'], ['/notify', 'Bildirishnomalar', BellRing, null], ['/team', 'Jamoa', Users, null],
+  ['/profile', 'Sozlamalar', Settings, null],
 ];
 /** Admin panel: the whole server, every developer, security and the system itself. */
 const ADMIN_MENU: MenuItem[] = [
   ['/admin', 'Boshqaruv', LayoutGrid, null, 'Umumiy'], ['/admin/monitoring', 'Monitoring', Activity, 'monitoring'],
-  ['/admin/developers', 'Dasturchilar', UserCog, 'developers', 'Foydalanuvchilar'], ['/admin/admins', 'Adminlar', ShieldCheck, 'super'],
+  ['/admin/developers', 'Dasturchilar', UserCog, 'developers', 'Foydalanuvchilar'], ['/admin/devices', 'Qurilmalar', Laptop, 'devices'], ['/admin/admins', 'Adminlar', ShieldCheck, 'super'],
   ['/admin/projects', 'Barcha loyihalar', FolderKanban, 'super', 'Resurslar'], ['/admin/databases', "Ma'lumotlar bazalari", Database, 'projects'],
   ['/admin/domains', 'Domenlar va SSL', Globe, 'domains'], ['/admin/servers', 'Serverlar', Server, 'monitoring'],
   ['/admin/logs', 'Server loglari', FileText, 'monitoring', 'Server'], ['/admin/files', 'Fayllar', FolderOpen, 'files'], ['/admin/terminal', 'Terminal', SquareTerminal, 'terminal'],
@@ -118,6 +121,7 @@ function route(path: string, admin: boolean, can: (need: Need) => boolean): Reac
     case '/server': return <DevServer />;
     case '/usage': return <DevUsage />;
     case '/team': return <DevTeam />;
+    case '/devices': return <DevDevices />;
     case '/guide': return <DevGuide />;
     case '/terminal': if (!admin) return <Terminal />; break;
   }
@@ -126,6 +130,7 @@ function route(path: string, admin: boolean, can: (need: Need) => boolean): Reac
     case '/admin': return <AdminOverview />;
     case '/admin/monitoring': return <Monitoring />;
     case '/admin/developers': return <AdminUsers />;
+    case '/admin/devices': return <AdminDevices />;
     case '/admin/admins': return <AdminAdmins />;
     case '/admin/projects': return <AdminProjects />;
     case '/admin/databases': return <Databases />;
