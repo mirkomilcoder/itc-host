@@ -94,3 +94,63 @@ def test_spec_public_flag_is_normalised():
     assert validate_spec(base)["public"] is None
     assert validate_spec({**base, "public": 1})["public"] is True
     assert validate_spec({**base, "public": 0})["public"] is False
+
+
+def test_node_version_follows_the_project(tmp_path):
+    from mirkomil.paas.detect import _majors_ok, node_version
+    assert _majors_ok("24.x") == [24] and _majors_ok(">=18 <21") == [18, 20] and _majors_ok("^20 || ^22") == [20, 22]
+    assert _majors_ok("v20.11.1") == [20] and _majors_ok("lts/*") == [18, 20, 22, 24]
+    make(tmp_path, {"package.json": '{"engines": {"node": "24.x"}, "scripts": {"start": "node index.js"}}'})
+    assert node_version(tmp_path) == ("24", "package.json engines.node: «24.x»")
+    assert node_version(tmp_path, "20")[0] == "20"  # the setting wins
+    (tmp_path / ".nvmrc").write_text("18\n")
+    assert node_version(tmp_path)[0] == "18"
+    d = detect(tmp_path)
+    assert d.type == "node" and d.vars["NODE"] == "18"
+
+
+def test_a_stale_lock_file_falls_back_instead_of_failing(tmp_path):
+    make(tmp_path, {"package.json": '{"scripts": {"start": "node i.js", "build": "tsc"}}', "package-lock.json": "{}"})
+    d = detect(tmp_path)
+    assert d.vars["INSTALL"].startswith("npm ci") and "npm install" in d.vars["INSTALL"]
+    assert d.vars["BUILD"] == "npm run build" and d.vars["PRUNE"].startswith("npm prune")
+    (tmp_path / "pnpm-lock.yaml").write_text("")
+    assert "pnpm install --frozen-lockfile" in detect(tmp_path).vars["INSTALL"]
+
+
+def test_dev_tool_in_start_keeps_dev_dependencies(tmp_path):
+    make(tmp_path, {"package.json": '{"scripts": {"start": "ts-node src/index.ts"}, "devDependencies": {"ts-node": "1"}}'})
+    assert detect(tmp_path).vars["PRUNE"] == "true"
+
+
+def test_vite_frontend_is_built_into_a_site(tmp_path):
+    make(tmp_path, {"package.json": '{"scripts": {"dev": "vite", "build": "vite build"}, "devDependencies": {"vite": "6"}}'})
+    d = detect(tmp_path)
+    assert d.type == "spa" and d.web and d.site and d.vars["BUILD"] == "npm run build"
+    with pytest.raises(DetectError, match="SPA"):
+        detect(tmp_path, forced="node")
+
+
+def test_render_blueprint_picks_folder_build_and_start(tmp_path):
+    from mirkomil.paas.detect import find_root
+    make(tmp_path, {
+        "render.yaml": "services:\n  - type: web\n    name: api\n    rootDir: backend\n"
+                       "    buildCommand: npm install --include=dev && npm run build\n    startCommand: npm run start:prod\n"
+                       "    envVars:\n      - key: NODE_VERSION\n        value: \"24\"   # match engines\n",
+        "backend/package.json": '{"scripts": {"start": "ts-node src/index.ts", "build": "tsc", "start:prod": "node dist/index.js"}}',
+        "frontend/package.json": '{"scripts": {"build": "vite build"}, "devDependencies": {"vite": "6"}}',
+    })
+    assert find_root(tmp_path) == ("backend", "render.yaml: rootDir «backend/»")
+    d = detect(tmp_path / "backend", repo_root=tmp_path)
+    assert d.vars["NODE"] == "24" and d.vars["BUILD"].startswith("npm install --include=dev")
+    assert d.commands == {"web": "npm run start:prod"}
+    f = detect(tmp_path / "frontend", repo_root=tmp_path)  # render.yaml describes backend only
+    assert f.type == "spa" and f.vars["NODE"] == "22"
+
+
+def test_monorepo_without_blueprint_names_its_folders(tmp_path):
+    from mirkomil.paas.detect import find_root
+    make(tmp_path, {"api/package.json": '{"scripts": {"start": "node i.js"}}',
+                    "web/package.json": '{"scripts": {"build": "vite build"}, "devDependencies": {"vite": "6"}}'})
+    with pytest.raises(DetectError, match="api/, web/"):
+        find_root(tmp_path)

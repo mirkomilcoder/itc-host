@@ -12,17 +12,17 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SUPPORTED = ("dockerfile", "django", "fastapi", "flask", "bot", "node", "static")
+SUPPORTED = ("dockerfile", "django", "fastapi", "flask", "bot", "node", "spa", "static")
 
 # app types that serve HTTP (get a route + health check); bots are workers
-WEB_TYPES = {"dockerfile", "django", "fastapi", "flask", "node", "static"}
+WEB_TYPES = {"dockerfile", "django", "fastapi", "flask", "node", "spa", "static"}
 
 # Is the app published as a site (<app>.<domain>)?
 #   required — web frameworks exist to serve a site: always public
 #   optional — everything else; "auto" decides from the code (detect_site):
 #              a bot with a webhook server → site, a polling bot → private,
 #              Node with a web server → site, a Dockerfile with EXPOSE → site
-SITE_REQUIRED = {"django", "fastapi", "flask", "static"}
+SITE_REQUIRED = {"django", "fastapi", "flask", "spa", "static"}
 # a Dockerfile's CMD/ENTRYPOINT that serves HTTP even without EXPOSE
 DOCKER_WEB_RE = re.compile(r"\$\{?PORT\b|\b(?:uvicorn|gunicorn|hypercorn|daphne|waitress-serve|nginx|caddy|httpd)\b"
                            r"|runserver|http\.server|flask\s+run|next\s+start|\bserve\s+-|--host[= ]0\.0\.0\.0", re.I)
@@ -64,6 +64,8 @@ class Detection:
     site_reason: str = ""
     # Procfile processes / start.sh — replace the template's start command
     commands: dict[str, str] = field(default_factory=dict)
+    node_why: str = ""
+    manager: str = ""
 
 
 # ---------------------------------------------------------------- "is it a site?" from the code
@@ -121,6 +123,132 @@ def start_commands(root: Path) -> dict[str, str]:
     return {}
 
 
+NODE_VERSIONS = (18, 20, 22, 24)  # images we build with; 22 (LTS) unless the project asks otherwise
+NODE_DEFAULT = 22
+# a frontend built into static files (Vite, CRA, Angular, Vue CLI, Parcel …): no server of its own
+SPA_TOOLS = ("vite", "react-scripts", "@angular/cli", "@vue/cli-service", "parcel", "@rsbuild/core", "@craco/craco")
+SPA_DEV_START = re.compile(r"^\s*(vite|react-scripts start|ng serve|vue-cli-service serve|parcel|craco start|rsbuild dev)\b")
+# variables a frontend bakes in at build time — public by design, so they may go to `docker build`
+PUBLIC_ENV_RE = re.compile(r"^(VITE_|NEXT_PUBLIC_|REACT_APP_|PUBLIC_|NUXT_PUBLIC_|EXPO_PUBLIC_|VUE_APP_)[A-Z0-9_]*$")
+
+
+def _pkg(root: Path) -> dict:
+    try:
+        doc = json.loads(_read(root / "package.json") or "{}")
+    except ValueError:
+        raise DetectError("package.json noto'g'ri JSON.")
+    return doc if isinstance(doc, dict) else {}
+
+
+def _majors_ok(spec: str) -> list[int]:
+    """Which of NODE_VERSIONS satisfy an engines/.nvmrc spec: "24.x", ">=18 <21", "^20 || ^22", "lts/*", "v20.11.1"."""
+    spec = spec.strip().lower()
+    if not spec or spec.startswith("lts") or spec in ("node", "latest", "current", "*"):
+        return list(NODE_VERSIONS)
+    ok: set[int] = set()
+    for alt in spec.split("||"):
+        good = set(NODE_VERSIONS)
+        parts = re.findall(r"(>=|<=|>|<|\^|~|=)?\s*v?(\d+)(?:\.(?:\d+|x|\*))*", alt)
+        if not parts:
+            continue
+        for op, n in parts:
+            n = int(n)
+            test = {">=": lambda v: v >= n, ">": lambda v: v > n, "<=": lambda v: v <= n,
+                    "<": lambda v: v < n}.get(op, lambda v: v == n)
+            good = {v for v in good if test(v)}
+        ok |= good
+    return sorted(ok)
+
+
+def render_service(root: Path) -> dict[str, str]:
+    """The first web service of a Render blueprint (render.yaml): rootDir, buildCommand, startCommand,
+    NODE_VERSION. A small line reader — enough for these keys, no YAML library needed."""
+    text = _read(root / "render.yaml", 100_000) or _read(root / "render.yml", 100_000)
+    out: dict[str, str] = {}
+    in_web, last_key = False, ""
+    for line in text.splitlines():
+        s = line.split(" #")[0].rstrip()
+        m = re.match(r"^\s*-\s*type:\s*(\w+)", s)
+        if m:
+            if in_web and out:
+                break  # the first web service only
+            in_web = m.group(1) == "web"
+            continue
+        if not in_web:
+            continue
+        m = re.match(r"^\s*(rootDir|buildCommand|startCommand|runtime):\s*(.+)$", s)
+        if m:
+            out[m.group(1)] = m.group(2).strip().strip("'\"")
+            continue
+        m = re.match(r"^\s*-?\s*key:\s*(\S+)", s)
+        if m:
+            last_key = m.group(1).strip("'\"")
+            continue
+        m = re.match(r"^\s*value:\s*(.+)$", s)
+        if m and last_key == "NODE_VERSION":
+            out["NODE_VERSION"] = m.group(1).strip().strip("'\"")
+    return {k: v for k, v in out.items() if len(v) <= 1000 and "\n" not in v}
+
+
+def _render_for(root: Path, repo_root: Path | None) -> dict[str, str]:
+    """render.yaml's web service, only when it describes this folder (its rootDir is where we build)."""
+    base = repo_root or root
+    rs = render_service(base)
+    try:
+        rel = Path(root).resolve().relative_to(Path(base).resolve()).as_posix()
+    except ValueError:
+        return {}
+    return rs if rs.get("rootDir", "").strip("/") == ("" if rel == "." else rel) else {}
+
+
+def node_version(root: Path, chosen: str = "", repo_root: Path | None = None) -> tuple[str, str]:
+    """(major, why): the setting, else .nvmrc / .node-version / package.json engines.node / render.yaml."""
+    if chosen:
+        return chosen, "sozlamalarda tanlangan"
+    rs = _render_for(root, repo_root)
+    sources = [(".nvmrc", _read(root / ".nvmrc", 100)), (".node-version", _read(root / ".node-version", 100))]
+    eng = (_pkg(root).get("engines") or {}).get("node") if (root / "package.json").is_file() else None
+    sources.append(("package.json engines.node", str(eng) if isinstance(eng, str) else ""))
+    sources.append(("render.yaml NODE_VERSION", rs.get("NODE_VERSION", "")))
+    for name, spec in sources:
+        spec = spec.strip().splitlines()[0] if spec.strip() else ""
+        if not spec:
+            continue
+        ok = _majors_ok(spec)
+        if not ok:
+            return str(max(NODE_VERSIONS)), f"{name}: «{spec}» — eng yangisi ishlatiladi"
+        pick = NODE_DEFAULT if NODE_DEFAULT in ok else max(ok)
+        return str(pick), f"{name}: «{spec}»"
+    return str(NODE_DEFAULT), "standart (LTS)"
+
+
+def node_install(root: Path) -> tuple[str, str, str]:
+    """(install, run-prefix, manager) for the lock file in the repo. A lock file that no longer matches
+    package.json does not fail the build: the strict install is tried first, then a normal one."""
+    if (root / "pnpm-lock.yaml").is_file():
+        return ("(corepack enable 2>/dev/null || npm i -g pnpm) && (pnpm install --frozen-lockfile || "
+                "{ echo \">>> pnpm-lock.yaml package.json bilan mos emas — oddiy o'rnatish\"; pnpm install --no-frozen-lockfile; })",
+                "pnpm run", "pnpm")
+    if (root / "yarn.lock").is_file():
+        return ("(corepack enable 2>/dev/null || npm i -g yarn) && (yarn install --frozen-lockfile || "
+                "{ echo \">>> yarn.lock package.json bilan mos emas — oddiy o'rnatish\"; yarn install; })", "yarn run", "yarn")
+    if (root / "package-lock.json").is_file() or (root / "npm-shrinkwrap.json").is_file():
+        return ("npm ci --include=dev --no-audit --no-fund || { echo \">>> package-lock.json package.json bilan mos emas "
+                "(yoki boshqa npm versiyasida yaratilgan) — npm install bilan davom etilmoqda\"; "
+                "npm install --include=dev --no-audit --no-fund; }", "npm run", "npm")
+    return "npm install --include=dev --no-audit --no-fund", "npm run", "npm"
+
+
+def _is_spa(pkg: dict) -> bool:
+    deps = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
+    scripts = pkg.get("scripts") or {}
+    if "build" not in scripts or not any(t in deps for t in SPA_TOOLS):
+        return False
+    servers = [d for d in NODE_WEB_DEPS if d in deps and d not in ("serve", "sirv-cli", "http-server", "socket.io")]
+    start = str(scripts.get("start") or "")
+    return not servers and (not start or bool(SPA_DEV_START.match(start)) or "vite preview" in start)
+
+
 def python_version(root: Path) -> str:
     """runtime.txt "python-3.11.7" / .python-version "3.11" → "3.11" (supported 3.9–3.14, default 3.13)."""
     for f in ("runtime.txt", ".python-version"):
@@ -142,6 +270,9 @@ def find_root(root: Path) -> tuple[str, str]:
         return "", ""
     except DetectError:
         pass
+    rd = render_service(root).get("rootDir", "").strip("/")
+    if rd and valid_root_dir(rd) and (root / rd).is_dir():
+        return rd, f"render.yaml: rootDir «{rd}/»"
     found = []
     for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".") and p.name not in SKIP_DIRS):
         try:
@@ -151,6 +282,9 @@ def find_root(root: Path) -> tuple[str, str]:
             continue
     if len(found) == 1:
         return found[0], f"loyiha «{found[0]}/» papkasida topildi"
+    if len(found) > 1:
+        raise DetectError(f"Repoda bir nechta loyiha bor: {', '.join(f + '/' for f in found)}. Har biri alohida servis: "
+                          f"servis sozlamalarida «Papka»ni tanlang (masalan {found[0]}), qolganiga yangi servis qo'shing.")
     return "", ""
 
 
@@ -158,6 +292,8 @@ def detect_site(root: Path, kind: str) -> tuple[bool | None, str]:
     """Does this app serve HTTP? Returns (answer, reason in Uzbek)."""
     if kind == "static":
         return True, "statik sayt (index.html)"
+    if kind == "spa":
+        return True, "frontend — build qilinib statik sayt sifatida ochiladi"
     if kind in SITE_REQUIRED:
         return True, "veb-framework — doim sayt"
     procs = procfile(root) if kind != "dockerfile" else {}
@@ -260,21 +396,39 @@ def _find_entry(root: Path) -> str:
     raise DetectError("Bot uchun kirish fayli topilmadi (bot.py, main.py, app.py yoki run.py).")
 
 
-def detect(root: Path, forced: str | None = None) -> Detection:
-    """`forced` lets the user override the guess (still validated)."""
+def detect(root: Path, forced: str | None = None, node: str = "", repo_root: Path | None = None) -> Detection:
+    """`forced` lets the user override the guess (still validated); `node` is the chosen Node major
+    ("" = from the project); `repo_root` is where render.yaml lives when root is a subfolder."""
     root = Path(root)
     kind = forced or _guess(root)
     if kind not in SUPPORTED:
         raise DetectError(f"Qo'llab-quvvatlanmaydigan tur: {kind}")
-    d = _detect(root, kind)
+    d = _detect(root, kind, repo_root)
     d.site, d.site_reason = detect_site(root, kind)
     if kind in ("django", "fastapi", "flask", "bot"):
         d.vars["PY"] = python_version(root)
-    d.commands = start_commands(root) if kind != "dockerfile" else {}
+    d.commands = start_commands(root) if kind not in ("dockerfile", "spa") else {}
+    if kind in ("node", "spa"):
+        rs = _render_for(root, repo_root)
+        d.vars["NODE"], d.node_why = node_version(root, node, repo_root)
+        install, run, d.manager = node_install(root)
+        scripts = _pkg(root).get("scripts") or {}
+        build = rs.get("buildCommand") or (f"{run} build" if "build" in scripts else "true")
+        if rs.get("buildCommand"):
+            d.note = (d.note + "; " if d.note else "") + "render.yaml buildCommand"
+        d.vars.update(INSTALL=install, BUILD=build)
+        if kind == "node":
+            dev = set((_pkg(root).get("devDependencies") or {}))
+            start = " ".join([str(scripts.get("start") or ""), *d.commands.values(), rs.get("startCommand", "")])
+            # the start command runs a dev tool (ts-node, tsx, nodemon …): keep devDependencies
+            keep_dev = d.manager != "npm" or any(re.search(rf"(^|[\s/]){re.escape(x)}\b", start) for x in dev)
+            d.vars["PRUNE"] = "true" if keep_dev else "npm prune --omit=dev --no-audit --no-fund"
+            if rs.get("startCommand") and not d.commands:
+                d.commands = {"web": rs["startCommand"]}
     return d
 
 
-def _detect(root: Path, kind: str) -> Detection:
+def _detect(root: Path, kind: str, repo_root: Path | None = None) -> Detection:
 
     if kind == "dockerfile":
         if not (root / "Dockerfile").is_file():
@@ -290,14 +444,19 @@ def _detect(root: Path, kind: str) -> Detection:
         entry = _find_entry(root) if not start_commands(root) else "-"
         return Detection("bot", web=False, vars={"INSTALL": _python_install(root), "ENTRY": entry, "DEPS": _python_deps(root)})
     if kind == "node":
-        pkg = _read(root / "package.json")
-        try:
-            scripts = json.loads(pkg).get("scripts", {}) if pkg else {}
-        except ValueError:
-            raise DetectError("package.json noto'g'ri JSON.")
-        if "start" not in scripts:
-            raise DetectError('package.json\'da "start" skripti yo\'q.')
+        scripts = _pkg(root).get("scripts") or {}
+        if "start" not in scripts and not start_commands(root) and not _render_for(root, repo_root).get("startCommand"):
+            if _is_spa(_pkg(root)):
+                raise DetectError("Bu frontend (Vite/React) — serveri yo'q. Turini «Frontend (SPA)» qiling: "
+                                  "build qilinib, statik sayt sifatida ochiladi.")
+            raise DetectError('package.json\'da "start" skripti yo\'q (yoki Procfile qo\'shing).')
         return Detection("node", web=True)
+    if kind == "spa":
+        if not (root / "package.json").is_file():
+            raise DetectError("Frontend uchun package.json topilmadi.")
+        if "build" not in (_pkg(root).get("scripts") or {}):
+            raise DetectError('package.json\'da "build" skripti yo\'q.')
+        return Detection("spa", web=True, note="build → statik sayt (SPA)")
     # static
     for d in (".", "public", "dist", "build", "site", "docs"):
         if (root / d / "index.html").is_file():
@@ -349,7 +508,7 @@ def _guess(root: Path) -> str:
     if "flask" in reqs:
         return "flask"
     if (root / "package.json").is_file():
-        return "node"
+        return "spa" if _is_spa(_pkg(root)) else "node"
     if any((root / d / "index.html").is_file() for d in (".", "public", "dist", "build", "site", "docs")):
         return "static"
     raise DetectError("Loyiha turini aniqlab bo'lmadi. Dockerfile qo'shing yoki turini qo'lda tanlang.")

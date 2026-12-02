@@ -12,7 +12,7 @@ const ERR: Record<string, string> = {
 
 const TYPES: [string, string][] = [
   ['', 'Avtomatik aniqlash'], ['django', 'Django'], ['fastapi', 'FastAPI'], ['flask', 'Flask'], ['node', 'Node.js'],
-  ['static', 'Statik sayt (HTML / React / Vue build)'], ['dockerfile', 'Dockerfile'],
+  ['spa', 'Frontend (Vite / React / Vue build)'], ['static', 'Statik sayt (HTML)'], ['dockerfile', 'Dockerfile'],
 ];
 
 export default function NewProject({ onClose, onCreated }: { onClose: () => void; onCreated: (name: string) => void }) {

@@ -13,10 +13,11 @@ import { Block, Confirm, Flash, Row } from './parts';
 import { CronList } from '../DevTools';
 
 const TYPES: [string, string][] = [
-  ['', 'Avtomatik aniqlash'], ['django', 'Django'], ['fastapi', 'FastAPI'], ['flask', 'Flask'], ['node', 'Node.js'],
-  ['static', 'Statik sayt'], ['bot', 'Bot / worker'], ['dockerfile', "Repodagi Dockerfile"],
+  ['', 'Avtomatik aniqlash'], ['django', 'Django'], ['fastapi', 'FastAPI'], ['flask', 'Flask'], ['node', 'Node.js (server)'],
+  ['spa', 'Frontend (Vite / React / Vue build)'], ['static', 'Statik sayt'], ['bot', 'Bot / worker'], ['dockerfile', "Repodagi Dockerfile"],
 ];
-const SITE_REQUIRED = ['django', 'fastapi', 'flask', 'static'];
+const SITE_REQUIRED = ['django', 'fastapi', 'flask', 'spa', 'static'];
+const NODE_VERSIONS = ['24', '22', '20', '18'];
 // Railway's order: where the code comes from first, the dangerous part last
 // Render's settings page: a small icon list on the left that follows you as you scroll
 const SECTIONS: [string, string, LucideIcon][] = [
@@ -134,7 +135,7 @@ function DeployKeyRow({ c }: { c: ProjectCtx }) {
 export default function ProjectSettings({ c }: { c: ProjectCtx }) {
   const a = c.app;
   const lim = useSession().user.limits;
-  const init = { repo: a.repo, branch: a.branch, root_dir: a.root_dir || '', type: a.type || '', port: a.port || 0, public: a.public ?? null, mem_mb: a.mem_mb, cpus: a.cpus };
+  const init = { repo: a.repo, branch: a.branch, root_dir: a.root_dir || '', type: a.type || '', node_version: a.node_version || '', port: a.port || 0, public: a.public ?? null, mem_mb: a.mem_mb, cpus: a.cpus };
   const [f, setF] = useState(init);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -221,6 +222,11 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
         <div id="s-build"><Block title="Build">
           <Row label="Freymvork" help={a.current?.type ? <>Oxirgi deployda aniqlangan: <span className="mono">{a.current.type}</span></> : 'requirements.txt, package.json, index.html yoki Dockerfile bo\'yicha aniqlanadi.'}>
             <select className="input input-sm" aria-label="Freymvork" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          </Row>
+          <Row label="Node versiyasi" help={<>Avtomatik: <span className="mono">.nvmrc</span>, <span className="mono">package.json → engines.node</span> yoki <span className="mono">render.yaml</span> bo'yicha, bo'lmasa 22 (LTS). Repoda Dockerfile bo'lsa, o'sha ishlatiladi.</>}>
+            <select className="input input-sm" aria-label="Node versiyasi" value={f.node_version} onChange={(e) => setF({ ...f, node_version: e.target.value })}>
+              <option value="">Avtomatik (loyihadan)</option>{NODE_VERSIONS.map((v) => <option key={v} value={v}>Node {v}</option>)}
+            </select>
           </Row>
         </Block></div>
 

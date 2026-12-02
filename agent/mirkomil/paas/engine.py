@@ -28,7 +28,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .detect import DetectError, detect, find_root, framework_of, is_public, valid_root_dir
+from .detect import (NODE_VERSIONS, PUBLIC_ENV_RE, SUPPORTED, DetectError, detect, find_root, framework_of, is_public,
+                     valid_root_dir)
 
 APPS = Path(os.environ.get("MK_APPS_DIR", "/var/lib/mirkomil/apps"))
 PROXY = Path(os.environ.get("MK_PROXY_DIR", "/var/lib/mirkomil/proxy"))
@@ -87,7 +88,11 @@ def validate_spec(s: dict[str, Any]) -> dict[str, Any]:
         "root_dir": str(s.get("root_dir") or "").strip().strip("/"),
         # build from the code edited in the panel (apps/<app>/src) instead of a fresh clone
         "local": bool(s.get("local")),
+        # Node major to build with; "" = from the project (.nvmrc, engines.node, render.yaml)
+        "node_version": str(s.get("node_version") or ""),
     }
+    if out["node_version"] and out["node_version"] not in tuple(str(v) for v in NODE_VERSIONS):
+        raise DeployError("Node versiyasi: " + ", ".join(str(v) for v in NODE_VERSIONS))
     if not valid_root_dir(out["root_dir"]):
         raise DeployError("papka nomi noto'g'ri (masalan: bot yoki apps/web)")
     if not APP_RE.match(out["app"]):
@@ -96,7 +101,7 @@ def validate_spec(s: dict[str, Any]) -> dict[str, Any]:
         raise DeployError("repo: https://github.com/<egasi>/<repo> ko'rinishida bo'lsin")
     if not BRANCH_RE.match(out["branch"]):
         raise DeployError("branch nomi noto'g'ri")
-    if out["type"] is not None and out["type"] not in ("dockerfile", "django", "fastapi", "flask", "bot", "node", "static"):
+    if out["type"] is not None and out["type"] not in SUPPORTED:
         raise DeployError("tur noto'g'ri")
     if not (0 <= out["port"] <= 65535):
         raise DeployError("port noto'g'ri")
@@ -533,7 +538,10 @@ def deploy(spec_path: Path) -> int:
             job.step("detect", "Loyiha turi aniqlanmoqda")
             rd = spec["root_dir"]
             if not rd:
-                rd, why = find_root(src)
+                try:
+                    rd, why = find_root(src)
+                except DetectError as e:
+                    raise DeployError(str(e))
                 if why:
                     job.log(why)
             ctx = (src / rd).resolve() if rd else src
@@ -541,7 +549,7 @@ def deploy(spec_path: Path) -> int:
                 raise DeployError(f"«{rd}» papkasi repoda yo'q")
             job.status["root_dir"] = rd
             try:
-                d = detect(ctx, spec["type"])
+                d = detect(ctx, spec["type"], node=spec["node_version"], repo_root=src)
             except DetectError as e:
                 raise DeployError(str(e) + ("" if rd else " (loyiha ichki papkada bo'lsa, sozlamalarda «Papka»ni kiriting)"))
             det_type, site_auto, site_reason = d.type, d.site, d.site_reason
@@ -556,6 +564,8 @@ def deploy(spec_path: Path) -> int:
         job.log("sayt: " + (f"ha — {app}.{spec['domain']}" if web else "yo'q — ichki ishlaydi, tashqaridan ochilmaydi")
                 + f" ({how})")
         if not image:
+            # frontends bake VITE_* / NEXT_PUBLIC_* … in at build time: those (public by design) go to docker build
+            public_env = {k: v for k, v in read_env(app).items() if PUBLIC_ENV_RE.match(k)}
             if not (ctx / ".dockerignore").exists():
                 shutil.copy(TEMPLATES / "dockerignore", ctx / ".dockerignore")
             dockerfile = ctx / "Dockerfile"
@@ -566,14 +576,22 @@ def deploy(spec_path: Path) -> int:
                 if d.commands:
                     text = with_commands(text, d.commands, "sh" if d.type == "node" else "bash")
                     job.log("ishga tushirish: " + " | ".join(f"{k}: {v}" for k, v in d.commands.items()))
+                text = text.replace("{{BUILD_ARGS}}", "\n".join(f"ARG {k}" for k in sorted(public_env)))
                 if "PY" in d.vars:
                     job.log(f"python: {d.vars['PY']}")
+                if "NODE" in d.vars:
+                    job.log(f"node: {d.vars['NODE']} ({d.node_why}) · paketlar: {d.manager}")
+                    if d.vars.get("BUILD", "true") != "true":
+                        job.log(f"build: {d.vars['BUILD']}")
+                if public_env:
+                    job.log("build vaqtidagi o'zgaruvchilar: " + ", ".join(sorted(public_env)))
                 dockerfile = job.dir / "Dockerfile"
                 dockerfile.write_text(text)
 
             job.step("build", "Docker obraz yig'ilmoqda (bir necha daqiqa olishi mumkin)")
             image = f"mirkomil/app-{app}:{did}"
-            sh(job, ["docker", "build", "-t", image, "-f", str(dockerfile),
+            build_args = [x for k, v in sorted(public_env.items()) for x in ("--build-arg", f"{k}={v}")]
+            sh(job, ["docker", "build", "-t", image, "-f", str(dockerfile), *build_args,
                      "--label", f"mirkomil.app={app}", "--label", f"mirkomil.deploy={did}", str(ctx)],
                timeout=1800, env={"DOCKER_BUILDKIT": "1"})
             # our templates always listen on 8000; a repo's own Dockerfile: its EXPOSEd port

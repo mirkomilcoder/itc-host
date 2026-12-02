@@ -111,7 +111,7 @@ export interface App {
 }
 export interface EnvKey { key: string; length: number }
 export interface AppDetail extends App {
-  deploys: Deploy[]; env: EnvKey[]; root_dir?: string; public?: number | null; local_edits?: boolean;
+  deploys: Deploy[]; env: EnvKey[]; root_dir?: string; node_version?: string; public?: number | null; local_edits?: boolean;
   /** may staff see this developer's variables: the owner decides (gateway) */
   env_admin?: { hidden: boolean }; // staff on a service they did not create: no variables at all
 }

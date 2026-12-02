@@ -17,7 +17,7 @@ const CREATE_ERR: Record<string, string> = {
 
 const RUNTIMES: Record<Kind, [string, string][]> = {
   static: [['static', 'Statik (HTML / React / Vue build)']],
-  web: [['', 'Avtomatik aniqlash'], ['django', 'Django'], ['fastapi', 'FastAPI'], ['flask', 'Flask'], ['node', 'Node.js'], ['dockerfile', 'Dockerfile']],
+  web: [['', 'Avtomatik aniqlash'], ['django', 'Django'], ['fastapi', 'FastAPI'], ['flask', 'Flask'], ['node', 'Node.js (server)'], ['spa', 'Frontend (Vite / React build)'], ['dockerfile', 'Dockerfile']],
   private: [['', 'Avtomatik aniqlash'], ['django', 'Django'], ['fastapi', 'FastAPI'], ['flask', 'Flask'], ['node', 'Node.js'], ['dockerfile', 'Dockerfile']],
   worker: [['bot', 'Python bot / ishchi'], ['dockerfile', 'Dockerfile'], ['node', 'Node.js']],
 };

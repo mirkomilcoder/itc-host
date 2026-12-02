@@ -49,6 +49,12 @@ chown -R root:root "$pkg.new"; chmod -R go-w "$pkg.new"
 mv "$pkg" "$pkg.bak"; mv "$pkg.new" "$pkg"
 rm -rf "$web.new" "$web.old"; cp -a "$src/web/dist" "$web.new"; chown -R root:root "$web.new"
 mv "$web" "$web.old"; mv "$web.new" "$web"
+# build templates (Node/frontend/Python Dockerfiles): read by each deploy, nothing to restart
+tpl=/opt/mirkomil/src/paas/templates
+if [[ -f "$src/paas/templates/node.Dockerfile" ]]; then
+  rm -rf "$tpl.new" "$tpl.old"; cp -a "$src/paas/templates" "$tpl.new"; chown -R root:root "$tpl.new"; chmod -R go-w "$tpl.new"
+  [[ -d "$tpl" ]] && mv "$tpl" "$tpl.old"; mv "$tpl.new" "$tpl"; rm -rf "$tpl.old"
+fi
 
 systemctl restart mirkomil-helper mirkomil-guardian itc-gateway
 ok=0

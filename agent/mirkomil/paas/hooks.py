@@ -64,7 +64,7 @@ def deploy_running(app: str) -> bool:
 
 def start_deploy_sync(state: Any, row: dict[str, Any], by: str) -> str:
     """Same arguments the panel's deploy button sends (blocking: run in an executor)."""
-    res = helper.call("app.deploy", {**{k: row.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir")},
+    res = helper.call("app.deploy", {**{k: row.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "node_version")},
                                      "app": row["name"], "domain": hosting(state)[0], "by": by}, timeout=60)
     return str(res.get("deploy_id", ""))
 

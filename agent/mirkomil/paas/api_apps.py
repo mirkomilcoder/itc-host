@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS apps (
 );
 """
 
-TYPES = (None, "dockerfile", "django", "fastapi", "flask", "bot", "node", "static")
+TYPES = (None, "dockerfile", "django", "fastapi", "flask", "bot", "node", "spa", "static")
 
 
 def _read_json(p: Path) -> dict[str, Any] | None:
@@ -116,6 +116,11 @@ def _validate_settings(b: dict[str, Any], partial: bool = False) -> dict[str, An
         out["root_dir"] = str(b.get("root_dir") or "").strip().strip("/")
         if not valid_root_dir(out["root_dir"]):
             raise HttpError(400, "papka nomi noto'g'ri (masalan: bot yoki apps/web)")
+    if "node_version" in b:
+        from .detect import NODE_VERSIONS
+        out["node_version"] = str(b.get("node_version") or "")
+        if out["node_version"] and out["node_version"] not in tuple(str(v) for v in NODE_VERSIONS):
+            raise HttpError(400, "Node versiyasi: " + ", ".join(str(v) for v in NODE_VERSIONS))
     if "public" in b:
         # None = default for the type; web frameworks are always public (detect.is_public)
         out["public"] = None if b.get("public") is None else (1 if b.get("public") else 0)
@@ -154,7 +159,7 @@ def autodeploy_tick(state: Any) -> list[str]:
         if last_any and last_any.get("state") == "failed" and last_any.get("commit_sha") == sha:
             continue
         try:
-            res = helper.call("app.deploy", {**{k: a.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir")},
+            res = helper.call("app.deploy", {**{k: a.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "node_version")},
                                              "app": a["name"], "domain": hosting(state)[0], "by": "auto"}, timeout=60)
         except Exception:
             continue
@@ -193,6 +198,8 @@ def register(api: Any, state: Any) -> None:
         db.conn.execute("ALTER TABLE apps ADD COLUMN hook_secret TEXT")
     if "root_dir" not in cols:  # project folder inside the repo ("" = root / automatic)
         db.conn.execute("ALTER TABLE apps ADD COLUMN root_dir TEXT NOT NULL DEFAULT ''")
+    if "node_version" not in cols:  # Node major to build with ("" = from the project)
+        db.conn.execute("ALTER TABLE apps ADD COLUMN node_version TEXT NOT NULL DEFAULT ''")
     loop_call = lambda fn: asyncio.get_running_loop().run_in_executor(None, fn)  # noqa: E731
 
     async def h(verb: str, args: dict[str, Any] | None = None, timeout: float = 120) -> Any:
@@ -229,7 +236,7 @@ def register(api: Any, state: Any) -> None:
         return text
 
     async def start_deploy(app: dict[str, Any], by: str, image: str | None = None, local: bool = False) -> Any:
-        res = await h("app.deploy", {**{k: app.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir")},
+        res = await h("app.deploy", {**{k: app.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "node_version")},
                                      "app": app["name"], "domain": hosting(state)[0], "by": by, "image": image, "local": local})
         title = (f"Rollback boshlandi: {app['name']}" if image else f"Deploy (tahrirlangan kod): {app['name']}" if local
                  else f"Deploy boshlandi: {app['name']}")
