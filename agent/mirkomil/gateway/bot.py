@@ -9,6 +9,8 @@ The bot token lives in <state>/bot.json (0600) and is never logged or sent to th
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import html
 import json
 import logging
@@ -20,6 +22,7 @@ import time
 import zlib
 from pathlib import Path
 from typing import Any, Awaitable, Callable
+from urllib.parse import parse_qsl
 
 from aiohttp import ClientSession, ClientTimeout, FormData
 
@@ -27,6 +30,7 @@ log = logging.getLogger("itc.gateway.bot")
 
 TOKEN_RE = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,60}$")
 LINK_TTL = 15 * 60
+WEBAPP_TTL = 60 * 60  # a Mini App launch signs in only within an hour of opening, and only once
 WIDGET_RETRY_S = 6 * 3600  # Telegram turned widgets off for ordinary bots on 2026-11-13; retry now and then
 SPARK = "▁▂▃▄▅▆▇█"
 STATE_ICON = {"running": "🟢", "building": "🟡", "failed": "🔴", "stopped": "⚪️"}
@@ -259,6 +263,7 @@ class Bot:
         self.http: ClientSession | None = None
         self.admins_changed: Callable[[], None] = lambda: None  # the gateway refreshes the outage alert Worker
         self._wake = asyncio.Event()
+        self.used: dict[str, float] = {}  # Mini App launches already turned into a session
 
     # ---- settings (super admin)
 
@@ -305,6 +310,8 @@ class Bot:
             {"command": "stop", "description": "Telegramni paneldan uzish"},
         ]})
         self.error = ""
+        self.conf.pop("menu_url", None)
+        await self.ensure_menu()
         self._wake.set()
         return self.public()
 
@@ -334,6 +341,51 @@ class Bot:
         code = secrets.token_urlsafe(18)
         self.codes[code] = (gh_id, now + LINK_TTL, login, name)
         return f"https://t.me/{self.conf['username']}?start={code}"
+
+    # ---- Mini App (the panel inside Telegram)
+
+    def webapp_url(self) -> str:
+        url = self.panel_url()
+        return url + "/tg" if url.startswith("https://") else ""
+
+    async def ensure_menu(self) -> None:
+        """The chat's menu button opens the panel as a Mini App (Telegram allows only https)."""
+        url = self.webapp_url()
+        if not url or not self._active():
+            return
+        if self.conf.get("menu_url") == url:
+            return
+        ok = await self._call("setChatMenuButton", {"menu_button": {"type": "web_app", "text": "Panel", "web_app": {"url": url}}})
+        if ok:
+            self.conf["menu_url"] = url
+            self._save()
+
+    def verify_webapp(self, init_data: str) -> dict:
+        """Check Telegram's signature on a Mini App launch (HMAC-SHA256 keyed by the bot token, as in
+        core.telegram.org/bots/webapps); the user it names is who opened the app. One use, one hour."""
+        tok = self.conf.get("token", "")
+        if not tok or not init_data or len(init_data) > 4096:
+            raise ValueError("bad")
+        pairs = dict(parse_qsl(init_data, keep_blank_values=True, strict_parsing=False))
+        got = pairs.pop("hash", "")
+        check = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
+        secret = hmac.new(b"WebAppData", tok.encode(), hashlib.sha256).digest()
+        want = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+        if not got or not hmac.compare_digest(want, got):
+            raise ValueError("bad")
+        try:
+            age = time.time() - int(pairs.get("auth_date", "0"))
+            user = json.loads(pairs.get("user", "{}"))
+        except ValueError:
+            raise ValueError("bad")
+        if not 0 <= age + 60 < WEBAPP_TTL or not isinstance(user.get("id"), int):
+            raise ValueError("expired")
+        now = time.monotonic()
+        self.used = {h: t for h, t in self.used.items() if t > now}
+        if got in self.used:
+            raise ValueError("used")
+        self.used[got] = now + WEBAPP_TTL
+        return user
 
     # ---- Telegram API
 
@@ -414,6 +466,7 @@ class Bot:
                 except asyncio.TimeoutError:
                     pass
                 continue
+            await self.ensure_menu()  # the panel's address may have changed
             ups = await self._call("getUpdates", {"offset": self.conf.get("offset", 0), "timeout": 40,
                                                   "allowed_updates": ["message", "callback_query"]}, timeout=50)
             if ups is None:
@@ -504,7 +557,8 @@ class Bot:
         rows = [[{"text": "📁 Loyihalar", "callback_data": "p"}, {"text": "📊 Server", "callback_data": "s"}],
                 [{"text": "🔄 Yangilash", "callback_data": "r"}]]
         if url.startswith("https://"):
-            rows[1].append({"text": "🌐 Panelni ochish", "url": url})
+            rows.append([{"text": "📱 Panel (Mini App)", "web_app": {"url": self.webapp_url()}},
+                         {"text": "🌐 Brauzerda", "url": url}])
         return rows
 
     async def overview(self, chat_id: int, gh_id: int, hello: bool = False) -> None:

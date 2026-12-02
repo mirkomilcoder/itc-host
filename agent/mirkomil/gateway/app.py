@@ -566,6 +566,47 @@ def notify_login(req: web.Request, gh_id: int, ip: str) -> None:
     asyncio.create_task(req.app[K_BOT].notify_login(gh_id, f"{dev}, IP {ip}, {req[K_SITE].origin}"))
 
 
+async def auth_telegram_webapp(req: web.Request) -> web.Response:
+    """Telegram Mini App sign-in: Telegram's signed launch data names the Telegram user; it signs in the
+    panel account that user linked (Profil → Telegram). Nothing else is trusted: no link, no session."""
+    ip = client_ip(req)
+    site: Site = req[K_SITE]
+    if not req.app[K_LIMIT].allow(ip):
+        raise jerr(web.HTTPTooManyRequests, "rate")
+    if req.headers.get("Origin") != site.origin:
+        raise jerr(web.HTTPForbidden, "origin")
+    try:
+        doc = await req.json()
+        init_data = str(doc.get("init_data", "")) if isinstance(doc, dict) else ""
+    except ValueError:
+        init_data = ""
+    bot = req.app[K_BOT]
+    try:
+        tg = bot.verify_webapp(init_data)
+    except ValueError as e:
+        log.warning("mini app sign-in refused (%s) from %s", e, ip)
+        raise jerr(web.HTTPForbidden, "tg_" + str(e))
+    gh_id = bot.links.user_of(tg["id"])  # a private chat's id is the user's id
+    role = role_of(req.app, gh_id) if gh_id is not None else None
+    if gh_id is None or role is None:
+        raise jerr(web.HTTPForbidden, "tg_not_linked")
+    if (role == "admin" and site.page == "developer") or (role == "developer" and site.page == "admin"):
+        raise jerr(web.HTTPForbidden, "tg_wrong_portal")
+    people = req.app[K_PEOPLE]
+    # name and picture as the last GitHub sign-in left them
+    me = (people.get(gh_id) if role == "developer" else next((d for d in people.admins() if d["gh_id"] == gh_id), None)) or {}
+    login, name = bot.links.who(gh_id)
+    login = me.get("login") or login or str(gh_id)
+    name, avatar = me.get("name") or name or login, me.get("avatar", "")
+    token = req.app[K_SESSIONS].create(gh_id, login, name, avatar, ip, "Telegram Mini App · " + req.headers.get("User-Agent", "")[:200])
+    people.log(gh_id, login, "login", f"{role} · Telegram Mini App", ip=ip)
+    notify_login(req, gh_id, ip)
+    log.info("login OK via Telegram Mini App: %s (id %s, %s) from %s", login, gh_id, role, ip)
+    resp = web.json_response({"ok": True})
+    resp.set_cookie(COOKIE, token, path="/", secure=True, httponly=True, samesite="Strict", max_age=req.app[K_CFG].max_age)
+    return resp
+
+
 async def auth_logout(req: web.Request) -> web.Response:
     req.app[K_SESSIONS].delete(req.cookies.get(COOKIE, ""))
     log.info("logout: %s", req[K_SESS].login)
@@ -1833,6 +1874,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/auth/github", auth_github)
     r.add_get("/auth/github/callback", auth_callback)
     r.add_post("/auth/logout", auth_logout)
+    r.add_post("/auth/telegram/webapp", auth_telegram_webapp)
     r.add_get("/auth/handoff", auth_handoff)
     r.add_get("/auth/github/connect", auth_github_connect)
     r.add_get("/api/session", api_session)

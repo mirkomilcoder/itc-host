@@ -180,3 +180,45 @@ def test_admin_link_refreshes_outage_watch(tmp_path):
         await b.command(910, "/stop", {})
         assert hits == [1, 1]
     asyncio.run(go())
+
+
+def _signed(token, fields):
+    import hashlib
+    import hmac
+    from urllib.parse import urlencode
+    check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+    secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    return urlencode({**fields, "hash": hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()})
+
+
+def test_mini_app_launch_is_signed_fresh_and_single_use(tmp_path):
+    import time
+
+    import pytest
+    b = FakeBot(tmp_path)
+    user = json.dumps({"id": 500, "first_name": "Ali"})
+    good = _signed("1:x", {"auth_date": str(int(time.time())), "query_id": "q1", "user": user})
+    assert b.verify_webapp(good)["id"] == 500
+    with pytest.raises(ValueError, match="used"):
+        b.verify_webapp(good)  # a copied launch can't sign in twice
+    with pytest.raises(ValueError, match="bad"):
+        b.verify_webapp(_signed("2:other-bot", {"auth_date": str(int(time.time())), "user": user}))  # another bot's data
+    forged = good.replace("500", "777")
+    with pytest.raises(ValueError, match="bad"):
+        b.verify_webapp(forged)  # changing the user breaks the signature
+    with pytest.raises(ValueError, match="expired"):
+        b.verify_webapp(_signed("1:x", {"auth_date": str(int(time.time()) - 7200), "user": user}))
+    with pytest.raises(ValueError):
+        b.verify_webapp("")
+
+
+def test_mini_app_menu_button(tmp_path):
+    async def go():
+        b = FakeBot(tmp_path)
+        await b.ensure_menu()
+        assert ("setChatMenuButton", {"menu_button": {"type": "web_app", "text": "Panel", "web_app": {"url": "https://panel.x.uz/tg"}}}) in b.calls
+        n = len(b.calls)
+        await b.ensure_menu()
+        assert len(b.calls) == n  # set once, not on every poll
+        assert any("web_app" in btn for row in b._menu() for btn in row)
+    asyncio.run(go())

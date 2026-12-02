@@ -8,6 +8,7 @@ import { bytes, useBusy, useData } from './data';
 import { startPresence, stopPresence } from './presence';
 import { Link, Logo, navigate, PageBoundary, setThemePref, Skel, usePath, useTheme, type ThemePref } from './ui';
 import Login from './pages/Login';
+import { inMiniApp, MiniAppError, miniAppSignIn } from './miniapp';
 
 const Home_ = lazy(() => import('./pages/Home'));
 const Project = lazy(() => import('./pages/Project'));
@@ -334,9 +335,18 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
 
 export default function App() {
   const [session, setSession] = useState<SessionInfo | null | undefined>(undefined);
+  const [tgErr, setTgErr] = useState<string | null>(null);
 
   useEffect(() => {
-    probeSession().then((s) => {
+    // opened from the Telegram bot without a session yet: sign in with Telegram's signed launch data
+    const start = async () => {
+      const s = await probeSession();
+      if (s || !inMiniApp()) { if (inMiniApp()) history.replaceState(null, '', '/'); return s; }
+      const err = await miniAppSignIn();
+      if (err) { setTgErr(err); return null; }
+      return probeSession();
+    };
+    start().then((s) => {
       if (s) {
         setCsrf(s.csrf);
         try { if (s.user.avatar) localStorage.setItem('itc_avatar', s.user.avatar); } catch { /* private mode */ }
@@ -346,6 +356,7 @@ export default function App() {
     onSessionLost(() => setSession(null));
   }, []);
 
+  if (tgErr) return <MiniAppError code={tgErr} />;
   if (session === undefined) return null; // the HTML loading screen is still showing
   if (!session) return <Login />;
   const logout = async () => {
