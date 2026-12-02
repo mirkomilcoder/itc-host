@@ -64,8 +64,10 @@ function GitHubList({ taken, deployed, small }: { taken: Set<string>; deployed: 
       <section className="np-panel" aria-label="GitHub repolar">
         <div className="np-empty">
           <span className="lp-ico"><Github size={18} /></span>
-          <b>GitHub'ni ulang</b>
-          <span>Repolaringiz shu yerda chiqadi, private repolar ham. Token faqat serverda saqlanadi.</span>
+          <b>{repos.error === 'github_not_connected' && linked ? 'GitHub ulanishi eskirdi' : 'Repolarga ruxsat bering'}</b>
+          <span>{repos.error === 'github_not_connected' && linked
+            ? "GitHub tokeni bekor qilingan. Bir marta qayta ulang — repolaringiz shu yerda chiqadi."
+            : "Panelga GitHub bilan kirgansiz, lekin repolarni ko'rishga ruxsat hali berilmagan. Bir marta bosing — keyingi kirishlarda o'zi ulanadi. Token faqat serverda saqlanadi."}</span>
           <a className="btn btn-primary" href={connectUrl('/new')}><Github size={16} />GitHub'ni ulash</a>
         </div>
       </section>

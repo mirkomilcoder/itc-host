@@ -324,7 +324,8 @@ async def auth_github(req: web.Request) -> web.StreamResponse:
         meta = {"to": site.origin}
     state, _verifier, challenge = req.app[K_STATES].new(meta)
     q = urlencode({
-        "client_id": cfg.github_client_id, "redirect_uri": login_origin + "/auth/github/callback", "scope": "read:user",
+        # repo too: signing in with GitHub also connects it, so the repo list works right away
+        "client_id": cfg.github_client_id, "redirect_uri": login_origin + "/auth/github/callback", "scope": "read:user repo",
         "state": state, "allow_signup": "false", "code_challenge": challenge, "code_challenge_method": "S256",
     })
     raise web.HTTPFound("https://github.com/login/oauth/authorize?" + q)
@@ -374,6 +375,9 @@ async def auth_callback(req: web.Request) -> web.Response:
         log.warning("login DENIED for GitHub user %r (id %r) from %s", login, gh_id, ip)
         people.log(gh_id if isinstance(gh_id, int) else 0, login, "login.denied", ip=ip, ok=False)
         return html_redirect("/?login_error=denied")
+    if "repo" in [x.strip() for x in scopes.split(",")]:
+        # the login token can read the user's repos: keep it as their GitHub connection (server-side, 0600)
+        req.app[K_GH].set(gh_id, tok, login, scopes)
     to = meta.get("to", site.origin)
     page = req.app[K_SITES].page_of_origin(to)
     if role == "admin" and page == "developer":
