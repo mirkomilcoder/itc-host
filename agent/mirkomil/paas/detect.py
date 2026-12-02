@@ -262,30 +262,53 @@ def valid_root_dir(d: str) -> bool:
     return d == "" or (ROOT_DIR_RE.match(d) is not None and ".." not in d.split("/"))
 
 
+def _subdirs(d: Path) -> list[Path]:
+    try:
+        return sorted(p for p in d.iterdir() if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")
+                      and p.name not in SKIP_DIRS)
+    except OSError:
+        return []
+
+
+def _projects_in(root: Path) -> list[str]:
+    """Folders that are a project themselves: the top level, else one level deeper (apps/web, services/api)."""
+    for depth in (1, 2):
+        found = []
+        for top in _subdirs(root):
+            for d in ([top] if depth == 1 else _subdirs(top)):
+                try:
+                    _guess(d)
+                    found.append(d.relative_to(root).as_posix())
+                except DetectError:
+                    continue
+        if found:
+            return found
+    return []
+
+
 def find_root(root: Path) -> tuple[str, str]:
     """Monorepo / nested project: if the repo root isn't a project but exactly one
-    top-level folder is, use that folder. Returns (subdir, reason); ("", "") = repo root."""
+    folder is (top level, else one level deeper), use that folder. Returns (subdir, reason);
+    ("", "") = repo root. Several candidates or none: a DetectError that names the «Papka» setting."""
     try:
         _guess(root)
         return "", ""
-    except DetectError:
-        pass
+    except DetectError as e:
+        root_err = e
     rd = render_service(root).get("rootDir", "").strip("/")
     if rd and valid_root_dir(rd) and (root / rd).is_dir():
         return rd, f"render.yaml: rootDir «{rd}/»"
-    found = []
-    for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".") and p.name not in SKIP_DIRS):
-        try:
-            _guess(d)
-            found.append(d.name)
-        except DetectError:
-            continue
+    found = [f for f in _projects_in(root) if valid_root_dir(f)]
     if len(found) == 1:
         return found[0], f"loyiha «{found[0]}/» papkasida topildi"
     if len(found) > 1:
         raise DetectError(f"Repoda bir nechta loyiha bor: {', '.join(f + '/' for f in found)}. Har biri alohida servis: "
                           f"servis sozlamalarida «Papka»ni tanlang (masalan {found[0]}), qolganiga yangi servis qo'shing.")
-    return "", ""
+    if not str(root_err).startswith("Loyiha turini aniqlab"):
+        raise root_err  # the root has something specific to fix (compose, broken package.json)
+    raise DetectError("Repo ildizida ham, ichki papkalarda ham loyiha topilmadi (requirements.txt, package.json, "
+                      "Dockerfile yoki index.html yo'q). Loyiha chuqurroq papkada bo'lsa, servis sozlamalarida «Papka»ni "
+                      "kiriting (masalan backend yoki apps/web); bo'lmasa Dockerfile qo'shing yoki turini qo'lda tanlang.")
 
 
 def detect_site(root: Path, kind: str) -> tuple[bool | None, str]:

@@ -303,6 +303,7 @@ button.pick-row:hover:not(:disabled) { background: var(--hover); }
 /* NumInput: an empty or out-of-range number says so right under the field */
 .num-field { display: inline-flex; flex-direction: column; gap: 4px; min-width: 0; }
 .num-field input[aria-invalid='true'] { border-color: var(--bad); }
+.input[aria-invalid='true'] { border-color: var(--bad); }
 .num-hint { font-size: 12px; color: var(--bad-text); }
 
 /* the account button now sits at the bottom of the sidebar: its menu opens upward */

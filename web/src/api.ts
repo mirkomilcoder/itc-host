@@ -114,6 +114,9 @@ export interface App {
 export interface EnvKey { key: string; length: number }
 export interface AppDetail extends App {
   deploys: Deploy[]; env: EnvKey[]; root_dir?: string; node_version?: string; public?: number | null; local_edits?: boolean;
+  /** persistent disk mount folder ("" = none), its size, health check path, watch paths (one per line) */
+  volume?: string; disk?: { exists: boolean; bytes?: number | null } | null; health_path?: string; watch_paths?: string;
+  watch_skip?: { sha: string; ts: number; files: number } | null; // the last push the watch paths let pass
   /** may staff see this developer's variables: the owner decides (gateway) */
   env_admin?: { hidden: boolean }; // staff on a service they did not create: no variables at all
 }

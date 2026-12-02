@@ -1022,7 +1022,24 @@ MCP_TOOLS = [
               "write-only: nothing ever reads them back. Takes effect on the next deploy.", "write", "owner",
               {**_SVC, "set": {"type": "object", "additionalProperties": {"type": "string"}, "default": {}},
                "remove": {"type": "array", "items": {"type": "string"}, "default": []}}, read_only=False),
+    _mcp_tool("update_settings", "Change service settings", "Change only the settings you pass; the rest stay. "
+              "autodeploy: follow the branch on every push. volume: a persistent disk folder such as /data that "
+              "survives every deploy (\"\" detaches it, the data is kept); with a disk the old container stops just "
+              "before the new one starts. watch_paths: deploy only when a push changes these paths "
+              "(e.g. [\"backend/\"], \"!docs/**\" excludes; [] = every push). health_path: the new version must "
+              "answer 2xx/3xx here before traffic moves (\"\" = any answer on /). Takes effect on the next deploy.",
+              "write", "owner",
+              {**_SVC, "autodeploy": {"type": "boolean"}, "branch": {"type": "string"},
+               "root_dir": {"type": "string", "description": "project folder inside the repo, e.g. backend; \"\" = repo root"},
+               "node_version": {"type": "string", "enum": ["", "18", "20", "22", "24"], "description": "\"\" = from the project"},
+               "volume": {"type": "string", "description": "disk mount folder, e.g. /data; \"\" = no disk"},
+               "watch_paths": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+               "health_path": {"type": "string", "description": "e.g. /health"},
+               "public": {"type": ["boolean", "null"], "description": "serve as a site; null = by type"},
+               "port": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "0 = automatic"}},
+              read_only=False),
 ]
+MCP_SETTINGS = ("autodeploy", "branch", "root_dir", "node_version", "volume", "watch_paths", "health_path", "public", "port")
 MCP_BY_NAME = {t["name"]: t for t in MCP_TOOLS}
 
 
@@ -1083,7 +1100,8 @@ async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
     if name == "service_status":
         d = await _mcp_agent(req, "GET", f"apps/{svc}")
         keep = ("name", "repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "autodeploy", "url",
-                "domains", "current", "local_edits", "site_mode")
+                "domains", "current", "local_edits", "site_mode", "node_version", "volume", "disk", "health_path",
+                "watch_paths", "watch_skip")
         out = {k: d.get(k) for k in keep if k in d}
         out["deploys"] = [{k: x.get(k) for k in ("id", "state", "by", "started", "finished", "commit", "message", "error")
                            if k in x} for x in (d.get("deploys") or [])[:10]]
@@ -1132,6 +1150,14 @@ async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
         keep = [k for k in keys if k not in new and k not in drop]
         res = await _mcp_agent(req, "POST", f"apps/{svc}/env", {"env": {str(k): str(v) for k, v in new.items()}, "keep": keep})
         return {"variables": [e.get("key") for e in res.get("env") or []], "note": "takes effect on the next deploy"}
+    if name == "update_settings":
+        doc = {k: args[k] for k in MCP_SETTINGS if k in args}  # never resources: plans and quotas stay in the panel
+        if not doc:
+            raise McpError("give at least one setting: " + ", ".join(MCP_SETTINGS))
+        if hidden and set(doc) & HIDDEN_SETTINGS:  # another branch or folder could print the variables at start
+            raise McpError("the owner keeps this service's secrets private: branch and folder stay as they are")
+        res = await _mcp_agent(req, "POST", f"apps/{svc}/settings", doc)
+        return {"settings": {k: res.get(k) for k in MCP_SETTINGS}, "note": "takes effect on the next deploy (use deploy)"}
     raise McpError("unknown tool")
 
 

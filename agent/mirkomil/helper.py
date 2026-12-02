@@ -293,6 +293,8 @@ def v_app_delete(a: dict[str, Any]) -> Any:
                           capture_output=True, text=True).stdout.split()
     for t in tags:
         subprocess.run(["docker", "image", "rm", t], capture_output=True, timeout=60)
+    # the service is deleted for good (typed confirmation): its disk goes with it
+    subprocess.run(["docker", "volume", "rm", engine.volume_name(app)], capture_output=True, timeout=120)
     import shutil
     shutil.rmtree(engine.app_dir(app), ignore_errors=True)
     return "deleted"
@@ -351,6 +353,76 @@ def v_app_remote_head(a: dict[str, Any]) -> Any:
     if not engine.REPO_RE.match(repo) or not engine.BRANCH_RE.match(branch):
         raise VerbError("invalid repo or branch")
     return {"sha": _paas_call(lambda: engine.remote_head(app, repo, branch))}
+
+
+def v_app_changed(a: dict[str, Any]) -> Any:
+    """Files changed between two commits of the branch (watch paths). A treeless mirror — commits and
+    trees, never file contents — lives in the app's root-only private folder and is only fetched into."""
+    from .paas import engine
+    app, repo, branch = _app(a), str(a.get("repo", "")), str(a.get("branch", ""))
+    base, head = str(a.get("base", "")), str(a.get("head", ""))
+    if not engine.REPO_RE.match(repo) or not engine.BRANCH_RE.match(branch):
+        raise VerbError("invalid repo or branch")
+    if not engine.SHA_RE.match(base) or not engine.SHA_RE.match(head):
+        raise VerbError("invalid commit")
+    mirror = engine.private_dir(app) / "mirror.git"
+    env = {**os.environ, **_paas_call(lambda: engine.git_env(app, repo))}
+    git = ["git", *engine.GIT_SAFE, "-C", str(mirror)]
+    if not (mirror / "HEAD").is_file():
+        _run(["git", "init", "-q", "--bare", str(mirror)])
+    r = subprocess.run([*git, "fetch", "-q", "--no-tags", "--filter=blob:none", "--", repo,
+                        f"+refs/heads/{branch}:refs/heads/{branch}"], capture_output=True, text=True, timeout=300, env=env)
+    if r.returncode != 0:
+        raise VerbError("git fetch: " + r.stderr.strip()[-200:])
+    r = subprocess.run([*git, "diff", "--name-only", "--no-renames", "-z", base, head],
+                       capture_output=True, text=True, timeout=120, env=env)
+    if r.returncode != 0:
+        raise VerbError("git diff: " + r.stderr.strip()[-200:])
+    files = [f for f in r.stdout.split("\0") if f]
+    return {"files": files[:5000], "more": len(files) > 5000}
+
+
+def v_app_health(_a: dict[str, Any]) -> Any:
+    """State of every deployed app's live container, for Guardian's "service stopped" alerts."""
+    from .paas import engine
+    live: dict[str, str] = {}
+    try:
+        dirs = list(engine.APPS.iterdir())
+    except OSError:
+        return {}
+    for d in dirs:
+        if not engine.APP_RE.match(d.name):
+            continue
+        try:
+            name = json.loads((d / "current.json").read_text()).get("container", "")
+        except (OSError, ValueError):
+            continue
+        if CONTAINER_RE.match(name or ""):
+            live[name] = d.name
+    out: dict[str, Any] = {app: {"container": c, "status": "missing"} for c, app in live.items()}
+    if not live:
+        return out
+    p = subprocess.run(["docker", "inspect", "-f", "{{.Name}}|{{.State.Status}}|{{.RestartCount}}|{{.State.ExitCode}}|{{.State.OOMKilled}}",
+                        "--", *live], capture_output=True, text=True, timeout=60)
+    for line in p.stdout.splitlines():
+        parts = line.strip().lstrip("/").split("|")
+        if len(parts) == 5 and parts[0] in live:
+            out[live[parts[0]]] = {"container": parts[0], "status": parts[1], "restarts": int(parts[2] or 0),
+                                   "exit": int(parts[3] or 0), "oom": parts[4] == "true"}
+    return out
+
+
+def v_app_volume(a: dict[str, Any]) -> Any:
+    """Size of the app's disk (bytes used), or exists=false before the first deploy with a disk."""
+    from .paas import engine
+    vol = engine.volume_name(_app(a))
+    r = subprocess.run(["docker", "volume", "inspect", "-f", "{{.Mountpoint}}", vol], capture_output=True, text=True, timeout=30)
+    path = r.stdout.strip()
+    if r.returncode != 0 or not path.startswith("/var/lib/docker/volumes/"):
+        return {"exists": False}
+    du = subprocess.run(["du", "-sb", "--", path], capture_output=True, text=True, timeout=30)
+    size = du.stdout.split()[0] if du.stdout.split() else ""
+    return {"exists": True, "bytes": int(size) if size.isdigit() else None}
 
 
 def v_db_create(a: dict[str, Any]) -> Any:
@@ -611,6 +683,9 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "tunnel.outage": v_tunnel_outage,
     "app.deploykey": v_app_deploykey,
     "app.remote_head": v_app_remote_head,
+    "app.changed": v_app_changed,
+    "app.health": v_app_health,
+    "app.volume": v_app_volume,
     "db.create": v_db_create,
     "db.list": v_db_list,
     "db.attach": v_db_attach,

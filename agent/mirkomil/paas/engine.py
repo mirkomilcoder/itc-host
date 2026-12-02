@@ -4,7 +4,9 @@
 
 Steps: clone → detect → Dockerfile → build → run new container → health
 check → switch the Caddy route → stop the previous container. A failure at
-any step leaves the previously running version untouched.
+any step leaves the previously running version untouched. A service with a
+disk (volume) or a worker never runs twice at once: its old container stops
+just before the new one starts and comes back if the new one fails.
 
 Layout (root:mirkomil, so Guardian can read status/logs but not secrets):
     /var/lib/mirkomil/apps/<app>/            0750
@@ -51,6 +53,27 @@ BRANCH_RE = re.compile(r"^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,100}$")
 DEPLOY_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[a-f0-9]{4}$")
 ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 RESERVED_ENV = {"PORT"}
+# health check path: "" = any HTTP answer on "/", else this path must answer 2xx/3xx
+HEALTH_PATH_RE = re.compile(r"^/[A-Za-z0-9._~/-]{0,200}$")
+# persistent disk: a Docker named volume (never a host path) mounted at this folder in the container
+VOLUME_RE = re.compile(r"^/[A-Za-z0-9._-]{1,100}(/[A-Za-z0-9._-]{1,100}){0,5}$")
+# a disk over these would hide or replace the system inside the container
+NO_VOLUME_AT = ("/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/libx32", "/proc", "/run", "/sbin",
+                "/sys", "/usr", "/var/run")
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def valid_volume(path: str) -> bool:
+    """A mount folder: absolute, no '..', not a system folder (or inside one)."""
+    if not path:
+        return True
+    if not VOLUME_RE.match(path) or any(p in (".", "..") for p in path.split("/")[1:]):
+        return False
+    return not any(path == d or path.startswith(d + "/") for d in NO_VOLUME_AT)
+
+
+def volume_name(app: str) -> str:
+    return f"mk-vol-{app}"
 
 # Hardening applied to every app container.
 RUN_HARDENING = [
@@ -90,7 +113,14 @@ def validate_spec(s: dict[str, Any]) -> dict[str, Any]:
         "local": bool(s.get("local")),
         # Node major to build with; "" = from the project (.nvmrc, engines.node, render.yaml)
         "node_version": str(s.get("node_version") or ""),
+        # persistent disk mount folder ("" = none) and the path the health check asks ("" = any answer on /)
+        "volume": str(s.get("volume") or "").strip().rstrip("/"),
+        "health_path": str(s.get("health_path") or "").strip(),
     }
+    if not valid_volume(out["volume"]):
+        raise DeployError("disk papkasi noto'g'ri: masalan /data (tizim papkalari — /etc, /usr, /proc … — mumkin emas)")
+    if out["health_path"] and not HEALTH_PATH_RE.match(out["health_path"]):
+        raise DeployError("health yo'li noto'g'ri: masalan /health")
     if out["node_version"] and out["node_version"] not in tuple(str(v) for v in NODE_VERSIONS):
         raise DeployError("Node versiyasi: " + ", ".join(str(v) for v in NODE_VERSIONS))
     if not valid_root_dir(out["root_dir"]):
@@ -438,10 +468,54 @@ def image_port(image: str) -> int | None:
     return pick_port([int(m.group(1)) for k in ports if (m := re.match(r"^(\d+)/tcp$", k))])
 
 
-def run_container(job: Job, spec: dict[str, Any], image: str, port: int, web: bool) -> str:
+def git_vars(sha: str, branch: str, deploy_id: str) -> dict[str, str]:
+    """What the running app may know about its own version (/health can show it). Railway's and Render's
+    names too, so a project moved from there works unchanged."""
+    out = {"ITC_DEPLOY_ID": deploy_id}
+    if BRANCH_RE.match(branch or ""):
+        out["GIT_BRANCH"] = branch
+    if SHA_RE.match(sha or ""):
+        out.update(GIT_COMMIT=sha, RAILWAY_GIT_COMMIT_SHA=sha, RENDER_GIT_COMMIT=sha)
+    return out
+
+
+def prepare_volume(job: Job, app: str, image: str, path: str) -> None:
+    """The service's disk: created once, kept across deploys and rollbacks; writable by the image's user."""
+    vol = volume_name(app)
+    if quiet(["docker", "volume", "inspect", vol]).returncode != 0:
+        r = quiet(["docker", "volume", "create", "--label", f"mirkomil.app={app}", "--label", "mirkomil.role=volume", vol])
+        if r.returncode != 0:
+            raise DeployError("disk yaratib bo'lmadi: " + r.stderr.strip()[-200:])
+        job.log(f"disk yaratildi: {vol}")
+    workdir = quiet(["docker", "image", "inspect", "-f", "{{.Config.WorkingDir}}", image]).stdout.strip()
+    if workdir and (workdir == path or workdir.startswith(path + "/")):
+        raise DeployError(f"disk ({path}) kod papkasi ({workdir}) ustiga ulanmaydi — keyingi deploylarda yangi kod "
+                          "ko'rinmay qoladi. Alohida papka tanlang, masalan /data")
+    user = quiet(["docker", "image", "inspect", "-f", "{{.Config.User}}", image]).stdout.strip()
+    if user in ("", "0", "root", "0:0", "root:root"):
+        return
+    # the user as numbers: asked inside the image as that user itself (no network, no capabilities)
+    probe = ["docker", "run", "--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+             "--user", user, "--entrypoint", "id", image]
+    uid, gid = quiet([*probe, "-u"]).stdout.strip(), quiet([*probe, "-g"]).stdout.strip()
+    if not (uid.isdigit() and gid.isdigit()):
+        m = re.fullmatch(r"(\d+)(?::(\d+))?", user)
+        if not m:
+            job.log(f"disk: «{user}» foydalanuvchisining raqamini aniqlab bo'lmadi — papka egasi o'zgartirilmadi")
+            return
+        uid, gid = m.group(1), m.group(2) or m.group(1)
+    # only the top folder, with our own pinned image (never the app's binaries as root)
+    r = quiet(["docker", "run", "--rm", "--network", "none", "--cap-drop", "ALL", "--cap-add", "CHOWN",
+               "--security-opt", "no-new-privileges:true", "--user", "0", "--entrypoint", "chown",
+               "--mount", f"type=volume,src={vol},dst=/v", PROXY_IMAGE, f"{uid}:{gid}", "/v"], timeout=120)
+    if r.returncode != 0:
+        job.log("disk: papka egasini o'zgartirib bo'lmadi: " + r.stderr.strip()[-200:])
+
+
+def create_container(job: Job, spec: dict[str, Any], image: str, port: int, web: bool, git: dict[str, str]) -> str:
+    """Created, not started: the old container's SQLite files move in before the app opens them."""
     name = container_name(spec["app"], spec["deploy_id"])
     quiet(["docker", "rm", "-f", name])
-    # created first, started below: the old container's SQLite files move in before the app opens them
     argv = ["docker", "create", "--name", name, "--network", NETWORK, "--restart", "unless-stopped",
             "--memory", f"{spec['mem_mb']}m", "--memory-swap", f"{spec['mem_mb']}m", "--cpus", str(spec["cpus"]),
             "--label", f"mirkomil.app={spec['app']}", "--label", f"mirkomil.deploy={spec['deploy_id']}",
@@ -449,38 +523,40 @@ def run_container(job: Job, spec: dict[str, Any], image: str, port: int, web: bo
     env_file = app_dir(spec["app"]) / "env"
     if env_file.exists():
         argv += ["--env-file", str(env_file)]
+    own = read_env(spec["app"])
+    for k, v in git.items():
+        if k not in own:  # a variable the user set wins
+            argv += ["-e", f"{k}={v}"]
     if web:
         argv += ["-e", f"PORT={port}"]
+    if spec["volume"]:
+        argv += ["--mount", f"type=volume,src={volume_name(spec['app'])},dst={spec['volume']}"]
     argv.append(image)
     sh(job, argv, timeout=120)
-    from . import sqlite
-    old = sqlite.live_container(spec["app"])
-    if old and old != name:
-        try:
-            sqlite.carry(job.log, old, name)
-        except (OSError, subprocess.SubprocessError) as e:
-            job.log(f"SQLite fayllarini ko'chirib bo'lmadi: {e}")
-    sh(job, ["docker", "start", name], timeout=120)
     return name
 
 
-def healthy(job: Job, name: str, port: int, web: bool, wait_s: int = 60) -> bool:
-    """Web: any HTTP answer through the proxy network. Worker: still running after 15 s."""
+def healthy(job: Job, name: str, port: int, web: bool, path: str = "", wait_s: int = 60) -> bool:
+    """Web: any HTTP answer on / — or, with a health path, a 2xx/3xx from it. Worker: still running after 15 s."""
+    url = f"http://{name}:{port}{path or '/'}"
     deadline = time.monotonic() + (wait_s if web else 15)
+    last = ""
     while time.monotonic() < deadline:
         st = quiet(["docker", "inspect", "-f", "{{.State.Running}} {{.RestartCount}}", name]).stdout.split()
         if st and (st[0] != "true" or (len(st) > 1 and st[1] != "0")):
             job.log(f"konteyner to'xtadi yoki qayta ishga tushdi: {' '.join(st)}")
             return False
         if web:
-            r = quiet(["docker", "exec", PROXY_NAME, "wget", "-q", "-S", "-O", "/dev/null", "-T", "3", f"http://{name}:{port}/"])
-            if "HTTP/" in (r.stdout + r.stderr):
-                job.log(f"health: {name}:{port} javob berdi")
+            r = quiet(["docker", "exec", PROXY_NAME, "wget", "-q", "-S", "-O", "/dev/null", "-T", "3", url])
+            codes = re.findall(r"HTTP/\d(?:\.\d)?\s+(\d{3})", r.stdout + r.stderr)
+            if codes and (not path or int(codes[-1]) < 400):
+                job.log(f"health: {url} javob berdi ({codes[-1]})")
                 return True
+            last = codes[-1] if codes else last
         time.sleep(2)
     if web:
-        job.log(f"health: {wait_s}s ichida {name}:{port} HTTP javob bermadi.\n"
-                f"  Sayt 0.0.0.0 manzilida va PORT muhit o'zgaruvchisidagi portda ({port}) tinglashi kerak.\n"
+        job.log(f"health: {wait_s}s ichida {url} " + (f"{last} qaytardi (2xx/3xx kutilgan)." if last else "HTTP javob bermadi.")
+                + f"\n  Sayt 0.0.0.0 manzilida va PORT muhit o'zgaruvchisidagi portda ({port}) tinglashi kerak.\n"
                 f"  Bu sayt bo'lmasa (masalan polling bot), loyiha sozlamalarida «Sayt sifatida ochish» → Yo'q.")
         return False
     job.log("health: bot 15 soniya barqaror ishladi")
@@ -502,6 +578,7 @@ def deploy(spec_path: Path) -> int:
     app, did = spec["app"], spec["deploy_id"]
     adir = app_dir(app)
     has_prev = (adir / "current.json").is_file()  # a first deploy has nothing to fall back to
+    stopped_old: tuple[str, str] | None = None  # (old, new) while the old version is stopped for this deploy
     try:
         image = spec["image"]
         commit = ""
@@ -513,6 +590,8 @@ def deploy(spec_path: Path) -> int:
             site_auto, site_reason = prev.get("site_auto"), prev.get("site_reason", "")
             web = is_public(det_type, spec["public"], site_auto)
             commit = prev.get("commit", "")
+            if prev.get("commit_sha"):
+                job.status["commit_sha"] = prev["commit_sha"]
         else:
             src = adir / "src"
             if spec["local"]:
@@ -521,6 +600,7 @@ def deploy(spec_path: Path) -> int:
                     raise DeployError("tahrirlangan kod topilmadi — GitHub'dan oddiy deploy qiling")
                 base = quiet(["git", "-C", str(src), "log", "-1", "--format=%h"]).stdout.strip()[:12]
                 commit = f"{base} + paneldagi tahrirlar"
+                job.status["base_sha"] = quiet(["git", "-C", str(src), "rev-parse", "HEAD"]).stdout.strip()[:40]
             else:
                 job.step("clone", f"Kod yuklanmoqda: {spec['repo']} ({spec['branch']})")
                 shutil.rmtree(src, ignore_errors=True)
@@ -591,6 +671,9 @@ def deploy(spec_path: Path) -> int:
             job.step("build", "Docker obraz yig'ilmoqda (bir necha daqiqa olishi mumkin)")
             image = f"mirkomil/app-{app}:{did}"
             build_args = [x for k, v in sorted(public_env.items()) for x in ("--build-arg", f"{k}={v}")]
+            sha = job.status.get("commit_sha") or job.status.get("base_sha") or ""
+            if SHA_RE.match(sha):  # a Dockerfile with `ARG GIT_COMMIT` can bake the version in
+                build_args += ["--build-arg", f"GIT_COMMIT={sha}"]
             sh(job, ["docker", "build", "-t", image, "-f", str(dockerfile), *build_args,
                      "--label", f"mirkomil.app={app}", "--label", f"mirkomil.deploy={did}", str(ctx)],
                timeout=1800, env={"DOCKER_BUILDKIT": "1"})
@@ -605,10 +688,30 @@ def deploy(spec_path: Path) -> int:
         ensure_proxy()
 
         job.step("start", "Yangi versiya ishga tushirilmoqda")
-        name = run_container(job, spec, image, port, web)
+        if spec["volume"]:
+            prepare_volume(job, app, image, spec["volume"])
+            job.log(f"disk: {volume_name(app)} → {spec['volume']} (deploylar orasida saqlanadi)")
+        sha = job.status.get("commit_sha") or job.status.get("base_sha") or ""
+        name = create_container(job, spec, image, port, web, git_vars(sha, spec["branch"], did))
+        from . import sqlite
+        old = sqlite.live_container(app)
+        if old and old != name:
+            try:
+                sqlite.carry(job.log, old, name, skip=spec["volume"])
+            except (OSError, subprocess.SubprocessError) as e:
+                job.log(f"SQLite fayllarini ko'chirib bo'lmadi: {e}")
+        # A disk (Telegram sessions, uploads …) or a worker must never run twice at once: two copies would
+        # write the same files or answer the same messages. The old one stops first and comes back on failure.
+        # A site without a disk keeps serving until the new version passes its health check.
+        stop_first = bool(old and old != name and (spec["volume"] or not web))
+        if stop_first:
+            job.log(f"eski versiya to'xtatilmoqda ({'disk bitta konteynerda ishlaydi' if spec['volume'] else 'worker ikki nusxada ishlamaydi'})")
+            quiet(["docker", "stop", "-t", "20", old], timeout=60)
+            stopped_old = (old, name)
+        sh(job, ["docker", "start", name], timeout=120)
 
         job.step("health", "Sog'liq tekshiruvi")
-        if not healthy(job, name, port, web):
+        if not healthy(job, name, port, web, spec["health_path"], wait_s=120 if spec["health_path"] else 60):
             r = quiet(["docker", "logs", "--tail", "40", name])
             logs = r.stdout + r.stderr
             job.log("--- konteyner loglari ---\n" + logs)
@@ -625,11 +728,16 @@ def deploy(spec_path: Path) -> int:
             set_route(app, app_hosts(app, spec["domain"]), f"{name}:{port}")
         elif app in load_routes():
             set_route(app, None, None)  # no longer a site: unpublish
-        for old in app_containers(app):
-            if old != name:
-                quiet(["docker", "rm", "-f", old])
+        stopped_old = None  # traffic is on the new version: no way back from here
+        rest = [c for c in app_containers(app) if c != name]
+        if old in rest and not stop_first:
+            time.sleep(2)  # requests already on their way to the old version finish there
+            quiet(["docker", "stop", "-t", "15", old], timeout=60)
+        for c in rest:
+            quiet(["docker", "rm", "-f", c])
         write_shared(adir / "current.json", json.dumps({"deploy_id": did, "container": name, "image": image,
-                                                        "port": port, "web": web, "type": det_type, "framework": fw}))
+                                                        "port": port, "web": web, "type": det_type, "framework": fw,
+                                                        "volume": spec["volume"], "commit_sha": sha}))
         prune_images(app)
         if spec["domain"]:
             from ..helper import sync_tunnel_quietly
@@ -640,6 +748,10 @@ def deploy(spec_path: Path) -> int:
         job.log("\n✓ Deploy muvaffaqiyatli tugadi")
         return 0
     except Exception as e:  # report every failure in the job status
+        if stopped_old:  # the old version was stopped for this deploy: it runs again, the new one goes
+            quiet(["docker", "rm", "-f", stopped_old[1]], timeout=60)
+            back = quiet(["docker", "start", stopped_old[0]], timeout=60).returncode == 0
+            job.log("eski versiya qayta ishga tushirildi" if back else "eski versiyani qayta ishga tushirib bo'lmadi!")
         job.log(f"\n✗ Xato: {e}")
         if not has_prev and not str(e).startswith("ilova ishga tushmadi"):
             job.log("Bu loyihaning birinchi deployi edi — hali ishlab turgan versiya yo'q. Xatoni tuzatib, qayta Deploy bosing.")

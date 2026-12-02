@@ -59,12 +59,15 @@ def find(container: str) -> list[dict[str, Any]]:
     return out[:MAX_FILES]
 
 
-def carry(log, old: str, new: str) -> int:
+def carry(log, old: str, new: str, skip: str = "") -> int:
     """Copy the old container's SQLite files (plus -wal / -journal) into the new, not yet started container.
-    A tar stream keeps owner and mode, so a non-root app can still write its file."""
+    A tar stream keeps owner and mode, so a non-root app can still write its file. Files on the service's
+    disk (`skip`, its mount folder) are already shared by both and stay where they are."""
     moved = 0
     for f in find(old):
         path = f["path"]
+        if skip and (path == skip or path.startswith(skip.rstrip("/") + "/")):
+            continue
         parent = path.rsplit("/", 1)[0] or "/"
         for p in (path, path + "-wal", path + "-journal"):
             if p != path and quiet(["docker", "exec", "-u", "0", old, "test", "-f", p]).returncode != 0:

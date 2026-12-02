@@ -82,6 +82,14 @@ Panel → **Deploy / Loyihalar** → GitHub manzilini kiriting. Qolganini server
 * **Sayt yoki yo'q:** veb-frameworklar doim sayt; bot faqat webhook server bo'lsa sayt, polling bot ichkarida ishlaydi.
   Sozlamalarda «Avto / Ha / Yo'q» bilan o'zgartirish mumkin.
 * **Tezlik:** kutubxonalar alohida qatlamda keshlanadi — faqat kod o'zgarsa, qayta yig'ish bir necha soniya.
+* **Doimiy disk:** Sozlamalar → Disk → masalan `/data`. Fayllar (Telegram sessiyalari, yuklamalar) har deploydan
+  keyin ham qoladi. Diskli servis yangilanganda eski versiya avval to'xtaydi, yangisi xato bersa eskisi qaytadi.
+* **Kuzatiladigan papkalar (watch paths):** bitta repodagi bir nechta servis uchun — masalan `worker/`; push faqat
+  shu yo'llarga tegsa deploy bo'ladi.
+* **Health yo'li:** masalan `/health` — yangi versiya 2xx/3xx javob bermaguncha trafik unga o'tmaydi.
+* **Versiya:** konteynerda `GIT_COMMIT`, `GIT_BRANCH`, `ITC_DEPLOY_ID` (va Railway/Render nomlari) bor.
+* **Ogohlantirishlar:** servis o'zi to'xtasa, qayta-qayta yiqilsa yoki deploy xato bilan tugasa — servisdagi
+  odamlarga Telegram'da xabar (Profil → bildirishnomalar).
 * **GitHub webhook:** loyiha sozlamalarida yoqing va URL + Secret'ni GitHub → Settings → Webhooks'ga qo'shing —
   har push darhol deploy qilinadi (domen ulangan bo'lishi kerak). Domensiz avto-deploy har 5 daqiqada tekshiradi.
 

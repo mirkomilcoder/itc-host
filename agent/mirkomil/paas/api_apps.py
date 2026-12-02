@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS apps (
 """
 
 TYPES = (None, "dockerfile", "django", "fastapi", "flask", "bot", "node", "spa", "static")
+# what every deploy (panel button, auto-deploy, webhook) passes from the apps row to the helper
+DEPLOY_KEYS = ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "node_version", "volume", "health_path")
+
+
+def deploy_args(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: row.get(k) for k in DEPLOY_KEYS}
 
 
 def _read_json(p: Path) -> dict[str, Any] | None:
@@ -124,6 +130,22 @@ def _validate_settings(b: dict[str, Any], partial: bool = False) -> dict[str, An
     if "public" in b:
         # None = default for the type; web frameworks are always public (detect.is_public)
         out["public"] = None if b.get("public") is None else (1 if b.get("public") else 0)
+    if "volume" in b:
+        from .engine import valid_volume
+        out["volume"] = str(b.get("volume") or "").strip().rstrip("/")
+        if not valid_volume(out["volume"]):
+            raise HttpError(400, "disk papkasi noto'g'ri: masalan /data (tizim papkalari — /etc, /usr, /proc … — mumkin emas)")
+    if "health_path" in b:
+        from .engine import HEALTH_PATH_RE
+        out["health_path"] = str(b.get("health_path") or "").strip()
+        if out["health_path"] and not HEALTH_PATH_RE.match(out["health_path"]):
+            raise HttpError(400, "health yo'li noto'g'ri: masalan /health")
+    if "watch_paths" in b:
+        from . import watch
+        try:
+            out["watch_paths"] = "\n".join(watch.parse(b.get("watch_paths") or ""))
+        except ValueError as e:
+            raise HttpError(400, f"kuzatiladigan papka noto'g'ri: {e} (masalan backend/ yoki worker/**)")
     return out
 
 
@@ -134,11 +156,37 @@ NO_EDIT_AUTODEPLOY = ("GitHub'dan avto-deploy yoqilgan: keyingi push tahrirni o'
                       "Tahrirlash uchun Sozlamalarda avto-deployni o'chiring yoki o'zgarishni GitHub'ga push qiling.")
 
 
+def watch_skips(state: Any, a: dict[str, Any], base: str, head: str, files: list[str] | None = None) -> bool:
+    """True when the app has watch paths and nothing changed since `base` touches them (the commit is
+    then remembered, so it isn't checked again). Anything unclear deploys, as before watch paths."""
+    from . import watch
+    try:
+        pats = watch.parse(a.get("watch_paths") or "")
+    except ValueError:
+        return False
+    if not pats or not base or base == head:
+        return False
+    if files is None:
+        try:
+            res = helper.call("app.changed", {"app": a["name"], "repo": a["repo"], "branch": a["branch"],
+                                              "base": base, "head": head}, timeout=330)
+        except Exception:
+            return False
+        if res.get("more"):
+            return False
+        files = [str(f) for f in res.get("files") or []]
+    if watch.should_deploy(pats, files):
+        return False
+    state.db.put(f"watch_skip:{a['name']}", {"sha": head, "ts": int(time.time()), "files": len(files)})
+    return True
+
+
 def autodeploy_tick(state: Any) -> list[str]:
     """
     Auto-deploy (runs in Guardian's loop, blocking → executor): for each app
     with autodeploy on, ask the helper for the branch's latest commit and start
-    a deploy when it differs from the last successful one. Returns started apps.
+    a deploy when it differs from the last successful one and touches the app's
+    watch paths. Returns started apps.
     """
     started = []
     rows = state.db.conn.execute("SELECT * FROM apps WHERE autodeploy = 1").fetchall()
@@ -158,15 +206,87 @@ def autodeploy_tick(state: Any) -> list[str]:
         # don't retry the same broken commit forever
         if last_any and last_any.get("state") == "failed" and last_any.get("commit_sha") == sha:
             continue
+        if (state.db.get(f"watch_skip:{a['name']}") or {}).get("sha") == sha:
+            continue
+        if last_ok and watch_skips(state, a, last_ok["commit_sha"], sha):
+            continue
         try:
-            res = helper.call("app.deploy", {**{k: a.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "node_version")},
-                                             "app": a["name"], "domain": hosting(state)[0], "by": "auto"}, timeout=60)
+            res = helper.call("app.deploy", {**deploy_args(a), "app": a["name"], "domain": hosting(state)[0], "by": "auto"}, timeout=60)
         except Exception:
             continue
         state.db.add_event("action", "info", f"Avto-deploy: {a['name']} (yangi commit {sha[:7]})", res.get("deploy_id", ""),
                            check_id=f"app:{a['name']}", actor="guardian")
         started.append(a["name"])
     return started
+
+
+SERVICES_EVERY_S = 60
+CRASH_REPEAT_S = 1800  # a crash loop is reported again at most every 30 minutes
+
+
+def services_tick(state: Any) -> None:
+    """
+    A service's people hear about it (Telegram, through the event log — the bot
+    sends app:<name> events to whoever is on the service and wants alerts):
+    a finished deploy, a container that stopped by itself or keeps crashing,
+    and when it runs again. A stop from the panel is not a problem.
+    """
+    db = state.db
+    names = [r[0] for r in db.conn.execute("SELECT name FROM apps").fetchall()]
+    deploying = set()
+    for n in names:
+        deps = deploys_of(n, 1)
+        d = deps[0] if deps else None
+        if not d:
+            continue
+        if d.get("state") == "running":
+            deploying.add(n)
+            continue
+        seen = db.get(f"deploy_seen:{n}")
+        if seen == d.get("id"):
+            continue
+        db.put(f"deploy_seen:{n}", d.get("id"))
+        if seen is None:
+            continue  # first look (e.g. right after an update): no replay of old deploys
+        if d.get("state") == "failed":
+            db.add_event("action", "warn", f"Deploy xato bilan tugadi: {n}", str(d.get("error") or "")[:400],
+                         check_id=f"app:{n}", actor="guardian")
+        elif d.get("state") == "success":
+            db.add_event("action", "info", f"Deploy tugadi: {n}", str(d.get("commit") or "")[:200],
+                         check_id=f"app:{n}", actor="guardian")
+    try:
+        health = helper.call("app.health", {}, timeout=70)
+    except Exception:
+        return
+    now = int(time.time())
+    for n in names:
+        h = health.get(n)
+        if not h or n in deploying:
+            continue  # not deployed yet, or its containers are being swapped right now
+        prev = db.get(f"svc_state:{n}") or {}
+        running = h.get("status") == "running"
+        if running:
+            db.conn.execute("DELETE FROM kv WHERE k = ?", (f"svc_manual_stop:{n}",))
+        manual = db.get(f"svc_manual_stop:{n}") is not None
+        down = not running and not manual
+        same = prev.get("container") == h.get("container")
+        if prev and same and running and int(h.get("restarts") or 0) > int(prev.get("restarts") or 0) \
+                and now - int(prev.get("crash_ts") or 0) > CRASH_REPEAT_S:
+            db.add_event("action", "warn", f"Servis xato bilan to'xtadi va qayta ishga tushdi: {n}",
+                         "xotira (RAM) yetmadi" if h.get("oom") else f"chiqish kodi {h.get('exit')} — servis loglarini ko'ring",
+                         check_id=f"app:{n}", actor="guardian")
+            prev["crash_ts"] = now
+        if prev and down and not prev.get("down"):
+            why = {"missing": "konteyner topilmadi", "restarting": "qayta-qayta yiqilmoqda"}.get(str(h.get("status")), "")
+            if h.get("oom"):
+                why = "xotira (RAM) yetmadi"
+            db.add_event("action", "crit", f"Servis ishlamay qoldi: {n}",
+                         why or f"holat: {h.get('status')}, chiqish kodi {h.get('exit')} — servis loglarini ko'ring",
+                         check_id=f"app:{n}", actor="guardian")
+        elif prev.get("down") and not down and running:
+            db.add_event("action", "info", f"Servis yana ishlayapti: {n}", check_id=f"app:{n}", actor="guardian")
+        db.put(f"svc_state:{n}", {"container": h.get("container"), "restarts": int(h.get("restarts") or 0),
+                                  "down": down, "crash_ts": prev.get("crash_ts", 0)})
 
 
 def _validate_env(env: Any) -> dict[str, str]:
@@ -200,6 +320,9 @@ def register(api: Any, state: Any) -> None:
         db.conn.execute("ALTER TABLE apps ADD COLUMN root_dir TEXT NOT NULL DEFAULT ''")
     if "node_version" not in cols:  # Node major to build with ("" = from the project)
         db.conn.execute("ALTER TABLE apps ADD COLUMN node_version TEXT NOT NULL DEFAULT ''")
+    for col in ("volume", "health_path", "watch_paths"):  # disk mount folder, health path, watch patterns ("" = off)
+        if col not in cols:
+            db.conn.execute(f"ALTER TABLE apps ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     loop_call = lambda fn: asyncio.get_running_loop().run_in_executor(None, fn)  # noqa: E731
 
     async def h(verb: str, args: dict[str, Any] | None = None, timeout: float = 120) -> Any:
@@ -236,8 +359,8 @@ def register(api: Any, state: Any) -> None:
         return text
 
     async def start_deploy(app: dict[str, Any], by: str, image: str | None = None, local: bool = False) -> Any:
-        res = await h("app.deploy", {**{k: app.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "node_version")},
-                                     "app": app["name"], "domain": hosting(state)[0], "by": by, "image": image, "local": local})
+        res = await h("app.deploy", {**deploy_args(app), "app": app["name"], "domain": hosting(state)[0], "by": by,
+                                     "image": image, "local": local})
         title = (f"Rollback boshlandi: {app['name']}" if image else f"Deploy (tahrirlangan kod): {app['name']}" if local
                  else f"Deploy boshlandi: {app['name']}")
         db.add_event("action", "info", title, res.get("deploy_id", ""), check_id=f"app:{app['name']}", actor=by)
@@ -293,6 +416,12 @@ def register(api: Any, state: Any) -> None:
         keys = await h("app.env.keys", {"app": a["name"]})
         cur = _current(a)
         a["hook"] = bool(a.pop("hook_secret", None))
+        if a.get("volume") or cur.get("volume"):
+            try:
+                a["disk"] = await h("app.volume", {"app": a["name"]}, timeout=45)
+            except HttpError:
+                a["disk"] = None
+        a["watch_skip"] = db.get(f"watch_skip:{a['name']}")
         return {**a, "current": cur, "deploys": deploys_of(a["name"]), "env": keys,
                 "local_edits": (APPS / a["name"] / "local-edits").exists(),  # a plain deploy would drop them
                 "site_mode": site_mode(cur.get("type") or a.get("type")),
@@ -377,6 +506,8 @@ def register(api: Any, state: Any) -> None:
         a = get_app(q["name"], p)
         op = str((b or {}).get("op", ""))
         res = await h("app.control", {"app": a["name"], "op": op})
+        if op == "stop":  # stopped on purpose: no "service stopped" alert
+            db.put(f"svc_manual_stop:{a['name']}", {"by": p.user, "ts": int(time.time())})
         db.add_event("action", "info", f"Ilova {op}: {a['name']}", check_id=f"app:{a['name']}", actor=p.user)
         return {"result": res}
 

@@ -142,7 +142,8 @@ async def run_loop(state: GuardianState, stop: asyncio.Event) -> None:
     tick = 0
     last_prune = 0.0
     last_auto = time.time()  # first auto-deploy check after one interval, not at startup
-    from .paas.api_apps import AUTODEPLOY_EVERY_S, autodeploy_tick
+    last_svc = 0.0
+    from .paas.api_apps import AUTODEPLOY_EVERY_S, SERVICES_EVERY_S, autodeploy_tick, services_tick
     from .paas.hooks import pending_tick
     while not stop.is_set():
         try:
@@ -162,6 +163,9 @@ async def run_loop(state: GuardianState, stop: asyncio.Event) -> None:
             if time.time() - last_auto >= AUTODEPLOY_EVERY_S:
                 last_auto = time.time()
                 await loop.run_in_executor(None, autodeploy_tick, state)
+            if time.time() - last_svc >= SERVICES_EVERY_S:
+                last_svc = time.time()
+                await loop.run_in_executor(None, services_tick, state)
             if time.time() - last_prune > 3600:
                 state.db.prune(state.cfg.retention_days)
                 last_prune = time.time()

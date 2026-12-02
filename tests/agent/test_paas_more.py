@@ -59,7 +59,9 @@ def test_db_names_and_kinds():
 
 class _State:
     def __init__(self, conn):
-        self.db = type("D", (), {"conn": conn, "add_event": lambda *a, **k: None})()
+        kv: dict = {}
+        self.db = type("D", (), {"conn": conn, "add_event": lambda *a, **k: None,
+                                 "get": lambda self, k, d=None: kv.get(k, d), "put": lambda self, k, v: kv.__setitem__(k, v)})()
         self.cfg = type("C", (), {"domain": "itc-host.uz"})()
 
 

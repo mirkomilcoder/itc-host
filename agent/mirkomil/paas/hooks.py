@@ -27,7 +27,7 @@ import time
 from typing import Any
 
 from .. import helper
-from .api_apps import hosting
+from .api_apps import deploy_args, hosting, watch_skips
 
 log = logging.getLogger("mirkomil.hooks")
 
@@ -64,8 +64,7 @@ def deploy_running(app: str) -> bool:
 
 def start_deploy_sync(state: Any, row: dict[str, Any], by: str) -> str:
     """Same arguments the panel's deploy button sends (blocking: run in an executor)."""
-    res = helper.call("app.deploy", {**{k: row.get(k) for k in ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "node_version")},
-                                     "app": row["name"], "domain": hosting(state)[0], "by": by}, timeout=60)
+    res = helper.call("app.deploy", {**deploy_args(row), "app": row["name"], "domain": hosting(state)[0], "by": by}, timeout=60)
     return str(res.get("deploy_id", ""))
 
 
@@ -101,7 +100,16 @@ def handle_delivery(state: Any, app: str, event: str, signature: str, body: byte
         record(db, app, "push", "ignored", "branch o'chirildi")
         return 202, {"ignored": "deleted"}
     who = str((payload.get("pusher") or {}).get("name", ""))[:40]
-    msg = str((payload.get("head_commit") or {}).get("message", "")).splitlines()[0][:80] if payload.get("head_commit") else ""
+    msg = (str((payload.get("head_commit") or {}).get("message", "")).splitlines() or [""])[0][:80] if payload.get("head_commit") else ""
+    # watch paths: the push lists its files (all of them up to 2048 commits); a force push deploys
+    commits = payload.get("commits")
+    before = str(payload.get("before", ""))[:40]
+    if row.get("watch_paths") and not payload.get("forced") and isinstance(commits, list) and 0 < len(commits) < 2048:
+        files = [f for c in commits if isinstance(c, dict) for k in ("added", "removed", "modified")
+                 for f in (c.get(k) or []) if isinstance(f, str)]
+        if watch_skips(state, row, before, sha, files):
+            record(db, app, "push", "skipped", f"{sha[:7]} {msg} — kuzatiladigan papkalarda o'zgarish yo'q")
+            return 202, {"skipped": sha}
     def queue() -> tuple[int, dict[str, Any]]:
         db.put(f"hook_pending:{app}", {"sha": sha, "who": who, "ts": int(time.time())})
         record(db, app, "push", "queued", f"{sha[:7]} {msg} — joriy deploy tugagach boshlanadi")

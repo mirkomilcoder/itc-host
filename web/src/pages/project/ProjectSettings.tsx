@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlarmClock, Box, Copy, Cpu, GitBranch, Github, Globe, Info, KeyRound, RefreshCw, Save, Search, Square, Trash2, TriangleAlert, Variable, Webhook, type LucideIcon,
+  AlarmClock, Box, Copy, Cpu, GitBranch, Github, Globe, HardDrive, Info, KeyRound, RefreshCw, Save, Search, Square, Trash2, TriangleAlert, Variable, Webhook, type LucideIcon,
 } from 'lucide-react';
 import { get, post } from '../../api';
 import { useSession } from '../../App';
@@ -18,11 +18,17 @@ const TYPES: [string, string][] = [
 ];
 const SITE_REQUIRED = ['django', 'fastapi', 'flask', 'spa', 'static'];
 const NODE_VERSIONS = ['24', '22', '20', '18'];
+// same rules as the server (engine.VOLUME_RE / HEALTH_PATH_RE); the server checks again
+const PATH_OK = /^(|\/[A-Za-z0-9._-]{1,100}(\/[A-Za-z0-9._-]{1,100}){0,5})$/;
+const HEALTH_OK = /^(|\/[A-Za-z0-9._~/-]{0,200})$/;
+const SYSTEM_DIRS = ['/bin', '/boot', '/dev', '/etc', '/lib', '/lib32', '/lib64', '/libx32', '/proc', '/run', '/sbin', '/sys', '/usr', '/var/run'];
+const volOk = (v: string) => PATH_OK.test(v) && !v.split('/').includes('..') && !SYSTEM_DIRS.some((d) => v === d || v.startsWith(d + '/'));
+const bytesText = (n: number) => (n < 1024 ** 2 ? `${Math.max(1, Math.round(n / 1024))} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
 // Railway's order: where the code comes from first, the dangerous part last
 // Render's settings page: a small icon list on the left that follows you as you scroll
 const SECTIONS: [string, string, LucideIcon][] = [
   ['source', 'Manba', GitBranch], ['build', 'Build', Box], ['network', 'Tarmoq', Globe], ['resources', 'Resurslar', Cpu],
-  ['env', "O'zgaruvchilar", Variable], ['cron', 'Rejali ishlar', AlarmClock], ['general', 'Umumiy', Info], ['danger', 'Xavfli zona', TriangleAlert],
+  ['disk', 'Disk', HardDrive], ['env', "O'zgaruvchilar", Variable], ['cron', 'Rejali ishlar', AlarmClock], ['general', 'Umumiy', Info], ['danger', 'Xavfli zona', TriangleAlert],
 ];
 
 /** Which section is in view: the first one whose top has passed the upper third of the screen. */
@@ -135,7 +141,10 @@ function DeployKeyRow({ c }: { c: ProjectCtx }) {
 export default function ProjectSettings({ c }: { c: ProjectCtx }) {
   const a = c.app;
   const lim = useSession().user.limits;
-  const init = { repo: a.repo, branch: a.branch, root_dir: a.root_dir || '', type: a.type || '', node_version: a.node_version || '', port: a.port || 0, public: a.public ?? null, mem_mb: a.mem_mb, cpus: a.cpus };
+  const init = {
+    repo: a.repo, branch: a.branch, root_dir: a.root_dir || '', type: a.type || '', node_version: a.node_version || '', port: a.port || 0, public: a.public ?? null,
+    mem_mb: a.mem_mb, cpus: a.cpus, volume: a.volume || '', health_path: a.health_path || '', watch_paths: a.watch_paths || '',
+  };
   const [f, setF] = useState(init);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -215,6 +224,13 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
           <Row label="Loyiha papkasi" help="Monorepo uchun (masalan backend yoki apps/web). Bo'sh — repo ildizi yoki avtomatik topiladi.">
             <input className="input input-sm mono" aria-label="Loyiha papkasi" placeholder="(repo ildizi)" value={f.root_dir} onChange={(e) => setF({ ...f, root_dir: e.target.value.trim() })} spellCheck={false} />
           </Row>
+          <Row label="Kuzatiladigan papkalar" help={<>Push faqat shu yo'llarga tegsa deploy bo'ladi — bitta repodagi bir nechta servis uchun. Har qatorda bittadan: <span className="mono">backend/</span>, <span className="mono">*.py</span>, istisno: <span className="mono">!docs/**</span>. Bo'sh — har push deploy.</>}>
+            <div className="stack">
+              <textarea className="input input-sm mono" aria-label="Kuzatiladigan papkalar" rows={3} placeholder={f.root_dir ? `${f.root_dir}/` : 'backend/'} value={f.watch_paths}
+                onChange={(e) => setF({ ...f, watch_paths: e.target.value })} spellCheck={false} />
+              {a.watch_skip && <span className="hint">Oxirgi o'tkazib yuborilgan push: <span className="mono">{a.watch_skip.sha.slice(0, 7)}</span> · <span title={stamp(a.watch_skip.ts)}>{ago(a.watch_skip.ts)}</span></span>}
+            </div>
+          </Row>
           <WebhookRow c={c} />
           <DeployKeyRow c={c} />
         </Block></div>
@@ -240,6 +256,10 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
               <option value="auto">Avtomatik (turiga qarab)</option><option value="yes">Ha — subdomen bilan</option><option value="no">Yo'q — ichki servis</option>
             </select>
           </Row>
+          <Row label="Health tekshiruv yo'li" help={<>Yangi versiya shu manzilda 2xx/3xx javob bermaguncha trafik unga o'tmaydi (120 soniyagacha kutiladi). Bo'sh — <span className="mono">/</span> dagi istalgan javob yetarli.</>}>
+            <input className="input input-sm mono" aria-invalid={!HEALTH_OK.test(f.health_path)} aria-label="Health tekshiruv yo'li" placeholder="/health" value={f.health_path}
+              onChange={(e) => setF({ ...f, health_path: e.target.value.trim() })} spellCheck={false} style={{ maxWidth: 260 }} />
+          </Row>
           <Row label="Domenlar" help={a.url ? a.url.replace(/^https?:\/\//, '') : undefined}><button className="linkish" onClick={() => c.go('domains')}>Domenlarni sozlash →</button></Row>
         </Block></div>
 
@@ -258,6 +278,21 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
           </div>
           {!planOf(init.mem_mb, init.cpus) && <p className="hint" style={{ margin: '10px 0 0' }}>Hozirgi hajm ({init.mem_mb} MB · {init.cpus} CPU) standart rejalarga kirmaydi — bittasini tanlang.</p>}
           <p className="hint" style={{ margin: '10px 0 0' }}>Konteyner RAM chegarasidan oshsa, Docker uni qayta ishga tushiradi. Yangi reja keyingi deploydan kuchga kiradi.</p>
+        </Block></div>
+
+        <div id="s-disk"><Block title="Doimiy disk" sub="Deploylar orasida saqlanadigan papka: Telegram sessiyalari, yuklangan fayllar, SQLite.">
+          <Row label="Disk papkasi" help={<>Konteyner ichidagi papka, masalan <span className="mono">/data</span>. Kod papkasi (<span className="mono">/app</span>) yoki tizim papkalari bo'lmaydi. Disk ulangan servis yangilanganda eski versiya avval to'xtaydi — bir necha soniya uzilish bo'ladi, lekin fayllar ikki nusxadan buzilmaydi.</>}>
+            <div className="stack">
+              <span className="inline">
+                <input className="input input-sm mono" aria-invalid={!volOk(f.volume)} aria-label="Disk papkasi" placeholder="(disk yo'q)" value={f.volume}
+                  onChange={(e) => setF({ ...f, volume: e.target.value.trim() })} spellCheck={false} style={{ maxWidth: 260 }} />
+                {!f.volume && !init.volume && <button className="btn btn-sm" onClick={() => setF({ ...f, volume: '/data' })}><HardDrive size={14} />/data qo'shish</button>}
+              </span>
+              {!volOk(f.volume) && <span className="hint var-err">Masalan /data yoki /app/storage — tizim papkalari mumkin emas</span>}
+              {a.disk?.exists && <span className="hint">Band: <b>{a.disk.bytes != null ? bytesText(a.disk.bytes) : '—'}</b>{!a.volume && ' · disk uzilgan, ma\'lumot saqlanib turibdi — papkani qayta kiritsangiz yana ulanadi'}</span>}
+              {init.volume && !f.volume && <span className="hint">Disk uziladi, lekin ma'lumot o'chmaydi. Butunlay o'chirish — faqat servis bilan birga.</span>}
+            </div>
+          </Row>
         </Block></div>
 
         {!a.env_admin?.hidden && <div id="s-env"><Block title="O'zgaruvchilar">
@@ -296,7 +331,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
         <div className="savebar" role="region" aria-label="Saqlanmagan sozlamalar">
           <span className="grow"><b>{changed.length} ta sozlama o'zgardi</b><span className="dim"> · keyingi deploydan kuchga kiradi</span></span>
           <button className="btn btn-sm" disabled={busy} onClick={() => setF(init)}>Bekor qilish</button>
-          <button className="btn btn-sm btn-primary" disabled={busy || !f.repo || !f.branch || !numOk([f.port, 0, 65535])} onClick={saveForm}><Save size={15} />Saqlash</button>
+          <button className="btn btn-sm btn-primary" disabled={busy || !f.repo || !f.branch || !numOk([f.port, 0, 65535]) || !volOk(f.volume) || !HEALTH_OK.test(f.health_path)} onClick={saveForm}><Save size={15} />Saqlash</button>
         </div>
       )}
 
@@ -311,7 +346,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
       {danger === 'delete' && (
         <Confirm title="Loyihani o'chirish" action="Butunlay o'chirish" danger typed={c.name} onClose={() => setDanger(null)}
           onConfirm={async () => { await post(`/api/v1/apps/${c.name}/delete`, { confirm: c.name }); navigate(place ? `/project/${place.group.id}` : '/'); }}>
-          <span>Bu amal <b>qaytarib bo'lmaydi</b>. {a.deploys.length} ta deploy, {a.env.length} ta o'zgaruvchi, Docker obrazlari va {a.url ? 'domen marshruti' : 'konteyner'} o'chiriladi.</span>
+          <span>Bu amal <b>qaytarib bo'lmaydi</b>. {a.deploys.length} ta deploy, {a.env.length} ta o'zgaruvchi, Docker obrazlari{a.disk?.exists ? ', doimiy disk ichidagi barcha fayllar' : ''} va {a.url ? 'domen marshruti' : 'konteyner'} o'chiriladi.</span>
         </Confirm>
       )}
     </div>

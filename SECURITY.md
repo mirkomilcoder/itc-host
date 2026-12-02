@@ -75,6 +75,14 @@ only the access it needs**, and that the web UI cannot become a remote shell.
 * App secrets (later milestone) are protected by file permissions (`root`, `0600`), not encryption
   at rest — an encryption key stored on the same disk would add no real protection.
 * Deploying an app builds its Dockerfile as root inside Docker; only deploy code you trust.
+* A service's persistent disk is a Docker named volume (`mk-vol-<app>`), never a host path: the mount
+  folder is validated (absolute, no `..`, never `/etc`, `/usr`, `/proc`, `/run` …, never over the code
+  folder) and passed as a `--mount` argument, not a shell. Only the volume's top folder is given to the
+  image's user, by our pinned Caddy image with `CHOWN` as its only capability and no network. Disk size
+  is not capped by the filesystem yet: Guardian's disk alerts still apply, and it never deletes volumes;
+  a volume is removed only together with its service (typed confirmation).
+* Watch paths read a root-only, treeless git mirror (commits and trees, no file contents) in the
+  app's private folder; anything unclear (fetch error, huge diff, force push) deploys as before.
 
 ## Secrets
 

@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 
 from mirkomil.paas import api_apps, hooks
-from mirkomil.paas.detect import detect, is_public
+from mirkomil.paas.detect import DetectError, detect, is_public
 
 
 # ---------------------------------------------------------------- "is it a site?" from the code
@@ -212,7 +212,8 @@ def test_project_in_a_subfolder_is_found(tmp_path):
 def test_two_candidate_subfolders_are_not_guessed(tmp_path):
     from mirkomil.paas.detect import find_root
     _repo(tmp_path, {"a/requirements.txt": "flask\n", "b/package.json": "{}"})
-    assert find_root(tmp_path) == ("", "")
+    with pytest.raises(DetectError, match="«Papka»"):
+        find_root(tmp_path)
 
 
 def test_procfile_worker_and_web(tmp_path):
