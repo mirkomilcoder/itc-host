@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, Laptop, X } from 'lucide-react';
 import { post, type DeviceKind, type DeviceRequest } from '../api';
 import { ago, useData } from '../data';
-import { Card, Empty, ErrorBox, PageHead, SkelRows } from '../ui';
+import { Card, DockerChip, Empty, ErrorBox, PageHead, SkelRows } from '../ui';
 
 const STATUS_CHIP: Record<DeviceRequest['status'], [string, string]> = {
   pending: ['chip-mute', 'Kutilmoqda'],
@@ -37,6 +37,7 @@ export default function AdminDevices() {
               </span>
             </span>
             <span className={`chip ${STATUS_CHIP[r.status][0]}`}>{STATUS_CHIP[r.status][1]}</span>
+            {r.status === 'approved' && <DockerChip docker={r.metrics?.docker} />}
             {r.status === 'pending' && <>
               <button className="btn btn-sm btn-primary" onClick={() => decide(r.id, 'approve')}><Check size={14} />Tasdiqlash</button>
               <button className="btn btn-sm btn-danger" onClick={() => decide(r.id, 'reject')}><X size={14} />Rad etish</button>

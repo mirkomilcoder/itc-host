@@ -1,4 +1,5 @@
-"""The device agent script: metrics collection and argument handling only (no real network calls)."""
+"""The device agent script: metrics collection, argument handling, and Docker detection/install
+logic — all with subprocess faked out, never a real network or system call."""
 import pytest
 
 from mirkomil import device_agent
@@ -14,3 +15,36 @@ def test_main_requires_token_and_server(capsys):
         device_agent.main([])
     with pytest.raises(SystemExit):
         device_agent.main(["--token", "x"])
+
+
+def test_docker_status_not_installed(monkeypatch):
+    monkeypatch.setattr(device_agent.shutil, "which", lambda name: None)
+    assert device_agent.docker_status() == {"installed": False, "running": False, "error": None}
+
+
+def test_docker_status_installed_and_running(monkeypatch):
+    monkeypatch.setattr(device_agent.shutil, "which", lambda name: "/usr/bin/docker")
+    monkeypatch.setattr(device_agent, "_run", lambda cmd, timeout: (0, "Server: ..."))
+    assert device_agent.docker_status() == {"installed": True, "running": True, "error": None}
+
+
+def test_docker_status_installed_but_daemon_down(monkeypatch):
+    monkeypatch.setattr(device_agent.shutil, "which", lambda name: "/usr/bin/docker")
+    monkeypatch.setattr(device_agent, "_run", lambda cmd, timeout: (1, "Cannot connect to the Docker daemon"))
+    st = device_agent.docker_status()
+    assert st == {"installed": True, "running": False, "error": "Cannot connect to the Docker daemon"}
+
+
+def test_install_docker_linux_success(monkeypatch):
+    monkeypatch.setattr(device_agent.platform, "system", lambda: "Linux")
+    calls = []
+    monkeypatch.setattr(device_agent, "_run", lambda cmd, timeout: (calls.append(cmd), (0, ""))[1])
+    msg = device_agent.install_docker()
+    assert msg and "qayta kiring" in msg
+    assert calls[0][:2] == ["sh", "-c"]  # the get.docker.com convenience script ran first
+
+
+def test_install_docker_unsupported_os(monkeypatch):
+    monkeypatch.setattr(device_agent.platform, "system", lambda: "Windows")
+    msg = device_agent.install_docker()
+    assert msg and "docker.com" in msg

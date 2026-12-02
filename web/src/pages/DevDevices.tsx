@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Clock, Laptop, Monitor, Plus, Terminal } from 'lucide-react';
 import { post, type DeviceKind, type DeviceRequest } from '../api';
 import { ago, useData } from '../data';
-import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
+import { Card, DockerChip, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
 
 const STATUS_CHIP: Record<DeviceRequest['status'], [string, string]> = {
   pending: ['chip-mute', 'Kutilmoqda'],
@@ -101,7 +101,7 @@ export default function DevDevices() {
         ) : rows.map((r) => {
           const [cls, text] = STATUS_CHIP[r.status];
           return (
-            <div key={r.id} className="row-line" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 20px' }}>
+            <div key={r.id} className="row-line" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, padding: '14px 20px' }}>
               <span className="grow">
                 <b style={{ display: 'block' }}>{r.label} {r.online && <span className="chip chip-ok" style={{ marginLeft: 6 }}><span className="pulse" style={{ width: 7, height: 7 }} />Onlayn</span>}</b>
                 <span className="dim" style={{ fontSize: 12.5 }}>
@@ -109,8 +109,10 @@ export default function DevDevices() {
                   {r.hostname && ` · ${r.hostname}`}
                   {!r.online && r.last_seen && ` · oxirgi aloqa ${ago(r.last_seen)}`}
                 </span>
+                {r.metrics?.docker?.error && <span className="dim" style={{ fontSize: 12.5, color: 'var(--bad-text)', display: 'block' }}>Docker xatosi: {r.metrics.docker.error}</span>}
               </span>
               <span className={`chip ${cls}`}>{text}</span>
+              {r.status === 'approved' && <DockerChip docker={r.metrics?.docker} />}
               {r.status === 'approved' && (
                 <button className="btn btn-sm" onClick={() => getInstallCmd(r.id)}><Terminal size={14} />O'rnatish buyrug'i</button>
               )}

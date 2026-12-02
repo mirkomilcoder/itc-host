@@ -22,10 +22,11 @@ export const PERMS: [Perm, string, string][] = [
 ];
 export type DeviceKind = 'computer' | 'laptop';
 export type DeviceStatus = 'pending' | 'approved' | 'rejected';
+export interface DeviceMetrics { cpu_count?: number; load1?: number; docker?: { installed: boolean; running: boolean; error: string | null } }
 export interface DeviceRequest {
   id: number; gh_id: number; login: string; name: string; avatar: string; label: string; kind: DeviceKind;
   status: DeviceStatus; created_at: number; decided_by: string | null; decided_at: number | null;
-  hostname: string | null; os_name: string | null; metrics: Record<string, number> | null;
+  hostname: string | null; os_name: string | null; metrics: DeviceMetrics | null;
   last_seen: number | null; connected_at: number | null; online: boolean;
 }
 export interface AdminRow { gh_id: number; login: string; name: string; avatar: string; added_by: string; added_at: number; last_login: number | null; online: boolean; level: 'super' | 'admin'; perms: Perm[] }

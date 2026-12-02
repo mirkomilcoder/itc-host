@@ -1,6 +1,15 @@
 import { Component, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Inbox, X, type LucideIcon } from 'lucide-react';
+import type { DeviceMetrics } from './api';
+
+/** A device's self-reported Docker state (device_agent.py tries to install it, then reports the result). */
+export function DockerChip({ docker }: { docker: DeviceMetrics['docker'] }) {
+  if (!docker) return null;
+  if (docker.installed && docker.running) return <span className="chip chip-ok">Docker tayyor</span>;
+  if (docker.installed) return <span className="chip chip-bad" title={docker.error ?? ''}>Docker ishga tushmadi</span>;
+  return <span className="chip chip-mute">Docker o'rnatilmagan</span>;
+}
 
 /** Copy text; `copied` holds it for a moment so the button can show a ✓. */
 export function useCopy(ms = 1400): [string, (text: string) => void] {

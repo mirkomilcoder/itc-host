@@ -11,6 +11,10 @@ run it again (or set that up yourself) after a reboot.
 
 shortcut: real CPU/RAM/disk percentages need a third-party dependency (psutil) this script
 deliberately skips to stay install-free; add psutil if exact usage numbers are needed later.
+
+Also checks for Docker (deploys will need it) and tries to install it on Linux/macOS.
+shortcut: Windows has no unattended install path (Docker Desktop needs its own installer and a
+reboot), so there we only report the problem and point at the download page.
 """
 from __future__ import annotations
 
@@ -18,13 +22,16 @@ import argparse
 import json
 import os
 import platform
+import shutil
 import socket
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 
 INTERVAL = 30
+DOCKER_DOWNLOAD = "https://www.docker.com/products/docker-desktop"
 
 
 def collect_metrics() -> dict:
@@ -36,11 +43,50 @@ def collect_metrics() -> dict:
     return metrics
 
 
-def heartbeat(server: str, token: str) -> None:
+def _run(cmd: list[str], timeout: int) -> tuple[int, str]:
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+
+def docker_status() -> dict:
+    """{"installed": bool, "running": bool, "error": str | None}. Never raises."""
+    if shutil.which("docker") is None:
+        return {"installed": False, "running": False, "error": None}
+    code, out = _run(["docker", "info"], timeout=10)
+    if code == 0:
+        return {"installed": True, "running": True, "error": None}
+    return {"installed": True, "running": False, "error": out[-300:] or f"chiqish kodi {code}"}
+
+
+def install_docker() -> str | None:
+    """Tries once to install Docker. Returns a short Uzbek message to show the user, or None if
+    nothing needs saying (already installed, or installed cleanly)."""
+    system = platform.system()
+    if system == "Linux":
+        code, out = _run(["sh", "-c", "curl -fsSL https://get.docker.com | sh"], timeout=300)
+        if code != 0:
+            return f"Docker o'rnatish muvaffaqiyatsiz: {out[-300:]}"
+        _run(["sudo", "usermod", "-aG", "docker", os.environ.get("USER", "")], timeout=10)
+        _run(["sudo", "systemctl", "enable", "--now", "docker"], timeout=30)
+        return "Docker o'rnatildi. Guruh a'zoligi kuchga kirishi uchun bir marta qayta kiring (logout/login)."
+    if system == "Darwin":
+        if shutil.which("brew") is None:
+            return f"Homebrew topilmadi — Docker Desktop'ni qo'lda o'rnating: {DOCKER_DOWNLOAD}"
+        code, out = _run(["brew", "install", "--cask", "docker"], timeout=600)
+        if code != 0:
+            return f"Docker o'rnatish muvaffaqiyatsiz: {out[-300:]}"
+        return "Docker Desktop o'rnatildi — uni Launchpad'dan bir marta qo'lda oching, shundan keyin ishga tushadi."
+    return f"Bu OS'da ({system}) avtomatik o'rnatib bo'lmaydi — qo'lda o'rnating: {DOCKER_DOWNLOAD}"
+
+
+def heartbeat(server: str, token: str, docker: dict) -> None:
     body = json.dumps({
         "hostname": socket.gethostname(),
         "os": platform.platform(),
-        "metrics": collect_metrics(),
+        "metrics": {**collect_metrics(), "docker": docker},
     }).encode()
     req = urllib.request.Request(
         server.rstrip("/") + "/api/device/heartbeat", data=body, method="POST",
@@ -58,9 +104,17 @@ def main(argv: list[str] | None = None) -> None:
     if not args.token or not args.server:
         sys.exit("ITC_TOKEN va ITC_SERVER kerak (yoki --token / --server)")
     print(f"ITC Host device agent: {socket.gethostname()} -> {args.server}")
+    docker = docker_status()
+    if not docker["installed"]:
+        print("Docker topilmadi, o'rnatishga harakat qilinmoqda…")
+        msg = install_docker()
+        if msg:
+            print(msg)
+        docker = docker_status()
     while True:
         try:
-            heartbeat(args.server, args.token)
+            heartbeat(args.server, args.token, docker)
+            docker = docker_status()  # pick up "started it manually" / "it crashed" without reinstalling
         except urllib.error.HTTPError as e:
             print(f"server rad etdi ({e.code}) — token bekor qilingan bo'lishi mumkin", file=sys.stderr)
         except (urllib.error.URLError, OSError) as e:
