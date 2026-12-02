@@ -25,6 +25,7 @@ from aiohttp import BasicAuth, ClientSession, ClientTimeout, UnixConnector, web
 
 from . import config as cfgmod
 from .guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
+from .devices import Devices
 from .ghlink import GitHubLinks
 from .groups import DEV_MAX_GROUPS, Groups, clean_name
 from .people import LEVELS, MEMBER_ROLES, PERMS, People, clean_perms
@@ -55,6 +56,7 @@ CSP = (
 K_CFG = web.AppKey("cfg", cfgmod.Config)
 K_SESSIONS = web.AppKey("sessions", SessionStore)
 K_PEOPLE = web.AppKey("people", People)
+K_DEVICES = web.AppKey("devices", Devices)
 K_GROUPS = web.AppKey("groups", Groups)
 K_PRESENCE = web.AppKey("presence", Presence)
 K_SITES = web.AppKey("sites", Sites)
@@ -164,7 +166,7 @@ PERM_PATHS = (
     ("/api/v1/tunnel", "domains"), ("/api/terminal", "terminal"), ("/api/fs/", "files"),
     ("/api/admin/users", "developers"), ("/api/admin/share", "developers"), ("/api/admin/members", "developers"),
     ("/api/admin/bot", "bot"), ("/api/admin/audit", "audit"), ("/api/sessions", "sessions"), ("/api/admin/security", "sessions"),
-    ("/api/v1/users", "sessions"),
+    ("/api/v1/users", "sessions"), ("/api/admin/devices", "devices"),
 )
 
 
@@ -1721,6 +1723,44 @@ async def admin_delete_user(req: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+# ---------------------------------------------------------------- devices (phase 1: request + approve, no agent yet)
+
+async def api_me_devices(req: web.Request) -> web.Response:
+    return web.json_response({"devices": req.app[K_DEVICES].mine(req[K_SESS].gh_id)})
+
+
+async def api_me_devices_create(req: web.Request) -> web.Response:
+    doc = await _json(req)
+    s: Session = req[K_SESS]
+    try:
+        rid = req.app[K_DEVICES].request(s.gh_id, s.login, s.name, s.avatar,
+                                         str(doc.get("label", "")), str(doc.get("kind", "")))
+    except ValueError as e:
+        raise jerr(web.HTTPBadRequest, str(e))
+    audit(req, "device.request", str(rid), str(doc.get("label", ""))[:200])
+    return web.json_response({"ok": True, "id": rid})
+
+
+async def admin_devices(req: web.Request) -> web.Response:
+    return web.json_response({"devices": req.app[K_DEVICES].all()})
+
+
+async def _admin_device_decide(req: web.Request, status: str) -> web.Response:
+    req_id = int(req.match_info["id"])
+    if not req.app[K_DEVICES].decide(req_id, status, req[K_SESS].login):
+        raise jerr(web.HTTPNotFound, "request")
+    audit(req, "device." + status, str(req_id))
+    return web.json_response({"ok": True})
+
+
+async def admin_device_approve(req: web.Request) -> web.Response:
+    return await _admin_device_decide(req, "approved")
+
+
+async def admin_device_reject(req: web.Request) -> web.Response:
+    return await _admin_device_decide(req, "rejected")
+
+
 # ---------------------------------------------------------------- developer environment (itc-devenv, root)
 
 async def devenv(cmd: str, gh_id: int) -> str | None:
@@ -2319,6 +2359,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_CFG] = cfg
     app[K_SESSIONS] = SessionStore(cfg.state_dir / "sessions.db", cfg.idle_timeout, cfg.max_age)
     app[K_PEOPLE] = People(cfg.state_dir / "people.db")
+    app[K_DEVICES] = Devices(cfg.state_dir / "devices.db")
     app[K_GROUPS] = Groups(app[K_PEOPLE].db)
     app[K_CRON] = Cron(app[K_PEOPLE].db)
     app[K_TOKENS] = Tokens(app[K_PEOPLE].db)
@@ -2424,6 +2465,11 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/admin/bot/delete", admin_bot_delete)
     r.add_get("/api/admin/bot/watch", admin_watch)
     r.add_post("/api/admin/bot/watch", admin_watch_set)
+    r.add_get("/api/me/devices", api_me_devices)
+    r.add_post("/api/me/devices", api_me_devices_create)
+    r.add_get("/api/admin/devices", admin_devices)
+    r.add_post("/api/admin/devices/{id:[0-9]+}/approve", admin_device_approve)
+    r.add_post("/api/admin/devices/{id:[0-9]+}/reject", admin_device_reject)
     r.add_get("/api/me/sessions", api_me_sessions)
     r.add_get("/api/me/github", api_me_github)
     r.add_get("/api/me/github/repos", api_me_github_repos)

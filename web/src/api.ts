@@ -6,7 +6,7 @@ export interface Limits { cpu_pct: number; mem_mb: number; disk_gb: number }
 /** cpu_pct is "percent of one core": 100 = 1 core, 50 = half a core. People read cores. */
 export const cores = (pct: number) => `${+(pct / 100).toFixed(2)} yadro`;
 export type Level = 'owner' | 'super' | 'admin';
-export type Perm = 'projects' | 'monitoring' | 'developers' | 'domains' | 'terminal' | 'files' | 'bot' | 'audit' | 'sessions';
+export type Perm = 'projects' | 'monitoring' | 'developers' | 'domains' | 'terminal' | 'files' | 'bot' | 'audit' | 'sessions' | 'devices';
 /** What each admin permission opens, in the order the panel shows them. */
 export const PERMS: [Perm, string, string][] = [
   ['projects', 'Loyihalar va bazalar', "Loyihalarni ko'rish, yaratish, deploy, env, bazalar"],
@@ -18,7 +18,14 @@ export const PERMS: [Perm, string, string][] = [
   ['bot', 'Telegram bot', 'Bot tokeni va ogohlantirishlar'],
   ['audit', 'Faoliyat jurnali', 'Kim nima qilganini ko\'rish'],
   ['sessions', 'Sessiyalar', 'Serverdagi kirishlar va foydalanuvchilar'],
+  ['devices', 'Qurilmalar', "Qurilma qo'shish so'rovlarini tasdiqlash"],
 ];
+export type DeviceKind = 'computer' | 'laptop';
+export type DeviceStatus = 'pending' | 'approved' | 'rejected';
+export interface DeviceRequest {
+  id: number; gh_id: number; login: string; name: string; avatar: string; label: string; kind: DeviceKind;
+  status: DeviceStatus; created_at: number; decided_by: string | null; decided_at: number | null;
+}
 export interface AdminRow { gh_id: number; login: string; name: string; avatar: string; added_by: string; added_at: number; last_login: number | null; online: boolean; level: 'super' | 'admin'; perms: Perm[] }
 export interface Usage { used: number | null; limit: number; ready: boolean; projects_owned: number; projects_max: number }
 export interface User {
