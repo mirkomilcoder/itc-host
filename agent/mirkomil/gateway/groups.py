@@ -65,6 +65,11 @@ class Groups:
         row = self.db.execute("SELECT project, name FROM project_envs WHERE id=?", (eid,)).fetchone()
         return (row[0], row[1]) if row else None
 
+    def app_env(self, app: str) -> int | None:
+        """The environment a service sits in, if any."""
+        row = self.db.execute("SELECT env FROM project_apps WHERE app=?", (app,)).fetchone()
+        return row[0] if row else None
+
     def created_by(self, gh_id: int) -> int:
         return self.db.execute("SELECT COUNT(*) FROM projects WHERE created_by=?", (gh_id,)).fetchone()[0]
 

@@ -1741,6 +1741,22 @@ async def project_get(req: web.Request) -> web.Response:
     return web.json_response(_project(req))
 
 
+async def project_where(req: web.Request) -> web.Response:
+    """Which project a service sits in, for whoever may see it — staff looking at someone else's
+    service included (their own project list would not have it). "mine": the caller made it."""
+    app_name = req.query.get("app", "")
+    if not APP_NAME.match(app_name):
+        raise jerr(web.HTTPBadRequest, "app")
+    groups = req.app[K_GROUPS]
+    eid = groups.app_env(app_name)
+    found = groups.env(eid) if eid is not None else None
+    p = groups.get(found[0]) if found else None
+    view = _project_view(req, p) if p else None
+    who = groups.creators().get(app_name)
+    return web.json_response({"project": view["id"] if view else None, "env": eid if view else None,
+                              "mine": bool(who and who[0] == req[K_SESS].gh_id), "creator": who[1] if who else None})
+
+
 async def project_rename(req: web.Request) -> web.Response:
     p = _project(req, manage=True)
     name = _name(await _json(req))
@@ -1807,6 +1823,10 @@ async def projects_place(req: web.Request) -> web.Response:
     groups = req.app[K_GROUPS]
     eid = doc.get("env")
     target = "—"
+    who = None if is_db else groups.creators().get(app_name)
+    others = who is not None and who[0] != s.gh_id  # someone else's service: it stays in its owner's projects
+    if not dev and others and req[K_LEVEL] not in ("owner", "super"):
+        raise jerr(web.HTTPForbidden, "project")
     if eid is not None:
         try:
             found = groups.env(int(eid))
@@ -1815,6 +1835,8 @@ async def projects_place(req: web.Request) -> web.Response:
         p = groups.get(found[0]) if found else None
         if not p or (dev and p["created_by"] != s.gh_id):
             raise jerr(web.HTTPNotFound, "env")
+        if others and p["created_by"] != who[0]:
+            raise jerr(web.HTTPForbidden, "project")
         eid, target = int(eid), f"{p['name']} / {found[1]}"
     (groups.place_db if is_db else groups.place)(app_name, eid)
     audit(req, "project.place", ("db:" if is_db else "") + app_name, target)
@@ -2068,6 +2090,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/projects", projects_create)
     r.add_post("/api/projects/place", projects_place)
     r.add_get("/api/projects/{pid:[0-9]+}", project_get)
+    r.add_get("/api/projects/where", project_where)
     r.add_post("/api/projects/{pid:[0-9]+}", project_rename)
     r.add_post("/api/projects/{pid:[0-9]+}/delete", project_delete)
     r.add_post("/api/projects/{pid:[0-9]+}/envs", project_env_add)

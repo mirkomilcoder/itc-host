@@ -561,3 +561,23 @@ def test_only_the_owner_sees_a_services_secrets_unless_they_share_them(tmp_path)
     assert gw.CONTAINER_APP.match("mk-my-shop-20261202abc").group(1) == "my-shop"
     people.forget_app("shop")
     assert people.env_access("shop") == {"admins": False, "members": False}
+
+
+def test_staff_never_pull_someone_elses_service_into_their_project(tmp_path):
+    async def s(app, c):
+        groups = app[gw.K_GROUPS]
+        dev_pid = groups.create("Dev loyiha", "Production", 7, "dev1")
+        dev_env = groups.get(dev_pid)["envs"][0]["id"]
+        groups.set_creator("shop", 7, "dev1")
+        groups.place("shop", dev_env)
+        tok, csrf = login(app)  # the server owner (42)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        r = await c.get("/api/projects/where", params={"app": "shop"}, cookies=ck)
+        assert (await r.json()) == {"project": dev_pid, "env": dev_env, "mine": False, "creator": "dev1"}
+        mine = groups.create("shop", "Production", 42, "boss")
+        r = await c.post("/api/projects/place", cookies=ck, headers=h,
+                         json={"app": "shop", "env": groups.get(mine)["envs"][0]["id"]})
+        assert r.status == 403 and groups.app_env("shop") == dev_env  # stays in its owner's project
+        r = await c.get("/api/projects/where", params={"app": "nowhere"}, cookies=ck)
+        assert (await r.json())["project"] is None
+    run(tmp_path, s)

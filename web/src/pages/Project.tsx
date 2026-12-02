@@ -90,6 +90,8 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   const detail = useData<AppDetail>(`/api/v1/apps/${encodeURIComponent(name)}`, undefined, fast ? 3000 : 10000);
   const list = useData<{ apps: App[] }>('/api/v1/apps', undefined, 20000);
   const groups = useData<{ projects: Group[] }>('/api/projects');
+  // where the service sits — asked by name: staff opening someone else's service don't have that project in their list
+  const where = useData<{ project: number | null; env: number | null; mine: boolean }>(embed ? null : '/api/projects/where', { app: name });
   const a = detail.data;
   const latest = a?.deploys?.[0];
   const running = latest?.state === 'running';
@@ -105,15 +107,16 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   // A service in no project yet gets one of its own first, named after it.
   const [moving, setMoving] = useState(false);
   useEffect(() => {
-    if (embed || !groups.data || !a) return;
+    if (embed || !where.data || !a) return;
     const open = (pid: number) => {
       const rest = [rawTab === 'overview' ? '' : rawTab, sub].filter(Boolean).join('/');
       const keep = location.search ? `&${location.search.slice(1)}` : ''; // e.g. ?keyerr= from a new private repo
       history.replaceState(null, '', `/project/${pid}?s=${encodeURIComponent(rest ? `${name}/${rest}` : name)}${keep}`);
       dispatchEvent(new PopStateEvent('popstate'));
     };
-    if (place) { open(place.group.id); return; }
-    if (moving || !(admin || a.my_role === 'owner')) return;
+    if (where.data.project) { open(where.data.project); return; }
+    // only its own maker gets a project made for it: never pull someone else's service into yours
+    if (moving || !where.data.mine) return;
     setMoving(true);
     (async () => {
       try {
@@ -122,7 +125,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
         open(r.project.id);
       } catch { setMoving(false); }
     })();
-  }, [embed, groups.data, a, place?.group.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [embed, where.data, a]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function act<T>(label: string, p: string, body?: unknown): Promise<T> {
     setBusy(label); setMsg(null);
