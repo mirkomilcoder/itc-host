@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, Box, Cpu, HardDrive, MemoryStick, Plus, Rocket, ShieldCheck, SquareTerminal } from 'lucide-react';
-import type { App, Usage } from '../api';
+import { cores, type App, type Usage } from '../api';
 import { useSession } from '../App';
 import { ago, bytes, useData } from '../data';
 import { Card, Empty, navigate, Skel, SkelRows, StateChip } from '../ui';
@@ -23,7 +23,7 @@ export default function DevHome() {
   const canCreate = !u || u.projects_owned < u.projects_max;
 
   const tiles = [
-    { icon: Cpu, label: 'CPU ulushi', value: lim ? `${lim.cpu_pct}%` : '—', sub: lim ? `${(lim.cpu_pct / 100).toFixed(1)} yadro` : '' },
+    { icon: Cpu, label: 'CPU ulushi', value: lim ? cores(lim.cpu_pct) : '—', sub: 'protsessor yadrosi' },
     { icon: MemoryStick, label: 'RAM', value: lim ? `${lim.mem_mb >= 1024 ? `${(lim.mem_mb / 1024).toFixed(lim.mem_mb % 1024 ? 1 : 0)} GB` : `${lim.mem_mb} MB`}` : '—', sub: 'terminal va loyihalar uchun' },
     { icon: Box, label: 'Loyihalar', value: u ? `${u.projects_owned} / ${u.projects_max}` : '—', sub: `${list.length} ta ko'rinadi` },
   ];

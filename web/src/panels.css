@@ -601,3 +601,7 @@ button.ad-kpi:hover { border-color: var(--line-2); transform: translateY(-1px); 
 .mcp-copy { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--inset); }
 .mcp-copy code { flex: 1; min-width: 0; font-size: 12px; line-height: 1.5; word-break: break-all; white-space: pre-wrap; }
 @media (max-width: 640px) { .mcp-scopes { grid-template-columns: 1fr; } }
+
+/* developer limits: CPU and RAM as choices */
+.lim-fields { display: flex; flex-direction: column; gap: 14px; }
+.lim-chips button[aria-pressed="true"] { border-color: var(--accent, #7c5cff); color: var(--text); box-shadow: 0 0 0 1px var(--accent, #7c5cff) inset; }

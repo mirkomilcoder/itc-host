@@ -3,6 +3,8 @@
 export type Role = 'admin' | 'developer';
 export type MemberRole = 'view' | 'deploy' | 'owner';
 export interface Limits { cpu_pct: number; mem_mb: number; disk_gb: number }
+/** cpu_pct is "percent of one core": 100 = 1 core, 50 = half a core. People read cores. */
+export const cores = (pct: number) => `${+(pct / 100).toFixed(2)} yadro`;
 export type Level = 'owner' | 'super' | 'admin';
 export type Perm = 'projects' | 'monitoring' | 'developers' | 'domains' | 'terminal' | 'files' | 'bot' | 'audit' | 'sessions';
 /** What each admin permission opens, in the order the panel shows them. */

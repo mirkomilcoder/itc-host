@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, Github, Laptop, LogOut, Smartphone } from 'lucide-react';
-import { post, type AuditRow } from '../api';
+import { cores, post, type AuditRow } from '../api';
 import { roleName, useSession } from '../App';
 import { ago, stamp, useData } from '../data';
 import { Link, Logo, setThemePref, SkelRows, useTheme, type ThemePref } from '../ui';
@@ -106,7 +106,7 @@ export default function Profile() {
             <p className="ac-hint">Ism va rasm GitHub profilingizdan olinadi; u yerda o'zgartirsangiz, keyingi kirishda shu yerda ham yangilanadi.</p>
             {u.limits && (
               <div className="pp-tiles">
-                <div className="pp-tile"><span>CPU ulushi</span><b className="mono">{u.limits.cpu_pct}%</b></div>
+                <div className="pp-tile"><span>CPU ulushi</span><b className="mono">{cores(u.limits.cpu_pct)}</b></div>
                 <div className="pp-tile"><span>RAM</span><b className="mono">{u.limits.mem_mb} MB</b></div>
                 <div className="pp-tile"><span>Disk</span><b className="mono">{u.limits.disk_gb} GB</b></div>
               </div>
