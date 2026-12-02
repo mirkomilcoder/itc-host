@@ -150,6 +150,9 @@ def _validate_settings(b: dict[str, Any], partial: bool = False) -> dict[str, An
 
 
 AUTODEPLOY_EVERY_S = 60  # git ls-remote per app: cheap; a push shows up within a minute
+STATS_TTL_S = 10.0  # CPU/RAM per container in the app list: one `docker stats` per 10 s for everyone
+HOOKED_POLL_S = 600  # an app whose webhook works is polled every 10 min instead of every minute
+_polled: dict[str, float] = {}
 
 
 NO_EDIT_AUTODEPLOY = ("GitHub'dan avto-deploy yoqilgan: keyingi push tahrirni o'chirib yuboradi. "
@@ -189,9 +192,15 @@ def autodeploy_tick(state: Any) -> list[str]:
     watch paths. Returns started apps.
     """
     started = []
+    now = time.time()
     rows = state.db.conn.execute("SELECT * FROM apps WHERE autodeploy = 1").fetchall()
     for row in rows:
         a = dict(row)
+        if a.get("hook_secret") and now - _polled.get(a["name"], 0) < HOOKED_POLL_S and any(
+                d.get("result") != "rejected" and now - int(d.get("ts") or 0) < 7 * 86400
+                for d in state.db.get(f"hook_log:{a['name']}", []) or []):
+            continue  # GitHub's webhook delivers pushes: polling is only a rare fallback
+        _polled[a["name"]] = now
         deps = deploys_of(a["name"], 10)
         if any(d.get("state") == "running" for d in deps):
             continue
@@ -366,13 +375,25 @@ def register(api: Any, state: Any) -> None:
         db.add_event("action", "info", title, res.get("deploy_id", ""), check_id=f"app:{app['name']}", actor=by)
         return res
 
+    # `docker stats` samples every container for ~2 s: every open page polls the app list, so all of
+    # them share one snapshot per STATS_TTL_S instead of starting their own
+    stats_cache: dict[str, Any] = {"t": -STATS_TTL_S, "v": {}}
+    stats_lock = asyncio.Lock()
+    disk_cache: dict[str, tuple[float, Any]] = {}
+
+    async def container_stats() -> dict[str, Any]:
+        async with stats_lock:
+            if time.monotonic() - stats_cache["t"] >= STATS_TTL_S:
+                try:
+                    stats_cache["v"] = await loop_call(lambda: helper.call("app.stats", {}, timeout=40))
+                except Exception:
+                    pass  # keep the last snapshot
+                stats_cache["t"] = time.monotonic()
+        return stats_cache["v"]
+
     @api.route("GET", "/v1/apps")
     async def list_apps(p: Peer, _q: dict[str, str], _b: Any) -> Any:
-        stats: dict[str, Any] = {}
-        try:
-            stats = await loop_call(lambda: helper.call("app.stats", {}, timeout=40))
-        except Exception:
-            pass
+        stats = await container_stats()
         out = []
         for row in db.conn.execute("SELECT * FROM apps ORDER BY name").fetchall():
             a = dict(row)
@@ -417,10 +438,14 @@ def register(api: Any, state: Any) -> None:
         cur = _current(a)
         a["hook"] = bool(a.pop("hook_secret", None))
         if a.get("volume") or cur.get("volume"):
-            try:
-                a["disk"] = await h("app.volume", {"app": a["name"]}, timeout=45)
-            except HttpError:
-                a["disk"] = None
+            # `du` walks the whole disk and this page refreshes every few seconds: once a minute is plenty
+            hit = disk_cache.get(a["name"])
+            if not hit or time.monotonic() - hit[0] > 60:
+                try:
+                    hit = disk_cache[a["name"]] = (time.monotonic(), await h("app.volume", {"app": a["name"]}, timeout=45))
+                except HttpError:
+                    hit = (0.0, None)
+            a["disk"] = hit[1]
         a["watch_skip"] = db.get(f"watch_skip:{a['name']}")
         return {**a, "current": cur, "deploys": deploys_of(a["name"]), "env": keys,
                 "local_edits": (APPS / a["name"] / "local-edits").exists(),  # a plain deploy would drop them
@@ -667,7 +692,7 @@ def register(api: Any, state: Any) -> None:
 
     @api.route("GET", "/v1/docker/containers", role="admin")
     async def containers(p: Peer, _q: dict[str, str], _b: Any) -> Any:
-        return {"containers": await h("docker.ps"), "stats": await h("app.stats", timeout=40)}
+        return {"containers": await h("docker.ps"), "stats": await container_stats()}
 
     @api.route("POST", "/v1/docker/container", role="admin")
     async def container_op(p: Peer, _q: dict[str, str], b: Any) -> Any:

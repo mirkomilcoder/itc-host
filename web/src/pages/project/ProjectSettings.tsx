@@ -4,8 +4,8 @@ import {
 } from 'lucide-react';
 import { get, post } from '../../api';
 import { useSession } from '../../App';
-import { ago, stamp } from '../../data';
-import { navigate, NumInput, numOk } from '../../ui';
+import { ago, bytes, stamp } from '../../data';
+import { navigate, NumInput, numOk, useCopy } from '../../ui';
 import { memText, planOf, PLANS } from '../../plans';
 import { MoveDialog, placeOf } from '../groups';
 import type { ProjectCtx } from '../Project';
@@ -23,7 +23,6 @@ const PATH_OK = /^(|\/[A-Za-z0-9._-]{1,100}(\/[A-Za-z0-9._-]{1,100}){0,5})$/;
 const HEALTH_OK = /^(|\/[A-Za-z0-9._~/-]{0,200})$/;
 const SYSTEM_DIRS = ['/bin', '/boot', '/dev', '/etc', '/lib', '/lib32', '/lib64', '/libx32', '/proc', '/run', '/sbin', '/sys', '/usr', '/var/run'];
 const volOk = (v: string) => PATH_OK.test(v) && !v.split('/').includes('..') && !SYSTEM_DIRS.some((d) => v === d || v.startsWith(d + '/'));
-const bytesText = (n: number) => (n < 1024 ** 2 ? `${Math.max(1, Math.round(n / 1024))} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
 // Railway's order: where the code comes from first, the dangerous part last
 // Render's settings page: a small icon list on the left that follows you as you scroll
 const SECTIONS: [string, string, LucideIcon][] = [
@@ -59,11 +58,11 @@ function useSpy(body: React.RefObject<HTMLDivElement | null>, ids: string[]): [s
 interface Hook { enabled: boolean; url: string | null; deliveries: { ts: number; event: string; result: string; detail: string }[]; secret?: string }
 
 function Copyable({ text }: { text: string }) {
-  const [ok, setOk] = useState(false);
+  const [ok, copy] = useCopy();
   return (
     <span className="copyable">
       <code className="mono">{text}</code>
-      <button className="icon-btn sm" aria-label="Nusxalash" title="Nusxalash" onClick={() => navigator.clipboard?.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1400); }).catch(() => {})}>
+      <button className="icon-btn sm" aria-label="Nusxalash" title="Nusxalash" onClick={() => copy(text)}>
         {ok ? '✓' : <Copy size={14} />}
       </button>
     </span>
@@ -289,7 +288,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
                 {!f.volume && !init.volume && <button className="btn btn-sm" onClick={() => setF({ ...f, volume: '/data' })}><HardDrive size={14} />/data qo'shish</button>}
               </span>
               {!volOk(f.volume) && <span className="hint var-err">Masalan /data yoki /app/storage — tizim papkalari mumkin emas</span>}
-              {a.disk?.exists && <span className="hint">Band: <b>{a.disk.bytes != null ? bytesText(a.disk.bytes) : '—'}</b>{!a.volume && ' · disk uzilgan, ma\'lumot saqlanib turibdi — papkani qayta kiritsangiz yana ulanadi'}</span>}
+              {a.disk?.exists && <span className="hint">Band: <b>{a.disk.bytes != null ? bytes(a.disk.bytes) : '—'}</b>{!a.volume && ' · disk uzilgan, ma\'lumot saqlanib turibdi — papkani qayta kiritsangiz yana ulanadi'}</span>}
               {init.volume && !f.volume && <span className="hint">Disk uziladi, lekin ma'lumot o'chmaydi. Butunlay o'chirish — faqat servis bilan birga.</span>}
             </div>
           </Row>

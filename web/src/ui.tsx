@@ -2,6 +2,13 @@ import { Component, useEffect, useId, useMemo, useRef, useState, type ReactNode 
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Inbox, X, type LucideIcon } from 'lucide-react';
 
+/** Copy text; `copied` holds it for a moment so the button can show a ✓. */
+export function useCopy(ms = 1400): [string, (text: string) => void] {
+  const [copied, setCopied] = useState('');
+  const copy = (text: string) => { navigator.clipboard?.writeText(text).then(() => { setCopied(text); setTimeout(() => setCopied(''), ms); }, () => undefined); };
+  return [copied, copy];
+}
+
 // ---------- router (path based; the gateway serves index.html for every panel route) ----------
 const routeListeners = new Set<() => void>();
 export function navigate(to: string) {

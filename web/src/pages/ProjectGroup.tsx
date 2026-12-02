@@ -3,7 +3,7 @@ import { Activity, AlertTriangle, BarChart3, Bell, Copy, FileText, Gauge, Layers
 import { post, type App, type Database, type Group } from '../api';
 import { useSession } from '../App';
 import { ago, useData } from '../data';
-import { Card, Empty, ErrorBox, Link, Logo, Modal, navigate, setThemePref, SkelRows, useTheme } from '../ui';
+import { Card, Empty, ErrorBox, Link, Logo, Modal, navigate, setThemePref, SkelRows, useTheme, useCopy } from '../ui';
 import { errText, MoveDialog } from './groups';
 import ProjectCanvas from './ProjectCanvas';
 import { ProjectLogs, ProjectMetrics } from './ProjectViews';
@@ -84,7 +84,7 @@ function ProjectSettings({ g, apps, onChanged, onAddEnv, onMove }: { g: Group; a
   const [dialog, setDialog] = useState<null | { id: number; name: string }>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy(1200);
   useEffect(() => setName(g.name), [g.name]);
   async function run(fn: () => Promise<unknown>, ok?: string) {
     setBusy(true); setMsg(null);
@@ -113,7 +113,7 @@ function ProjectSettings({ g, apps, onChanged, onAddEnv, onMove }: { g: Group; a
               <div className="ps-field">
                 <label>Loyiha ID</label>
                 <div className="ps-copy"><span className="mono">{g.id}</span>
-                  <button className="icon-btn sm" aria-label="Nusxalash" onClick={() => navigator.clipboard?.writeText(String(g.id)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }).catch(() => {})}>{copied ? '✓' : <Copy size={14} />}</button></div>
+                  <button className="icon-btn sm" aria-label="Nusxalash" onClick={() => copy(String(g.id))}>{copied ? '✓' : <Copy size={14} />}</button></div>
               </div>
               <div className="ps-field"><label>Yaratgan</label><span>@{g.created_login} · {ago(g.created_at)}</span></div>
               {g.can_manage && <div><button className="btn btn-primary" disabled={busy || !name.trim() || name.trim() === g.name}

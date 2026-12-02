@@ -6,6 +6,7 @@ import {
 import { get, type App, type AppDetail, type AuditRow, type Deploy, type Usage } from '../api';
 import { useSession } from '../App';
 import { ago, bytes, stamp, useData } from '../data';
+import { memText } from '../plans';
 import { ACTION } from './Profile';
 import { Card, Empty, ErrorBox, navigate, PageHead, SkelRows, StateChip } from '../ui';
 import { trigger } from './project/deploy';
@@ -180,13 +181,12 @@ export function DevUsage() {
   const mine = (apps.data?.apps || []).filter((a) => a.my_role === 'owner');
   const mem = mine.reduce((s, a) => s + a.mem_mb, 0);
   const cpu = mine.reduce((s, a) => s + a.cpus, 0);
-  const mb = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${n} MB`);
   return (
     <>
       <PageHead icon={Cpu} title="Resurslar" sub="Ulushingiz va loyihalaringiz qancha band qilgani. Limitni server egasi belgilaydi." />
       {!lim ? <Card><SkelRows n={3} /></Card> : (
         <div className="grid g4">
-          <Meter label="RAM (loyihalarga ajratilgan)" icon={MemoryStick} used={mem} total={lim.mem_mb} fmt={mb} />
+          <Meter label="RAM (loyihalarga ajratilgan)" icon={MemoryStick} used={mem} total={lim.mem_mb} fmt={memText} />
           <Meter label="CPU (yadro)" icon={Cpu} used={cpu} total={lim.cpu_pct / 100} fmt={(n) => n.toFixed(2).replace(/\.?0+$/, '')} />
           <Meter label="Disk" icon={HardDrive} used={usage.data?.used ?? 0} total={lim.disk_gb * 1024 ** 3} fmt={(n) => bytes(n)} />
           <Meter label="Loyihalar" icon={Box} used={usage.data?.projects_owned ?? mine.length} total={usage.data?.projects_max ?? 10} fmt={String} />
@@ -203,7 +203,7 @@ export function DevUsage() {
                   <td><StateChip state={a.stats ? 'running' : a.last_deploy?.state === 'failed' ? 'failed' : 'stopped'} /></td>
                   <td className="num">{a.stats?.cpu || '—'}</td>
                   <td className="num">{a.stats?.mem?.split('/')[0].trim() || '—'}</td>
-                  <td className="num dim">{mb(a.mem_mb)} · {a.cpus} CPU</td>
+                  <td className="num dim">{memText(a.mem_mb)} · {a.cpus} CPU</td>
                   <td>{a.autodeploy ? <span className="chip chip-ok">Yoqiq</span> : <span className="chip chip-mute">O'chiq</span>}</td>
                 </tr>
               ))}</tbody>

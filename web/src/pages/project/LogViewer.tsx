@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, Check, Clock, Copy, Download, Pause, Play, Search, WrapText } from 'lucide-react';
 import type { Level, LogLine, Section } from './deploy';
+import { useCopy } from '../../ui';
 
 type Filter = 'all' | 'error' | 'warn';
 const FILTERS: [Filter, string][] = [['all', 'Hammasi'], ['error', 'Xatolar'], ['warn', 'Ogohlantirish']];
@@ -39,7 +40,7 @@ export default function LogViewer({ lines, sections, live, loading, empty = "Log
   const hasTs = lines.some((l) => l.ts);
   const [showTs, setShowTs] = useState(true);
   const [follow, setFollow] = useState(true);
-  const [copied, setCopied] = useState(false);
+  const [copied, copyText] = useCopy(1500);
   const box = useRef<HTMLDivElement>(null);
   const ql = q.trim().toLowerCase();
 
@@ -59,9 +60,6 @@ export default function LogViewer({ lines, sections, live, loading, empty = "Log
   const toEnd = () => { setFollow(true); if (box.current) box.current.scrollTop = box.current.scrollHeight; };
   const asText = () => shown.map((l) => (l.ts && showTs ? `${new Date(l.ts).toISOString()} ` : '') + l.text).join('\n');
 
-  async function copy() {
-    try { await navigator.clipboard.writeText(asText()); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked (http) */ }
-  }
   function download() {
     const url = URL.createObjectURL(new Blob([asText() + '\n'], { type: 'text/plain' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: filename });
@@ -89,7 +87,7 @@ export default function LogViewer({ lines, sections, live, loading, empty = "Log
         {extra}
         {hasTs && <button className="icon-btn sm" aria-pressed={showTs} title="Vaqtni ko'rsatish" aria-label="Vaqtni ko'rsatish" onClick={() => setShowTs((v) => !v)}><Clock size={15} /></button>}
         <button className="icon-btn sm" aria-pressed={wrap} title="Qatorlarni o'rash" aria-label="Qatorlarni o'rash" onClick={() => setWrap((v) => !v)}><WrapText size={15} /></button>
-        <button className="icon-btn sm" title="Nusxalash" aria-label="Ko'rinayotgan qatorlarni nusxalash" onClick={copy} disabled={!shown.length}>{copied ? <Check size={15} /> : <Copy size={15} />}</button>
+        <button className="icon-btn sm" title="Nusxalash" aria-label="Ko'rinayotgan qatorlarni nusxalash" onClick={() => copyText(asText())} disabled={!shown.length}>{copied ? <Check size={15} /> : <Copy size={15} />}</button>
         <button className="icon-btn sm" title="Yuklab olish" aria-label="Logni yuklab olish" onClick={download} disabled={!shown.length}><Download size={15} /></button>
         {live && (
           <button className="btn btn-sm" onClick={live.toggle} aria-pressed={!live.paused}>

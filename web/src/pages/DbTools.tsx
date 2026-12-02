@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Check, Copy, Database as DbIcon, Eye, EyeOff, FileText, Link2, Lock, Play, Table2, Trash2 } from 'lucide-react';
 import { get, post, type App, type Database } from '../api';
-import { useData } from '../data';
-import { SkelRows } from '../ui';
+import { bytes, useData } from '../data';
+import { SkelRows, useCopy } from '../ui';
 
 export interface DbCredentials { kind: string; host: string; port: number; user: string; password: string; database: string; url: string; var: string }
 export interface SqliteFile { path: string; size: number; tables: { name: string; rows: number | null }[] | null }
@@ -21,13 +21,11 @@ const DB_ERR: Record<string, string> = {
 export const dbErr = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return DB_ERR[m] || m; };
 export const DB_NAME_PATTERN = '[a-z][a-z0-9\\-]{1,30}[a-z0-9]';
 export const kindLabel = (k: string) => (k === 'redis' ? 'Redis' : k === 'postgres' ? 'PostgreSQL' : k);
-const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 function CopyBtn({ text }: { text: string }) {
-  const [ok, setOk] = useState(false);
+  const [ok, copy] = useCopy();
   return (
-    <button type="button" className="btn btn-sm tb-ico" aria-label="Nusxa olish" title="Nusxa olish"
-      onClick={() => navigator.clipboard?.writeText(text).then(() => { setOk(true); window.setTimeout(() => setOk(false), 1300); }, () => undefined)}>
+    <button type="button" className="btn btn-sm tb-ico" aria-label="Nusxa olish" title="Nusxa olish" onClick={() => copy(text)}>
       {ok ? <Check size={14} /> : <Copy size={14} />}
     </button>
   );
@@ -255,7 +253,7 @@ export function SqliteView({ app, focus, canQuery = true }: { app: string; focus
         <div className="svp-card-h">SQLite fayllar</div>
         {files.map((f) => (
           <button key={f.path} className="svp-link-row" aria-pressed={f.path === cur?.path} onClick={() => { setFile(f.path); setRes(null); setErr(null); }}>
-            <FileText size={15} /><span className="grow truncate mono">{f.path}</span><span className="dim">{kb(f.size)}</span>
+            <FileText size={15} /><span className="grow truncate mono">{f.path}</span><span className="dim">{bytes(f.size)}</span>
           </button>
         ))}
       </div>

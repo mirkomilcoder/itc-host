@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Copy, ExternalLink, Globe, LockKeyhole, Plus } from 'lucide-react';
 import { get } from '../../api';
 import { useData } from '../../data';
-import { Empty, Link, SkelRows } from '../../ui';
+import { Empty, Link, SkelRows, useCopy } from '../../ui';
 import type { ProjectCtx } from '../Project';
 import { Block, Status, Unsupported } from './parts';
 
@@ -31,7 +31,7 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
   const tunnel = useData<Tunnel>(c.admin ? '/api/v1/tunnel' : null, undefined, 60000);
   const current = a.deploys.find((d) => d.id === a.current?.deploy_id);
   const sync = useSyncResult(c.name, current?.id);
-  const [copied, setCopied] = useState('');
+  const [copied, copy] = useCopy(1500);
   const web = !!a.current?.web;
   const url = current?.url || a.url || '';
   const host = url.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -52,7 +52,6 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
     if (sync?.startsWith('xato')) return { tone: 'bad', label: 'Sinxronda xato' };
     return { tone: 'mute', label: 'Faqat ichki tarmoq' };
   };
-  const copy = (s: string) => navigator.clipboard?.writeText(s).then(() => { setCopied(s); setTimeout(() => setCopied(''), 1500); }).catch(() => {});
 
   return (
     <>

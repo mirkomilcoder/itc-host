@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { post, type App } from '../api';
 import { ago, useData } from '../data';
-import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows, StateChip } from '../ui';
+import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows, StateChip, useCopy } from '../ui';
 
 type Page = 'panel' | 'admin' | 'developer';
 interface SiteRow { host: string; page: Page }
@@ -46,11 +46,11 @@ function hostProblem(host: string, zones: string[] | undefined, extraDepth = 0):
 }
 
 function Copyable({ text }: { text: string }) {
-  const [ok, setOk] = useState(false);
+  const [ok, copy] = useCopy();
   return (
     <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
       <code className="mono" style={{ padding: '6px 10px', background: 'var(--inset)', borderRadius: 8, wordBreak: 'break-all' }}>{text}</code>
-      <button className="btn btn-sm" onClick={() => { navigator.clipboard?.writeText(text); setOk(true); setTimeout(() => setOk(false), 1500); }}>
+      <button className="btn btn-sm" onClick={() => copy(text)}>
         {ok ? <CheckCircle2 size={15} /> : <Copy size={15} />}{ok ? 'Nusxalandi' : 'Nusxalash'}
       </button>
     </span>
@@ -75,11 +75,11 @@ const cleanDomain = (v: string) => v.trim().toLowerCase().replace(/^https?:\/\//
 const since = (iso: string | null) => (iso ? ago(Math.floor(Date.parse(iso) / 1000)) : '—');
 
 function CopyLine({ text }: { text: string }) {
-  const [done, setDone] = useState(false);
+  const [done, copy] = useCopy();
   return (
     <span className="ns-line">
       <code className="mono">{text}</code>
-      <button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200); }, () => undefined)}>
+      <button className="btn btn-sm" onClick={() => copy(text)}>
         {done ? <Check size={15} /> : <Copy size={15} />}{done ? 'Nusxalandi' : 'Nusxalash'}
       </button>
     </span>

@@ -10,4 +10,4 @@ export const PLANS: Plan[] = [
 ];
 
 export const planOf = (mem: number, cpu: number) => PLANS.find((p) => p.mem === mem && Math.abs(p.cpu - cpu) < 1e-9);
-export const memText = (mb: number) => (mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`);
+export const memText = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`);

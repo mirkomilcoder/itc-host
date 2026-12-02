@@ -1,5 +1,5 @@
 /** Deploy data helpers shared by the project pages: states, triggers, commits, log parsing. */
-import type { App, Deploy } from '../../api';
+import type { Deploy } from '../../api';
 
 export type Tone = 'ok' | 'bad' | 'warn' | 'mute' | 'info';
 
@@ -11,15 +11,6 @@ export function deployState(d: Pick<Deploy, 'state'>): { tone: Tone; label: stri
     case 'failed': case 'error': return { tone: 'bad', label: 'Xato', key: 'failed' };
     default: return { tone: 'mute', label: d.state, key: d.state };
   }
-}
-
-/** Service state from the list/detail API (same rules as the projects list). */
-export function serviceState(a: Pick<App, 'last_deploy' | 'stats' | 'current'>, deploys?: Deploy[]): { tone: Tone; label: string } {
-  const last = deploys?.[0] || a.last_deploy;
-  if (last?.state === 'running') return { tone: 'warn', label: 'Deploy ketmoqda' };
-  if (a.stats) return { tone: 'ok', label: 'Ishlayapti' };
-  if (!a.current?.container) return last?.state === 'failed' ? { tone: 'bad', label: 'Ishga tushmagan' } : { tone: 'mute', label: 'Deploy qilinmagan' };
-  return { tone: 'mute', label: "To'xtagan" };
 }
 
 /** Who/what started a deploy: guardian's poller ("auto"), the GitHub webhook ("github") or a panel user. */

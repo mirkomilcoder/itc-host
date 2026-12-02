@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Bot, Check, Copy, KeyRound, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { post } from '../api';
 import { ago, stamp, useData } from '../data';
-import { Modal } from '../ui';
+import { Modal, useCopy } from '../ui';
 
 interface Token { id: number; name: string; hint: string; scope: string; created_at: number; expires_at: number; last_used: number | null; last_ip: string | null }
 interface Tokens { tokens: Token[]; scopes: string[]; days: number[]; url: string }
@@ -15,12 +15,11 @@ const SCOPE: Record<string, [string, string]> = {
 const ERR: Record<string, string> = { too_many: "Ko'pi bilan 5 ta token. Keraksizini o'chiring.", name: 'Nom yozing', scope: "Ruxsat turini tanlang" };
 
 function CopyLine({ text, label }: { text: string; label: string }) {
-  const [ok, setOk] = useState(false);
+  const [ok, copy] = useCopy();
   return (
     <div className="mcp-copy">
       <code className="mono">{text}</code>
-      <button type="button" className="btn btn-sm tb-ico" aria-label={label} title={label}
-        onClick={() => { navigator.clipboard?.writeText(text).then(() => { setOk(true); window.setTimeout(() => setOk(false), 1500); }).catch(() => undefined); }}>
+      <button type="button" className="btn btn-sm tb-ico" aria-label={label} title={label} onClick={() => copy(text)}>
         {ok ? <Check size={14} /> : <Copy size={14} />}
       </button>
     </div>

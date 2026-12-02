@@ -6,6 +6,7 @@ import {
 import { post, type App, type AuditRow, type Database as Db, type Developer, type Status } from '../api';
 import { useCan, useSession } from '../App';
 import { ago, bytes, clock, useData } from '../data';
+import { memText } from '../plans';
 import { Empty, ErrorBox, navigate, SkelRows } from '../ui';
 import { DpHead, Meter, Pill } from './DevPanel';
 import Team from './Team';
@@ -212,7 +213,7 @@ function RamTop({ top, topMax, loading }: { top: [string, number][]; topMax: num
       <b>Eng ko'p RAM ajratganlar</b>
       {loading ? <SkelRows n={3} h={24} /> : top.length === 0 ? <span className="dim">Servis yo'q</span> : top.map(([who, mb]) => (
         <div key={who} className="dp-meter-row">
-          <div className="dp-between"><span>@{who}</span><span className="mono dim">{mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`}</span></div>
+          <div className="dp-between"><span>@{who}</span><span className="mono dim">{memText(mb)}</span></div>
           <Meter pct={(mb / topMax) * 100} tone="plain" />
         </div>
       ))}

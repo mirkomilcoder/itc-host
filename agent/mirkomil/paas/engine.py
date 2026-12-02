@@ -563,11 +563,21 @@ def healthy(job: Job, name: str, port: int, web: bool, path: str = "", wait_s: i
     return True
 
 
+KEEP_DEPLOYS = 30  # history (status + log) per app; the panel lists 20
+
+
 def prune_images(app: str, keep: int = 3) -> None:
+    """After a good deploy: the last `keep` images (rollback), the last KEEP_DEPLOYS deploy folders, and
+    no build cache untouched for 3 days — recent layers stay, so the next build is still fast."""
     r = quiet(["docker", "image", "ls", f"mirkomil/app-{app}", "--format", "{{.Tag}}"])
     tags = sorted(t for t in r.stdout.split() if DEPLOY_RE.match(t))
     for tag in tags[:-keep]:
         quiet(["docker", "image", "rm", f"mirkomil/app-{app}:{tag}"])
+    d = app_dir(app) / "deploys"
+    old = sorted(x.name for x in d.iterdir() if DEPLOY_RE.match(x.name) and not x.is_symlink())[:-KEEP_DEPLOYS]
+    for name in old:
+        shutil.rmtree(d / name, ignore_errors=True)
+    quiet(["docker", "builder", "prune", "-f", "--filter", "until=72h"], timeout=300)
 
 
 # ---------------------------------------------------------------- the deploy job

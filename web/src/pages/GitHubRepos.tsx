@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Github, Lock, Search, Unplug } from 'lucide-react';
-import { post } from '../api';
+import { Github, Lock, Search } from 'lucide-react';
 import { ago, useData } from '../data';
 
 export interface Repo { full_name: string; private: boolean; branch: string; pushed_at: string | null; language: string | null; description: string; admin: boolean }
@@ -72,27 +71,3 @@ export function RepoPicker({ back, selected, onPick }: { back: string; selected:
   );
 }
 
-/** Profile card: who is connected, and a way out. */
-export function GitHubCard() {
-  const link = useData<Link>('/api/me/github');
-  const [busy, setBusy] = useState(false);
-  const l = link.data?.linked;
-  return (
-    <div className="card card-pad">
-      <div className="row-between">
-        <div className="gh-connect-head">
-          <span className="gh-connect-ico"><Github size={20} /></span>
-          <div>
-            <b>GitHub ulanishi</b>
-            <span className="muted" style={{ display: 'block' }}>
-              {l ? <>@{l.login} ulangan · {ago(l.at)}</> : "Repolar ro'yxati va private repolarni deploy qilish uchun."}
-            </span>
-          </div>
-        </div>
-        {l
-          ? <button className="btn" disabled={busy} onClick={async () => { setBusy(true); await post('/api/me/github/disconnect', {}).catch(() => undefined); setBusy(false); link.reload(); }}><Unplug size={16} />Uzish</button>
-          : <a className="btn btn-primary" href={connectUrl('/profile')}><Github size={16} />Ulash</a>}
-      </div>
-    </div>
-  );
-}

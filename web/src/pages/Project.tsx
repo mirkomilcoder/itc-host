@@ -6,7 +6,7 @@ import {
 import { FrameworkLogo, frameworkName, frameworkOf } from '../framework';
 import { post, type App, type AppDetail, type Group, type MemberRole } from '../api';
 import { useData } from '../data';
-import { ErrorBox, navigate, Skel, SkelRows } from '../ui';
+import { ErrorBox, navigate, Skel, SkelRows, useCopy } from '../ui';
 import { useSession } from '../App';
 import { KINDS, kindOf, placeOf, runtimeOf } from './groups';
 import { SubLayout, type SubItem } from './subnav';
@@ -84,7 +84,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   const admin = me.role === 'admin';
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy(1200);
   const [fast, setFast] = useState(false);
   const [drawerOut, setDrawerOut] = useState(false);
   const detail = useData<AppDetail>(`/api/v1/apps/${encodeURIComponent(name)}`, undefined, fast ? 3000 : 10000);
@@ -189,7 +189,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
           </div>
           <div className="svc-meta">
             <span>Servis ID: <span className="mono">{name}</span>
-              <button className="copy-btn" aria-label="Nusxalash" onClick={() => { navigator.clipboard?.writeText(name).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }, () => undefined); }}><Copy size={14} /></button>
+              <button className="copy-btn" aria-label="Nusxalash" onClick={() => copy(name)}><Copy size={14} /></button>
               {copied && <span className="dim" style={{ fontSize: 12 }}>nusxalandi</span>}
             </span>
             {a ? (web ? <a href={web} target="_blank" rel="noopener noreferrer"><Github size={15} />{repoShort(a.repo)}</a> : <span><Github size={15} />{repoShort(a.repo)}</span>) : <Skel w={200} h={14} />}

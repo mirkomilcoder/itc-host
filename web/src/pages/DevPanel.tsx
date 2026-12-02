@@ -1,6 +1,5 @@
-import { useState } from 'react';
-import { Copy, Database as DbIcon, ExternalLink, Globe, Layers, Server, Users } from 'lucide-react';
-import type { App, Database, MemberRole } from '../api';
+import { ExternalLink, Globe, Layers, Server, Users } from 'lucide-react';
+import type { App, MemberRole } from '../api';
 import { useSession } from '../App';
 import { bytes, duration, useData } from '../data';
 import { Empty, ErrorBox, navigate, SkelRows } from '../ui';
@@ -23,59 +22,6 @@ export function Pill({ tone, children, dot = true }: { tone: 'ok' | 'warn' | 'ba
 export function Meter({ pct, tone }: { pct: number; tone?: 'warn' | 'bad' | 'plain' }) {
   const t = tone === 'plain' ? undefined : tone ?? (pct >= 90 ? 'bad' : pct >= 75 ? 'warn' : undefined);
   return <span className={`dp-bar ${t ?? ''}`}><i style={{ width: `${Math.max(1.5, Math.min(100, pct))}%` }} /></span>;
-}
-
-function copy(text: string) { navigator.clipboard?.writeText(text).catch(() => undefined); }
-
-const KIND: Record<string, string> = { postgres: 'PostgreSQL', redis: 'Redis', mysql: 'MySQL', mariadb: 'MariaDB', mongo: 'MongoDB' };
-
-/** Databases wired to the developer's services: state, size, and how to connect from inside the network. */
-export function DevDatabases() {
-  const dbs = useData<{ databases: Database[] }>('/api/me/databases', undefined, 30000);
-  const list = dbs.data?.databases ?? [];
-  const [pick, setPick] = useState('');
-  const sel = list.find((d) => d.name === pick) ?? list[0];
-  const url = sel && (sel.kind === 'redis' ? `redis://${sel.host}:${sel.port}` : `${sel.kind === 'postgres' ? 'postgresql' : sel.kind}://${sel.name}:••••@${sel.host}:${sel.port}/${sel.name}`);
-  return (
-    <>
-      <DpHead title="Ma'lumotlar bazalari" sub="Bazalar faqat ichki tarmoqda — internetdan ochiq emas. Servisga ulangan baza ulanish satrini env'ga o'zi yozadi." />
-      {dbs.error && <ErrorBox error={dbs.error} onRetry={dbs.reload} />}
-      {!dbs.data ? <div className="dp-card"><SkelRows n={3} h={64} /></div> : list.length === 0 ? (
-        <div className="dp-card"><Empty icon={DbIcon} title="Hali baza yo'q"><span>PostgreSQL yoki Redis kerak bo'lsa, loyiha ichida <b>+ Qo'shish → Ma'lumotlar bazasi</b> ni tanlang yoki administratordan so'rang — u servisingizga ulanadi va shu yerda ko'rinadi.</span></Empty></div>
-      ) : (
-        <div className="dp-split">
-          <div className="dp-stack">
-            {list.map((d) => (
-              <button key={d.name} className={`dp-card dp-db${sel?.name === d.name ? ' on' : ''}`} onClick={() => setPick(d.name)}>
-                <span className="dp-tile"><DbIcon size={20} strokeWidth={1.8} /></span>
-                <span className="grow" style={{ minWidth: 0 }}>
-                  <b className="truncate" style={{ display: 'block' }}>{d.name}</b>
-                  <span className="dp-sub truncate" style={{ display: 'block' }}>{KIND[d.kind] ?? d.kind} · {d.mem_mb} MB · {d.attached.length ? `${d.attached.join(', ')} ga ulangan` : 'ulanmagan'}</span>
-                </span>
-                <Pill tone={d.state === 'running' ? 'ok' : 'off'}>{d.state === 'running' ? 'Ishlayapti' : "To'xtagan"}</Pill>
-              </button>
-            ))}
-          </div>
-          {sel && (
-            <section className="dp-card dp-pad" aria-label={`${sel.name} ulanish`}>
-              <b>{sel.name} · ulanish</b>
-              <div className="dp-kv"><span>Turi</span><span>{KIND[sel.kind] ?? sel.kind} <span className="dim mono">({sel.image})</span></span></div>
-              <div className="dp-kv"><span>Host (ichki)</span><span className="mono">{sel.host}</span></div>
-              <div className="dp-kv"><span>Port</span><span className="mono">{sel.port}</span></div>
-              <div className="dp-kv"><span>Xotira</span><span className="mono">{sel.mem_mb} MB</span></div>
-              <div className="dp-kv"><span>Ulangan servislar</span><span>{sel.attached.join(', ') || '—'}</span></div>
-              <div className="dp-code mono">{url}</div>
-              <div className="dp-row-btns">
-                <button className="btn" onClick={() => copy(url!)}><Copy size={15} />Nusxa olish</button>
-                {sel.attached[0] && <button className="btn" onClick={() => navigate(`/projects/${sel.attached[0]}/variables`)}>Env'ni ko'rish</button>}
-              </div>
-              <p className="dp-note">Parol servisingiz env'ida (<span className="mono">DATABASE_URL</span>) yashirin saqlanadi — uni loyiha → O'zgaruvchilar bo'limida ko'rasiz.</p>
-            </section>
-          )}
-        </div>
-      )}
-    </>
-  );
 }
 
 /** Every address the developer's services answer on: the free itc-host.uz one and any custom domains. */
