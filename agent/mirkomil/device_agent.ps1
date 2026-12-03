@@ -45,9 +45,11 @@
       metrics = @{ cpu_count = [Environment]::ProcessorCount; docker = $docker }
     } | ConvertTo-Json -Depth 4 -Compress
     try {
-      Invoke-RestMethod -Method Post -Uri "$server/api/device/heartbeat" -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
-        -ContentType 'application/json' -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 10 | Out-Null
+      $reply = Invoke-RestMethod -Method Post -Uri "$server/api/device/heartbeat" -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
+        -ContentType 'application/json' -Headers @{ Authorization = "Bearer $token" } -UserAgent 'itc-host-device-agent' -TimeoutSec 10
       if (-not $told) { Write-Host "Ulandi. Panelda qurilma «Ulangan» bo'ladi. Oynani yopmang (Ctrl+C - to'xtatish)." -ForegroundColor Green; $told = $true }
+      # the server's one command (docker.install): Windows has no unattended install, so point at the download
+      if ($reply.cmd -and $reply.cmd.verb -eq 'docker.install') { Write-Host "Server Docker'ni qayta o'rnatishni so'radi. Docker Desktop'ni o'rnating: https://www.docker.com/products/docker-desktop" -ForegroundColor Yellow }
       $docker = Get-DockerState
     } catch {
       $code = 0

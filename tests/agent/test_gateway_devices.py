@@ -88,3 +88,18 @@ def test_rows_from_the_approval_version_are_migrated(tmp_path):
     db.close()
     d = Devices(path)
     assert sorted((r["label"], r["status"]) for r in d.mine(DEV)) == [("a", "pending"), ("b", "connected")]
+
+
+def test_queue_command_is_a_fixed_menu_for_the_owner_only(tmp_path):
+    """No free-form commands, ever: only CMDS verbs, only once connected, only by the owner."""
+    d = Devices(tmp_path / "d.db")
+    rid, _ = d.add(DEV, "dev1", "Dev", "", "Ish noutbuki", "linux")
+    assert d.take_command(rid) is None  # nothing queued
+    assert not d.queue_command(rid, DEV, "docker.install")  # pending: no agent to hear it yet
+    d.heartbeat(rid, MID, "pc", "Linux", {})
+    assert not d.queue_command(rid, OTHER, "docker.install")  # not this device's owner
+    with pytest.raises(ValueError):
+        d.queue_command(rid, DEV, "rm -rf /")  # never a free-form command
+    assert d.queue_command(rid, DEV, "docker.install")
+    assert d.take_command(rid) == {"verb": "docker.install"}
+    assert d.take_command(rid) is None  # runs at most once

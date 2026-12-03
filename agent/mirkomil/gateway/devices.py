@@ -27,6 +27,7 @@ MAX_LABEL = 60
 PREFIX = "itc_device_"
 ONLINE_AFTER = 90  # seconds without a heartbeat before a device counts as offline (agent beats every 30s)
 MACHINE_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+CMDS = ("docker.install",)  # the only verbs the agent will ever run — no free-form commands, ever
 
 
 def _h(token: str) -> str:
@@ -48,8 +49,9 @@ class Devices:
             "CREATE UNIQUE INDEX IF NOT EXISTS requests_token ON requests(token_hash);"
         )
         cols = {r[1] for r in self.db.execute("PRAGMA table_info(requests)")}
-        if "machine_id" not in cols:
-            self.db.execute("ALTER TABLE requests ADD COLUMN machine_id TEXT")
+        for col in ("machine_id", "cmd"):
+            if col not in cols:
+                self.db.execute(f"ALTER TABLE requests ADD COLUMN {col} TEXT")
         # rows from the admin-approval version: approved ones become pending/connected, the rest go
         self.db.execute("DELETE FROM requests WHERE status NOT IN ('pending', 'approved', 'connected')")
         self.db.execute("UPDATE requests SET status=CASE WHEN connected_at IS NULL THEN 'pending' ELSE 'connected' END"
@@ -140,3 +142,21 @@ class Devices:
             (machine_id, hostname[:120], os_name[:40], payload, now, now, req_id, machine_id),
         )
         return None if cur.rowcount else "other_device"
+
+    # ---- a tiny, fixed set of commands the owner can ask their own device to run.
+    # Never free-form: CMDS is the whole menu, and only the device's own owner can queue one.
+
+    def queue_command(self, req_id: int, gh_id: int, verb: str) -> bool:
+        if verb not in CMDS:
+            raise ValueError("verb")
+        cur = self.db.execute("UPDATE requests SET cmd=? WHERE id=? AND gh_id=? AND status='connected'",
+                              (json.dumps({"verb": verb}), req_id, gh_id))
+        return cur.rowcount > 0
+
+    def take_command(self, req_id: int) -> dict | None:
+        """The agent collects its one pending command (if any) on a heartbeat; it runs at most once."""
+        row = self.db.execute("SELECT cmd FROM requests WHERE id=?", (req_id,)).fetchone()
+        if row is None or row[0] is None:
+            return None
+        self.db.execute("UPDATE requests SET cmd=NULL WHERE id=?", (req_id,))
+        return json.loads(row[0])

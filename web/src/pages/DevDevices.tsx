@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Apple, Check, CircleCheck, Copy, Laptop, LoaderCircle, Monitor, Plus, SquareTerminal, Terminal, Trash2 } from 'lucide-react';
+import { Apple, Check, CircleCheck, Copy, Laptop, LoaderCircle, Monitor, Plus, RotateCw, SquareTerminal, Terminal, Trash2 } from 'lucide-react';
 import { post, type DeviceOs, type DeviceRequest } from '../api';
 import { ago, useData } from '../data';
 import { Card, DockerChip, Empty, ErrorBox, Modal, PageHead, SkelRows, useCopy } from '../ui';
@@ -112,6 +112,7 @@ export default function DevDevices() {
   const [adding, setAdding] = useState(false);
   const [again, setAgain] = useState<{ id: number; os: DeviceOs; token: string } | null>(null);
   const [err, setErr] = useState('');
+  const [retrying, setRetrying] = useState<number | null>(null);
   const rows = list.data?.devices || [];
   const max = list.data?.max ?? 5;
   const full = rows.length >= max;
@@ -126,6 +127,12 @@ export default function DevDevices() {
     setErr('');
     try { setAgain({ id: r.id, os: r.kind, token: (await post<{ token: string }>(`/api/me/devices/${r.id}/token`)).token }); }
     catch (e) { setErr(errText(e)); }
+  }
+  async function retryDocker(id: number) {
+    setErr(''); setRetrying(id);
+    try { await post(`/api/me/devices/${id}/retry-docker`); }
+    catch (e) { setErr(errText(e)); }
+    finally { setRetrying(null); }
   }
   async function remove(r: DeviceRequest) {
     if (!confirm(`«${r.label}» o'chirilsinmi? Undagi agent darhol uziladi.`)) return;
@@ -159,6 +166,11 @@ export default function DevDevices() {
               </span>
               <Status r={r} />
               {r.status === 'connected' && <DockerChip docker={r.metrics?.docker} />}
+              {r.status === 'connected' && !r.metrics?.docker?.running && (
+                <button className="btn btn-sm" disabled={retrying === r.id} onClick={() => retryDocker(r.id)}>
+                  <RotateCw size={14} />{retrying === r.id ? 'Yuborildi…' : 'Qayta urinish'}
+                </button>
+              )}
               <button className="btn btn-sm" onClick={() => newCommand(r)}><Terminal size={14} />{r.status === 'pending' ? 'Buyruq' : 'Qayta ulash'}</button>
               <button className="btn btn-danger-ghost btn-sm" onClick={() => remove(r)} aria-label={`${r.label} qurilmasini o'chirish`}><Trash2 size={15} /></button>
             </div>

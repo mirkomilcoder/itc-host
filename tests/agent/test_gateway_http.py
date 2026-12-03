@@ -296,3 +296,26 @@ def test_device_limit_and_agent_scripts(tmp_path):
             r = await c.get(f"/device/{name}")  # public: the install command needs no session
             assert r.status == 200 and needle in await r.text()
     run(tmp_path, s)
+
+
+def test_device_retry_docker_queues_a_one_shot_command(tmp_path):
+    """The owner can ask their own device to retry installing Docker; the agent's next
+    heartbeat carries it exactly once, never a free-form command."""
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        r = await c.post("/api/me/devices", cookies=ck, headers=h, json={"label": "Ish noutbuki", "os": "linux"})
+        body = await r.json()
+        rid, bearer = body["id"], {"Authorization": "Bearer " + body["token"]}
+        mid = "0b8f6a52-1111-4c55-9d7e-3a3a3a3a3a3a"
+        r = await c.post(f"/api/me/devices/{rid}/retry-docker", cookies=ck, headers=h)
+        assert r.status == 404  # still pending: nothing to retry yet
+        r = await c.post("/api/device/heartbeat", headers=bearer, json={"machine_id": mid, "hostname": "x"})
+        assert (await r.json())["cmd"] is None  # connected now, nothing queued yet
+        r = await c.post(f"/api/me/devices/{rid}/retry-docker", cookies=ck, headers=h)
+        assert r.status == 200
+        r = await c.post("/api/device/heartbeat", headers=bearer, json={"machine_id": mid, "hostname": "x"})
+        assert (await r.json())["cmd"] == {"verb": "docker.install"}
+        r = await c.post("/api/device/heartbeat", headers=bearer, json={"machine_id": mid, "hostname": "x"})
+        assert (await r.json())["cmd"] is None  # runs at most once
+    run(tmp_path, s)
