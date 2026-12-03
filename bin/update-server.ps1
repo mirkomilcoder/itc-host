@@ -46,7 +46,7 @@ try {
 
 Step 'Serverga yuklash'
 $tmp = Join-Path $env:TEMP 'itc-src.tgz'
-Run 'tar' { tar --exclude=__pycache__ -czf $tmp agent configs web/dist paas/templates }
+Run 'tar' { & "$env:SystemRoot\System32\tar.exe" --exclude=__pycache__ -czf $tmp agent configs web/dist paas/templates }  # Windows tar: Git's tar chokes on C:\ paths
 Run 'scp' { scp -q $tmp "${Server}:/tmp/itc-src.tgz" }
 Remove-Item $tmp -Force
 $swap = 'set -e; rm -rf ~/mk-src.new; mkdir ~/mk-src.new; tar -xzf /tmp/itc-src.tgz -C ~/mk-src.new; rm -f /tmp/itc-src.tgz; ' +
