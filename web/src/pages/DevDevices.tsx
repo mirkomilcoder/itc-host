@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clock, Laptop, Monitor, Plus, RotateCw, Terminal, Trash2 } from 'lucide-react';
+import { Apple, Clock, Laptop, Monitor, Plus, RotateCw, SquareTerminal, Terminal, Trash2 } from 'lucide-react';
 import { post, type DeviceKind, type DeviceRequest } from '../api';
 import { ago, useData } from '../data';
 import { Card, DockerChip, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
@@ -56,18 +56,46 @@ function AddDevice({ onClose, onDone }: { onClose: () => void; onDone: () => voi
 
 const SCRIPT_URL = 'https://raw.githubusercontent.com/mirkomilcoder/itc-host/main/agent/mirkomil/device_agent.py';
 
+type Os = 'linux' | 'macos' | 'windows';
+const OS_LABEL: Record<Os, string> = { linux: 'Linux', macos: 'macOS', windows: 'Windows' };
+const OS_ICON: Record<Os, typeof Apple> = { linux: SquareTerminal, macos: Apple, windows: Monitor };
+const OS_HINT: Record<Os, string> = {
+  linux: 'Terminal buyrug\'i (Python 3 kerak)', macos: 'Terminal buyrug\'i (Python 3 kerak)', windows: "PowerShell buyrug'i (Python kerak)",
+};
+
+function installCmd(os: Os, token: string, server: string): string {
+  if (os === 'windows') {
+    return `Invoke-WebRequest -Uri "${SCRIPT_URL}" -OutFile itc-device-agent.py; $env:ITC_TOKEN="${token}"; $env:ITC_SERVER="${server}"; python itc-device-agent.py`;
+  }
+  return `curl -fsSL ${SCRIPT_URL} -o itc-device-agent.py && ITC_TOKEN=${token} ITC_SERVER=${server} python3 itc-device-agent.py`;
+}
+
 function InstallModal({ token, onClose }: { token: string; onClose: () => void }) {
   const server = window.location.origin;
-  const cmd = `curl -fsSL ${SCRIPT_URL} -o itc-device-agent.py && ITC_TOKEN=${token} ITC_SERVER=${server} python3 itc-device-agent.py`;
+  const [os, setOs] = useState<Os>('linux');
+  const cmd = installCmd(os, token, server);
   const [copied, setCopied] = useState(false);
   async function copy() {
     try { await navigator.clipboard.writeText(cmd); setCopied(true); } catch { /* clipboard not available */ }
   }
   return (
     <Modal title="O'rnatish buyrug'i" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Yopish</button>}>
+      <div className="field">
+        <span className="label">Operatsion tizim</span>
+        {(['linux', 'macos', 'windows'] as Os[]).map((k) => {
+          const Icon = OS_ICON[k];
+          return (
+            <label key={k} className="radio-card">
+              <input type="radio" name="install-os" checked={os === k} onChange={() => { setOs(k); setCopied(false); }} />
+              <span className="lp-ico"><Icon size={18} strokeWidth={1.8} /></span>
+              <span><b>{OS_LABEL[k]}</b><span className="hint" style={{ display: 'block' }}>{OS_HINT[k]}</span></span>
+            </label>
+          );
+        })}
+      </div>
       <span className="dim" style={{ fontSize: 12.5 }}>
         Bu buyruq <b>faqat hozir</b> ko'rsatiladi. O'z kompyuteringiz yoki noutbukingizda terminal oching
-        (Windows: PowerShell, macOS/Linux: Terminal), Python 3 o'rnatilgan bo'lishi kerak, va shu buyruqni bosing.
+        ({os === 'windows' ? 'PowerShell' : 'Terminal'}) va shu buyruqni bosing.
       </span>
       <pre className="mono" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: 'var(--card-2)',
                                        border: '1px solid var(--line)', borderRadius: 10, padding: 12, fontSize: 12.5 }}>{cmd}</pre>
