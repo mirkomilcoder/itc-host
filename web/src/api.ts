@@ -6,7 +6,7 @@ export interface Limits { cpu_pct: number; mem_mb: number; disk_gb: number }
 /** cpu_pct is "percent of one core": 100 = 1 core, 50 = half a core. People read cores. */
 export const cores = (pct: number) => `${+(pct / 100).toFixed(2)} yadro`;
 export type Level = 'owner' | 'super' | 'admin';
-export type Perm = 'projects' | 'monitoring' | 'developers' | 'domains' | 'terminal' | 'files' | 'bot' | 'audit' | 'sessions' | 'devices';
+export type Perm = 'projects' | 'monitoring' | 'developers' | 'domains' | 'terminal' | 'files' | 'bot' | 'audit' | 'sessions';
 /** What each admin permission opens, in the order the panel shows them. */
 export const PERMS: [Perm, string, string][] = [
   ['projects', 'Loyihalar va bazalar', "Loyihalarni ko'rish, yaratish, deploy, env, bazalar"],
@@ -18,18 +18,7 @@ export const PERMS: [Perm, string, string][] = [
   ['bot', 'Telegram bot', 'Bot tokeni va ogohlantirishlar'],
   ['audit', 'Faoliyat jurnali', 'Kim nima qilganini ko\'rish'],
   ['sessions', 'Sessiyalar', 'Serverdagi kirishlar va foydalanuvchilar'],
-  ['devices', 'Qurilmalar', "Dasturchilar ulagan qurilmalarni ko'rish va o'chirish"],
 ];
-export type DeviceOs = 'windows' | 'macos' | 'linux';
-/** pending: added, its agent has not called in yet; connected: bound to one computer */
-export type DeviceStatus = 'pending' | 'connected';
-export interface DeviceMetrics { cpu_count?: number; load1?: number; docker?: { installed: boolean; running: boolean; error: string | null } }
-export interface DeviceRequest {
-  id: number; gh_id: number; login: string; name: string; avatar: string; label: string; kind: DeviceOs;
-  status: DeviceStatus; created_at: number;
-  hostname: string | null; os_name: string | null; metrics: DeviceMetrics | null;
-  last_seen: number | null; connected_at: number | null; online: boolean;
-}
 export interface AdminRow { gh_id: number; login: string; name: string; avatar: string; added_by: string; added_at: number; last_login: number | null; online: boolean; level: 'super' | 'admin'; perms: Perm[] }
 export interface Usage { used: number | null; limit: number; ready: boolean; projects_owned: number; projects_max: number }
 export interface User {

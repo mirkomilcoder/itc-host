@@ -16,7 +16,7 @@ LIMITS = {"cpu_pct": (10, 400), "mem_mb": (128, 16384), "disk_gb": (1, 200)}
 DEFAULT_LIMITS = {"cpu_pct": 100, "mem_mb": 1024, "disk_gb": 5}
 # panel staff: a super admin can do everything except manage super admins; an admin only what perms allow
 LEVELS = ("super", "admin")
-PERMS = ("projects", "monitoring", "developers", "domains", "terminal", "files", "bot", "audit", "sessions", "devices")
+PERMS = ("projects", "monitoring", "developers", "domains", "terminal", "files", "bot", "audit", "sessions")
 DEFAULT_ADMIN_PERMS = ("projects", "monitoring")
 
 
