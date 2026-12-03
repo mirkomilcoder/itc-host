@@ -92,6 +92,11 @@ class Devices:
                               (status, by, int(self.now()), req_id))
         return cur.rowcount > 0
 
+    def delete(self, req_id: int, gh_id: int) -> bool:
+        """The device's own owner can remove it (any status) — the old token stops working at once."""
+        cur = self.db.execute("DELETE FROM requests WHERE id=? AND gh_id=?", (req_id, gh_id))
+        return cur.rowcount > 0
+
     # ---- phase 2: pairing token + agent heartbeat
 
     def issue_token(self, req_id: int, gh_id: int) -> str | None:

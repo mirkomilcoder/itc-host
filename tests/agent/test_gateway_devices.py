@@ -60,6 +60,16 @@ def test_heartbeat_oversized_metrics_does_not_corrupt_the_row(tmp_path):
     assert d.get(rid)["metrics"] == {}
 
 
+def test_delete_is_owner_only_and_any_status(tmp_path):
+    d = Devices(tmp_path / "d.db")
+    rid = d.request(DEV, "dev1", "Dev", "", "Ish noutbuki", "laptop")
+    assert not d.delete(rid, OTHER)  # not this device's owner
+    assert d.get(rid) is not None
+    assert d.delete(rid, DEV)  # pending devices can be removed too, not just approved ones
+    assert d.get(rid) is None
+    assert not d.delete(rid, DEV)  # already gone
+
+
 def test_queue_command_is_a_fixed_menu_for_the_owner_only(tmp_path):
     """No free-form commands, ever: only CMDS verbs, only once approved, only by the owner."""
     d = Devices(tmp_path / "d.db")

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clock, Laptop, Monitor, Plus, RotateCw, Terminal } from 'lucide-react';
+import { Clock, Laptop, Monitor, Plus, RotateCw, Terminal, Trash2 } from 'lucide-react';
 import { post, type DeviceKind, type DeviceRequest } from '../api';
 import { ago, useData } from '../data';
 import { Card, DockerChip, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
@@ -83,6 +83,7 @@ export default function DevDevices() {
   const [token, setToken] = useState<string | null>(null);
   const [err, setErr] = useState('');
   const [retrying, setRetrying] = useState<number | null>(null);
+  const [removing, setRemoving] = useState<number | null>(null);
   const rows = list.data?.devices || [];
   async function getInstallCmd(id: number) {
     setErr('');
@@ -94,6 +95,13 @@ export default function DevDevices() {
     try { await post(`/api/me/devices/${id}/retry-docker`); }
     catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setRetrying(null); }
+  }
+  async function remove(id: number, label: string) {
+    if (!confirm(`"${label}" o'chirilsinmi? Qurilmadagi ulanish darhol uzib qo'yiladi.`)) return;
+    setErr(''); setRemoving(id);
+    try { await post(`/api/me/devices/${id}/delete`); list.reload(); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setRemoving(null); }
   }
   return (
     <>
@@ -128,6 +136,9 @@ export default function DevDevices() {
               {r.status === 'approved' && (
                 <button className="btn btn-sm" onClick={() => getInstallCmd(r.id)}><Terminal size={14} />O'rnatish buyrug'i</button>
               )}
+              <button className="btn btn-sm btn-danger" disabled={removing === r.id} onClick={() => remove(r.id, r.label)}>
+                <Trash2 size={14} />{removing === r.id ? "O'chirilmoqda…" : "O'chirish"}
+              </button>
             </div>
           );
         })}

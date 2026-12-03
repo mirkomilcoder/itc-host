@@ -1784,6 +1784,15 @@ async def api_me_device_token(req: web.Request) -> web.Response:
     return web.json_response({"ok": True, "token": token})
 
 
+async def api_me_device_delete(req: web.Request) -> web.Response:
+    """The owner removes their own device (any status); its token, if any, stops working at once."""
+    req_id = int(req.match_info["id"])
+    if not req.app[K_DEVICES].delete(req_id, req[K_SESS].gh_id):
+        raise jerr(web.HTTPNotFound, "device")
+    audit(req, "device.delete", str(req_id))
+    return web.json_response({"ok": True})
+
+
 async def api_me_device_retry_docker(req: web.Request) -> web.Response:
     """Queues the one fixed command the agent understands: have another go at installing Docker."""
     req_id = int(req.match_info["id"])
@@ -2513,6 +2522,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/me/devices", api_me_devices_create)
     r.add_post("/api/me/devices/{id:[0-9]+}/token", api_me_device_token)
     r.add_post("/api/me/devices/{id:[0-9]+}/retry-docker", api_me_device_retry_docker)
+    r.add_post("/api/me/devices/{id:[0-9]+}/delete", api_me_device_delete)
     r.add_get("/api/admin/devices", admin_devices)
     r.add_post("/api/admin/devices/{id:[0-9]+}/approve", admin_device_approve)
     r.add_post("/api/admin/devices/{id:[0-9]+}/reject", admin_device_reject)

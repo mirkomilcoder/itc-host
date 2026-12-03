@@ -276,6 +276,26 @@ def test_device_heartbeat_bearer_auth(tmp_path):
     run(tmp_path, s)
 
 
+def test_device_delete_revokes_access_immediately(tmp_path):
+    """Removing a device isn't just a listing change: its pairing token stops authenticating at once."""
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        r = await c.post("/api/me/devices", cookies=ck, headers=h, json={"label": "Ish noutbuki", "kind": "laptop"})
+        rid = (await r.json())["id"]
+        app[gw.K_DEVICES].decide(rid, "approved", "mirkomilcoder")
+        r = await c.post(f"/api/me/devices/{rid}/token", cookies=ck, headers=h)
+        token = (await r.json())["token"]
+        r = await c.post(f"/api/me/devices/{rid}/delete", cookies=ck, headers=h)
+        assert r.status == 200
+        r = await c.post(f"/api/me/devices/{rid}/delete", cookies=ck, headers=h)
+        assert r.status == 404  # already gone
+        r = await c.post("/api/device/heartbeat", headers={"Authorization": "Bearer " + token}, json={"hostname": "x"})
+        assert r.status == 401  # the deleted device's token no longer authenticates
+        assert (await (await c.get("/api/me/devices", cookies=ck)).json())["devices"] == []
+    run(tmp_path, s)
+
+
 def test_device_retry_docker_queues_a_one_shot_command(tmp_path):
     """The owner can ask their own device to retry installing Docker; the agent's next
     heartbeat carries it exactly once, never a free-form command."""
