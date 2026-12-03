@@ -2176,6 +2176,31 @@ async def project_where(req: web.Request) -> web.Response:
                               "mine": bool(who and who[0] == req[K_SESS].gh_id), "creator": who[1] if who else None})
 
 
+DEVICE_TARGET_RE = re.compile(r"^device:(\d+)$")
+
+
+async def api_me_app_target(req: web.Request) -> web.Response:
+    """Faza 3.1: where the owner wants this service to run. A recorded choice only — nothing reads
+    it yet outside this page, so it can't change how or where any service actually deploys."""
+    return web.json_response({"target": req.app[K_GROUPS].target(req.match_info["app"])})
+
+
+async def api_me_app_target_set(req: web.Request) -> web.Response:
+    app_name = req.match_info["app"]
+    owner = req.app[K_GROUPS].creators().get(app_name)
+    if not owner or owner[0] != req[K_SESS].gh_id:
+        raise jerr(web.HTTPForbidden, "not_owner")
+    target = str((await _json(req)).get("target", ""))
+    if target != "server":
+        m = DEVICE_TARGET_RE.match(target)
+        dev = req.app[K_DEVICES].get(int(m.group(1))) if m else None
+        if not dev or dev["gh_id"] != req[K_SESS].gh_id or dev["status"] != "connected":
+            raise jerr(web.HTTPBadRequest, "target")
+    req.app[K_GROUPS].set_target(app_name, target)
+    audit(req, "app.target", app_name, target)
+    return web.json_response({"ok": True})
+
+
 async def project_rename(req: web.Request) -> web.Response:
     p = _project(req, manage=True)
     name = _name(await _json(req))
@@ -2500,6 +2525,8 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/projects/place", projects_place)
     r.add_get("/api/projects/{pid:[0-9]+}", project_get)
     r.add_get("/api/projects/where", project_where)
+    r.add_get("/api/me/apps/{app:[a-z][a-z0-9-]{2,31}}/target", api_me_app_target)
+    r.add_post("/api/me/apps/{app:[a-z][a-z0-9-]{2,31}}/target", api_me_app_target_set)
     r.add_route("*", "/mcp", api_mcp)
     r.add_get("/api/me/mcp-tokens", api_mcp_tokens)
     r.add_post("/api/me/mcp-tokens", api_mcp_token_create)

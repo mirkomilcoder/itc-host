@@ -319,3 +319,39 @@ def test_device_retry_docker_queues_a_one_shot_command(tmp_path):
         r = await c.post("/api/device/heartbeat", headers=bearer, json={"machine_id": mid, "hostname": "x"})
         assert (await r.json())["cmd"] is None  # runs at most once
     run(tmp_path, s)
+
+
+def test_app_target_server_or_own_approved_device(tmp_path):
+    """Faza 3.1: a recorded preference only — owner-only, validated, never touches deploys."""
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        app[gw.K_GROUPS].set_creator("myapp", 42, "mirkomilcoder")
+        r = await c.get("/api/me/apps/myapp/target", cookies=ck)
+        assert r.status == 200 and (await r.json())["target"] == "server"
+
+        app[gw.K_PEOPLE].add(99, "other", "O", "", "mirkomilcoder")
+        tok2, csrf2 = login(app, gh_id=99)
+        r = await c.post("/api/me/apps/myapp/target", cookies={gw.COOKIE: tok2},
+                         headers={"Origin": ORIGIN, gw.CSRF_HEADER: csrf2}, json={"target": "server"})
+        assert r.status == 403  # not this app's owner
+
+        r = await c.post("/api/me/apps/myapp/target", cookies=ck, headers=h, json={"target": "device:999"})
+        assert r.status == 400  # no such device
+
+        rid, _ = app[gw.K_DEVICES].add(42, "mirkomilcoder", "M", "", "Ish noutbuki", "macos")
+        r = await c.post("/api/me/apps/myapp/target", cookies=ck, headers=h, json={"target": f"device:{rid}"})
+        assert r.status == 400  # pending: no heartbeat yet
+        app[gw.K_DEVICES].heartbeat(rid, "m" * 8, "mbp.local", "macOS", {})
+        r = await c.post("/api/me/apps/myapp/target", cookies=ck, headers=h, json={"target": f"device:{rid}"})
+        assert r.status == 200
+        assert (await (await c.get("/api/me/apps/myapp/target", cookies=ck)).json())["target"] == f"device:{rid}"
+
+        rid2, _ = app[gw.K_DEVICES].add(99, "other", "O", "", "Uning noutbuki", "macos")
+        app[gw.K_DEVICES].heartbeat(rid2, "n" * 8, "other.local", "macOS", {})
+        r = await c.post("/api/me/apps/myapp/target", cookies=ck, headers=h, json={"target": f"device:{rid2}"})
+        assert r.status == 400  # someone else's device, even if connected
+
+        r = await c.post("/api/me/apps/myapp/target", cookies=ck, headers=h, json={"target": "server"})
+        assert r.status == 200  # back to the shared server
+    run(tmp_path, s)

@@ -39,6 +39,10 @@ class Groups:
             "CREATE TABLE IF NOT EXISTS app_creators (app TEXT PRIMARY KEY, gh_id INTEGER, login TEXT, created_at INTEGER);"
             # and who created each managed database (its password is theirs to see)
             "CREATE TABLE IF NOT EXISTS db_creators (db TEXT PRIMARY KEY, gh_id INTEGER, login TEXT, created_at INTEGER);"
+            # Faza 3.1: where the owner *wants* a service to run — 'server' (default) or 'device:<id>'.
+            # A recorded choice only; nothing deploys to a device yet (that's Faza 3.3), so this never
+            # reaches the deploy engine and can't affect any existing service.
+            "CREATE TABLE IF NOT EXISTS app_targets (app TEXT PRIMARY KEY, target TEXT NOT NULL DEFAULT 'server');"
         )
 
     # ---- read
@@ -133,6 +137,7 @@ class Groups:
     def forget_app(self, app: str) -> None:
         self.place(app, None)
         self.db.execute("DELETE FROM app_creators WHERE app=?", (app,))
+        self.db.execute("DELETE FROM app_targets WHERE app=?", (app,))
 
     # ---- who created a service
 
@@ -155,3 +160,13 @@ class Groups:
     def forget_db(self, name: str) -> None:
         self.place_db(name, None)
         self.db.execute("DELETE FROM db_creators WHERE db=?", (name,))
+
+    # ---- Faza 3.1: deploy target (server or a device) — a recorded preference, not an action
+
+    def target(self, app: str) -> str:
+        row = self.db.execute("SELECT target FROM app_targets WHERE app=?", (app,)).fetchone()
+        return row[0] if row else "server"
+
+    def set_target(self, app: str, target: str) -> None:
+        self.db.execute("INSERT INTO app_targets VALUES (?,?) ON CONFLICT(app) DO UPDATE SET target=excluded.target",
+                        (app, target))

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Github } from 'lucide-react';
-import { post, type App } from '../api';
+import { post, type App, type DeviceRequest } from '../api';
 import { useData } from '../data';
 import { useSession } from '../App';
 import { Modal } from '../ui';
@@ -30,6 +30,9 @@ export default function NewProject({ onClose, onCreated }: { onClose: () => void
   const memV = Math.min(mem, maxMem), cpuV = Math.min(cpus, maxCpu); // the share may shrink once the list loads
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Faza 3.1: where to run it — a recorded choice only, server is the only one that actually deploys today
+  const devices = (useData<{ devices: DeviceRequest[] }>('/api/me/devices').data?.devices || []).filter((d) => d.status === 'connected');
+  const [target, setTarget] = useState('server');
 
   const guessName = (r: string) => r.replace(/\/+$/, '').split('/').pop()?.replace(/\.git$/, '').toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^[^a-z]+/, '').slice(0, 32) || '';
 
@@ -38,6 +41,9 @@ export default function NewProject({ onClose, onCreated }: { onClose: () => void
     setBusy(true); setErr(null);
     try {
       await post('/api/v1/apps', { name, repo: repo.trim(), branch: branch.trim() || 'main', type: type || null, mem_mb: memV, cpus: cpuV });
+      if (target !== 'server') {
+        try { await post(`/api/me/apps/${name}/target`, { target }); } catch { /* a recorded preference only — the project is already created */ }
+      }
       onCreated(name);
     } catch (x) {
       const m = x instanceof Error ? x.message : String(x);
@@ -82,6 +88,14 @@ export default function NewProject({ onClose, onCreated }: { onClose: () => void
             <label htmlFor="np-cpu">CPU: <b className="num">{cpuV.toFixed(1)} yadro</b>{lim && <span className="dim"> / qolgan {maxCpu.toFixed(1)}</span>}</label>
             <input id="np-cpu" type="range" min={0.1} max={Math.max(maxCpu, 0.1)} step={0.1} value={cpuV} onChange={(e) => setCpus(Number(e.target.value))} />
           </div>
+        </div>
+        <div className="field">
+          <label htmlFor="np-target">Qayerda ishga tushirilsin?</label>
+          <select id="np-target" className="input" value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="server">ITC-HOST server</option>
+            {devices.map((d) => <option key={d.id} value={`device:${d.id}`}>{d.label}</option>)}
+          </select>
+          {target !== 'server' && <span className="hint">Hozircha faqat belgilanadi — qurilmada ishga tushirishning o'zi keyinroq qo'shiladi.</span>}
         </div>
         <span className="hint">Turi bo'sh qolsa avtomatik aniqlanadi: requirements.txt / package.json / index.html / Dockerfile bo'yicha. Nom: 3–32 belgi, kichik lotin harflari, raqam va "-". Manzil: &lt;nom&gt;.&lt;domen&gt;</span>
         {err && <div className="notice notice-bad" role="alert">{err}</div>}
