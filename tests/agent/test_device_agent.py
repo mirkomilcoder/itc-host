@@ -63,9 +63,12 @@ def test_heartbeat_returns_parsed_reply(monkeypatch):
         def __exit__(self, *a):
             return False
 
-    monkeypatch.setattr(device_agent.urllib.request, "urlopen", lambda req, timeout: FakeResp())
+    sent = []
+    monkeypatch.setattr(device_agent.urllib.request, "urlopen", lambda req, timeout: (sent.append(req), FakeResp())[1])
     reply = device_agent.heartbeat("https://x", "tok", {"installed": True})
     assert reply == {"ok": True, "cmd": {"verb": "docker.install"}}
+    # Cloudflare (and similar WAFs) 403 urllib's default "Python-urllib/x.y" User-Agent
+    assert sent[0].get_header("User-agent") and "python-urllib" not in sent[0].get_header("User-agent").lower()
 
 
 def test_apply_cmd_runs_docker_install(monkeypatch):

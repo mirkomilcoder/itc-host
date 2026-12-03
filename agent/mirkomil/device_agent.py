@@ -91,7 +91,9 @@ def heartbeat(server: str, token: str, docker: dict) -> dict:
     }).encode()
     req = urllib.request.Request(
         server.rstrip("/") + "/api/device/heartbeat", data=body, method="POST",
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                  # Cloudflare's bot protection blocks urllib's default "Python-urllib/x.y" UA with a 403
+                  "User-Agent": "itc-host-device-agent"},
     )
     with urllib.request.urlopen(req, timeout=10) as resp:
         return json.loads(resp.read())
