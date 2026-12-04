@@ -40,6 +40,7 @@
   --c-ram: #A78BFA;
   --c-disk: #FBBF24;
   --c-net: #34D399;
+  --c-swap: #F472B6; /* SWAP next to RAM: same card, different storage */
 }
 
 /* ---------- Dark (default) ---------- */
@@ -96,6 +97,7 @@
   --c-ram: #7C3AED;
   --c-disk: #D97706;
   --c-net: #059669;
+  --c-swap: #DB2777;
   --sidebar: #FFFFFF;
   --surface: #FFFFFF;
   --surface-2: #F4F6FA;

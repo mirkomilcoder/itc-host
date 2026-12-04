@@ -124,6 +124,21 @@
 .progress { height: 8px; border-radius: 99px; background: var(--surface-raised); overflow: hidden; }
 .progress__bar { height: 100%; border-radius: inherit; transition: width var(--t-med) var(--ease); }
 
+/* RAM + SWAP: one bar, one segment per storage sized by its capacity.
+   Solid = used, tint = available; SWAP's used part is striped (it is disk, not RAM). */
+.membar { display: flex; gap: 3px; height: 8px; margin: 13px 0 14px; }
+.membar__seg { position: relative; min-width: 6px; border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--c) 20%, var(--surface-raised)); transition: flex-grow var(--t-med) var(--ease); }
+.membar__seg--ram { --c: var(--c-ram); }
+.membar__seg--swap { --c: var(--c-swap); }
+.membar__fill { height: 100%; background: var(--c); border-radius: inherit; transition: width var(--t-med) var(--ease); }
+.membar__seg--swap .membar__fill { background: repeating-linear-gradient(135deg, var(--c) 0 4px, color-mix(in srgb, var(--c) 65%, transparent) 4px 7px); }
+.memtable { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, auto); column-gap: 14px; row-gap: 3px; margin-top: 8px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.memtable__h { font-size: 10.5px; color: var(--text-subtle); text-transform: uppercase; letter-spacing: .06em; text-align: right; }
+.memtable__h:first-child { text-align: left; }
+.memtable__name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.memtable__num { text-align: right; white-space: nowrap; }
+.memtable__off { grid-column: span 3; text-align: right; color: var(--text-subtle); }
+
 .chart-box { position: relative; height: 260px; }
 .legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--text-muted); }
 .legend__sw { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }

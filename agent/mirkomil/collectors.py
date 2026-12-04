@@ -51,21 +51,36 @@ def cpu_count() -> int:
 
 
 def meminfo(text: str | None = None) -> dict[str, int]:
-    """Bytes. Keys: total, available, used, swap_total, swap_used."""
+    """Bytes. Keys: total, available, used, swap_total, swap_used, swap_free.
+
+    Missing fields never produce negative or made-up numbers: without any
+    "free" figure RAM is reported as unknown (all zero), MemAvailable falls
+    back to MemFree + Buffers + Cached (kernels < 3.14), and SWAP without
+    SwapFree is reported as 0 (unknown) rather than "full".
+    """
     text = text if text is not None else (PROC / "meminfo").read_text()
     kv: dict[str, int] = {}
     for line in text.splitlines():
         parts = line.split()
-        if len(parts) >= 2 and parts[0].endswith(":"):
+        if len(parts) >= 2 and parts[0].endswith(":") and parts[1].isdigit():
             kv[parts[0][:-1]] = int(parts[1]) * 1024
     total = kv.get("MemTotal", 0)
-    avail = kv.get("MemAvailable", 0)
+    if "MemAvailable" in kv:
+        avail = kv["MemAvailable"]
+    elif "MemFree" in kv:
+        avail = kv["MemFree"] + kv.get("Buffers", 0) + kv.get("Cached", 0)
+    else:
+        total = avail = 0  # no way to tell what is in use
+    avail = max(0, min(avail, total))
+    swap_total = kv.get("SwapTotal", 0) if "SwapFree" in kv else 0
+    swap_free = max(0, min(kv.get("SwapFree", 0), swap_total))
     return {
         "total": total,
         "available": avail,
         "used": total - avail,
-        "swap_total": kv.get("SwapTotal", 0),
-        "swap_used": kv.get("SwapTotal", 0) - kv.get("SwapFree", 0),
+        "swap_total": swap_total,
+        "swap_used": swap_total - swap_free,
+        "swap_free": swap_free,
     }
 
 

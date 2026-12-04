@@ -40,6 +40,47 @@ def test_meminfo_used_is_total_minus_available():
     assert m["swap_used"] == 500000 * 1024
 
 
+def test_meminfo_ram_and_swap_fields():
+    m = c.meminfo(MEMINFO)
+    assert m["available"] == 6000000 * 1024
+    assert m["swap_total"] == 2000000 * 1024
+    assert m["swap_free"] == 1500000 * 1024
+    assert m["swap_used"] + m["swap_free"] == m["swap_total"]
+
+
+def test_meminfo_swap_disabled():
+    m = c.meminfo("MemTotal: 1000 kB\nMemAvailable: 400 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
+    assert (m["swap_total"], m["swap_used"], m["swap_free"]) == (0, 0, 0)
+    assert m["used"] == 600 * 1024
+
+
+def test_meminfo_swap_full_and_ram_full():
+    m = c.meminfo("MemTotal: 1000 kB\nMemAvailable: 0 kB\nSwapTotal: 500 kB\nSwapFree: 0 kB\n")
+    assert m["used"] == m["total"] == 1000 * 1024
+    assert m["swap_used"] == m["swap_total"] == 500 * 1024
+
+
+def test_meminfo_missing_fields_are_never_negative():
+    # no MemAvailable: old-kernel fallback MemFree + Buffers + Cached
+    m = c.meminfo("MemTotal: 1000 kB\nMemFree: 100 kB\nBuffers: 50 kB\nCached: 250 kB\n")
+    assert m["available"] == 400 * 1024 and m["used"] == 600 * 1024
+    assert m["swap_total"] == m["swap_used"] == 0
+    # no free figure at all: RAM is unknown, not "100% used"
+    m = c.meminfo("MemTotal: 1000 kB\nSwapTotal: 500 kB\n")
+    assert m["total"] == m["used"] == 0
+    assert m["swap_total"] == m["swap_used"] == 0  # SwapFree missing -> unknown, not "full"
+    # empty / garbage input
+    assert c.meminfo("") == {"total": 0, "available": 0, "used": 0, "swap_total": 0, "swap_used": 0, "swap_free": 0}
+    assert c.meminfo("MemTotal: abc kB\n")["total"] == 0
+
+
+def test_meminfo_large_values():
+    tb = 4 * 1024 ** 3  # 4 TiB in kB
+    m = c.meminfo(f"MemTotal: {tb} kB\nMemAvailable: {tb // 2} kB\nSwapTotal: {tb} kB\nSwapFree: {tb} kB\n")
+    assert m["total"] == 4 * 1024 ** 4 and m["used"] == 2 * 1024 ** 4
+    assert m["swap_used"] == 0
+
+
 def test_net_bytes_skips_virtual_interfaces():
     assert c.net_bytes(NETDEV) == (1000 + 24, 300 + 76)
 

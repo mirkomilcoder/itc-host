@@ -3,10 +3,11 @@ import { Plus } from 'lucide-react';
 import { useT } from '@/i18n';
 import { useMetrics } from '@/state/metrics';
 import { useSettings } from '@/state/settings';
-import { GB, keyUnitStates, type UnitState } from '@/api/metrics';
+import { fmtGB, GB, keyUnitStates, type UnitState } from '@/api/metrics';
 import { followJournal, type LogEntry } from '@/api/journal';
 import { Card } from './Card';
 import { KpiCard, Progress } from './KpiCard';
+import { MemoryCard } from './MemoryCard';
 import { Sparkline } from './Sparkline';
 import { ScoreRing } from './ScoreRing';
 import { RowsSkeleton, Skel } from './Skeletons';
@@ -14,14 +15,11 @@ import type { PageId } from '@/pages/registry';
 
 /* Dashboard widgets. Modes compose these; they never fetch on their own twice. */
 
-const fmtGB = (b: number) => (b / GB >= 100 ? (b / GB).toFixed(0) : (b / GB).toFixed(1));
-
 export function KpiRow() {
   const { t } = useT();
   const { latest, disk, history } = useMetrics();
   const cpuSeries = history.slice(-40).map((p) => p.cpu);
   const netSeries = history.slice(-40).map((p) => p.net);
-  const memPct = latest && latest.memTotal ? (latest.memUsed / latest.memTotal) * 100 : 0;
   const diskPct = disk ? (disk.used / disk.size) * 100 : 0;
   const mbit = (b: number | null) => ((b ?? 0) / 1e6).toFixed(1);
 
@@ -34,14 +32,7 @@ export function KpiRow() {
         viz={<Sparkline data={cpuSeries} color="var(--accent)" max={100} />}
         sub={latest && t('kpi.cores', { n: latest.cores, l: latest.load1.toFixed(2) })}
       />
-      <KpiCard
-        label={t('kpi.ram')}
-        value={latest ? latest.memUsed / GB : null}
-        decimals={1}
-        unit={latest ? `/ ${fmtGB(latest.memTotal)} GB` : undefined}
-        viz={<Progress pct={memPct} color="var(--violet)" />}
-        sub={latest && `${t('kpi.used', { p: memPct.toFixed(0) })} · swap ${fmtGB(latest.swapUsed)} GB`}
-      />
+      <MemoryCard latest={latest} />
       <KpiCard
         label={t('kpi.disk')}
         value={disk ? disk.used / GB : null}
