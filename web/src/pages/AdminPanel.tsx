@@ -25,7 +25,7 @@ interface Security {
   denied: AuditRow[]; denied_24h: number; failed_24h: number; failed_ips: number; sessions: number; session_ips: number;
   supers: number; admins: number; no_telegram: string[]; bot: boolean;
 }
-interface SessionRow { sid: string; gh_id: number; login: string; created: number; last_seen: number; ip: string; ua: string; current: boolean }
+interface SessionRow { sid: string; gh_id: number; login: string; created: number; last_seen: number; ip: string; ua: string; current: boolean; protected?: boolean }
 
 const greet = () => { const h = new Date().getHours(); return h < 5 ? 'Xayrli tun' : h < 12 ? 'Xayrli tong' : h < 18 ? 'Xayrli kun' : 'Xayrli kech'; };
 const uptime = (s: number) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600); return d ? `${d} kun ${h} soat` : `${h} soat ${Math.floor((s % 3600) / 60)} daqiqa`; };
@@ -258,7 +258,7 @@ export function AdminSecurity() {
   async function act(fn: () => Promise<unknown>, ok: string) {
     setBusy(true); setMsg(null);
     try { await fn(); setMsg([true, ok]); sess.reload(); sec.reload(); }
-    catch (e) { const m = e instanceof Error ? e.message : String(e); setMsg([false, m === 'super' ? 'Bu amal faqat server egasi va super adminlarga ruxsat etilgan' : m === 'owner' ? "Server egasining sessiyasini faqat o'zi tugata oladi" : m]); }
+    catch (e) { const m = e instanceof Error ? e.message : String(e); setMsg([false, m === 'super' ? 'Bu amal faqat server egasi va super adminlarga ruxsat etilgan' : m === 'owner' ? "Server egasining sessiyasini faqat o'zi tugata oladi — egalar bir-birini boshqara olmaydi" : m]); }
     finally { setBusy(false); }
   }
   const endAll = () => {
@@ -297,10 +297,10 @@ export function AdminSecurity() {
           <div key={r.sid} className="ad-sess">
             <span className="ad-kpi-ico"><MonitorSmartphone size={17} strokeWidth={1.8} /></span>
             <span className="grow" style={{ minWidth: 0 }}>
-              <b>@{r.login}</b>{r.current && <span className="chip chip-ok" style={{ marginLeft: 8 }}>Siz</span>}
+              <b>@{r.login}</b>{r.current && <span className="chip chip-ok" style={{ marginLeft: 8 }}>Siz</span>}{r.protected && <span className="chip" style={{ marginLeft: 8 }}>Server egasi</span>}
               <small className="truncate">{device(r.ua)} · <span className="mono">{r.ip}</span> · kirgan {ago(r.created)} · faol {ago(r.last_seen)}</small>
             </span>
-            {sess.data!.can_end && !r.current && (
+            {sess.data!.can_end && !r.current && !r.protected && (
               <button className="btn btn-sm" disabled={busy} onClick={() => { if (confirm(`@${r.login} ning shu sessiyasi tugatilsinmi? U qayta kirishi kerak bo'ladi.`)) act(() => post('/api/sessions/revoke', { sid: r.sid }), 'Sessiya tugatildi'); }}>Tugatish</button>
             )}
           </div>

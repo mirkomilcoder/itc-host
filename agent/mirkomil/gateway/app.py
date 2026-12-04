@@ -912,9 +912,16 @@ async def api_me_notify(req: web.Request) -> web.Response:
     return web.json_response({"prefs": links.prefs(gh), "global": req.app[K_BOT].notify_conf()})
 
 
+def untouchable(req: web.Request) -> frozenset[int]:
+    """Server owners the caller may not end or manage: every owner but the caller.
+    Owners are equals: neither can sign the other out, nor can any super admin."""
+    return frozenset(o for o in req.app[K_CFG].allowed_ids if o != req[K_SESS].gh_id)
+
+
 async def api_sessions(req: web.Request) -> web.Response:
-    return web.json_response({"sessions": req.app[K_SESSIONS].active(req.cookies.get(COOKIE, "")),
-                              "can_end": req[K_LEVEL] in ("owner", "super")})
+    keep = untouchable(req)
+    rows = [{**r, "protected": r["gh_id"] in keep} for r in req.app[K_SESSIONS].active(req.cookies.get(COOKIE, ""))]
+    return web.json_response({"sessions": rows, "can_end": req[K_LEVEL] in ("owner", "super")})
 
 
 def _boss(req: web.Request) -> None:
@@ -928,8 +935,8 @@ async def api_session_revoke(req: web.Request) -> web.Response:
     sid = str((await _json(req)).get("sid", ""))[:32]
     store = req.app[K_SESSIONS]
     who = store.owner_of(sid)
-    if who is not None and who in req.app[K_CFG].allowed_ids and req[K_LEVEL] != "owner":
-        raise jerr(web.HTTPForbidden, "owner")  # nobody but the owner ends the owner's sessions
+    if who is not None and who in untouchable(req):
+        raise jerr(web.HTTPForbidden, "owner")  # an owner's sessions are ended by that owner only
     if not store.revoke(sid, req.cookies.get(COOKIE, "")):
         raise jerr(web.HTTPNotFound, "session")
     audit(req, "security.session_end", str(who), sid)
@@ -939,8 +946,10 @@ async def api_session_revoke(req: web.Request) -> web.Response:
 async def api_sessions_end_all(req: web.Request) -> web.Response:
     """Emergency button: everyone is signed out except the caller (a stolen session dies with it)."""
     _boss(req)
-    n = req.app[K_SESSIONS].end_all(req.cookies.get(COOKIE, ""))
-    req.app[K_TOKENS].db.execute("DELETE FROM mcp_tokens")  # stolen MCP tokens die with the sessions
+    keep = sorted(untouchable(req))  # the other owner stays signed in: owners do not manage each other
+    n = req.app[K_SESSIONS].end_all(req.cookies.get(COOKIE, ""), keep)
+    q = "DELETE FROM mcp_tokens" + (f" WHERE gh_id NOT IN ({','.join('?' * len(keep))})" if keep else "")
+    req.app[K_TOKENS].db.execute(q, keep)  # stolen MCP tokens die with the sessions
     audit(req, "security.end_all", "", str(n))
     log.warning("all sessions ended by %s (%d)", req[K_SESS].login, n)
     return web.json_response({"ended": n})
@@ -1550,7 +1559,7 @@ async def github_user(req: web.Request, login: str) -> dict:
     return gh
 
 
-MAX_SUPERS = 5  # the owner + four super admins
+MAX_EXTRA_SUPERS = 4  # super admins besides the server owners (owners live in gateway.env)
 MAX_STAFF_ADMINS = 30
 
 
@@ -1569,7 +1578,7 @@ def may_manage(req: web.Request, level: str) -> None:
 
 def room_for(req: web.Request, level: str) -> None:
     cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
-    if level == "super" and len(cfg.allowed_ids) + len(people.admins("super")) >= MAX_SUPERS:
+    if level == "super" and len(people.admins("super")) >= MAX_EXTRA_SUPERS:
         raise jerr(web.HTTPConflict, "admins_full")
     if level == "admin" and len(people.admins("admin")) >= MAX_STAFF_ADMINS:
         raise jerr(web.HTTPConflict, "staff_full")
@@ -1591,7 +1600,7 @@ async def admin_admins(req: web.Request) -> web.Response:
     for a in extra:
         a["online"] = a["gh_id"] in online
     owner = req[K_LEVEL] == "owner"
-    return web.json_response({"owner_ids": sorted(cfg.allowed_ids), "admins": extra, "max": MAX_SUPERS,
+    return web.json_response({"owner_ids": sorted(cfg.allowed_ids), "admins": extra, "max": len(cfg.allowed_ids) + MAX_EXTRA_SUPERS,
                               "perms": list(PERMS), "can_manage": owner, "can_manage_supers": owner,
                               "can_manage_admins": True})
 

@@ -8,7 +8,7 @@ import { Card, Empty, ErrorBox, Modal, PageHead, SkelRows } from '../ui';
 
 const ERR: Record<string, string> = {
   login: "GitHub login noto'g'ri", github_user: 'Bunday GitHub foydalanuvchi topilmadi', github: "GitHub javob bermadi, keyinroq urinib ko'ring",
-  admins_full: "Super adminlar soni to'lgan (egasi bilan ko'pi bilan 5 ta)", staff_full: "Adminlar soni chegarasiga yetdi",
+  admins_full: "Super adminlar soni to'lgan (egalardan tashqari ko'pi bilan 4 ta)", staff_full: "Adminlar soni chegarasiga yetdi",
   already_admin: 'Bu foydalanuvchi allaqachon admin yoki super admin', owner_only: 'Super adminlarni faqat server egasi boshqaradi',
   super_only: 'Buni faqat super admin qila oladi',
 };

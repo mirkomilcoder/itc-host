@@ -572,3 +572,37 @@ def test_staff_never_pull_someone_elses_service_into_their_project(tmp_path):
         r = await c.get("/api/projects/where", params={"app": "nowhere"}, cookies=ck)
         assert (await r.json())["project"] is None
     run(tmp_path, s)
+
+
+def test_two_owners_cannot_manage_each_other(tmp_path):
+    """Two server owners (mirkomilcoder, Xusanbek0039): both can do everything, neither signs the other out."""
+    import dataclasses
+    from aiohttp.test_utils import TestClient, TestServer
+    from test_gateway_http import make_cfg
+    OTHER = 43
+
+    async def main():
+        cfg = dataclasses.replace(make_cfg(tmp_path), allowed_ids=frozenset({42, OTHER}))
+        app = gw.build_app(cfg)
+        async with TestClient(TestServer(app)) as c:
+            tok, csrf = login(app)                      # owner 1
+            other_tok = app[gw.K_SESSIONS].create(OTHER, "Xusanbek0039", "X", "", "2.2.2.2", "t")
+            ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+            me = (await (await c.get("/api/session", cookies=ck)).json())["user"]
+            assert me["owner"] and me["level"] == "owner"
+            rows = (await (await c.get("/api/sessions", cookies=ck)).json())["sessions"]
+            theirs = next(r for r in rows if r["gh_id"] == OTHER)
+            assert theirs["protected"] and not next(r for r in rows if r["current"])["protected"]
+            r = await c.post("/api/sessions/revoke", json={"sid": theirs["sid"]}, cookies=ck, headers=h)
+            assert r.status == 403
+            r = await c.post("/api/sessions/end-all", cookies=ck, headers=h)
+            assert r.status == 200
+            assert app[gw.K_SESSIONS].get(other_tok) is not None   # the other owner is still signed in
+            # the other owner sees owner 1 as protected too
+            o_csrf = app[gw.K_SESSIONS].get(other_tok).csrf
+            rows = (await (await c.get("/api/sessions", cookies={gw.COOKIE: other_tok})).json())["sessions"]
+            mine = next(r for r in rows if r["gh_id"] == 42)
+            r = await c.post("/api/sessions/revoke", json={"sid": mine["sid"]}, cookies={gw.COOKIE: other_tok},
+                             headers={"Origin": ORIGIN, gw.CSRF_HEADER: o_csrf})
+            assert r.status == 403 and app[gw.K_SESSIONS].get(tok) is not None
+    asyncio.run(main())

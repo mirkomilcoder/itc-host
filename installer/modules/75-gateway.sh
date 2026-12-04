@@ -6,7 +6,7 @@
 # settings or the firewall. Old Cockpit login stays as the emergency way in.
 #
 # Settings (config.env / secrets.env):
-#   MK_GITHUB_ADMINS="mirkomilcoder"     GitHub logins allowed in (resolved to numeric ids once)
+#   MK_GITHUB_ADMINS="mirkomilcoder,Xusanbek0039"  server owners (both super admins, equal rights; resolved to numeric ids once)
 #   MK_GITHUB_ADMIN_IDS="123,456"        filled automatically from MK_GITHUB_ADMINS
 #   MK_GITHUB_CLIENT_ID="Ov23li..."      GitHub OAuth App (github.com/settings/developers)
 #   MK_GITHUB_CLIENT_SECRET="..."        secrets.env only

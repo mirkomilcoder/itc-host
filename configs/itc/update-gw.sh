@@ -41,6 +41,33 @@ else
   rm -f "$tls/cert.new" "$tls/key.new"
 fi
 
+# 2b) server owners (bosh super adminlar): every login here is an owner with every right, and owners
+# cannot manage one another. Only adds ids, never removes one. GitHub ids never change; logins can.
+OWNERS="mirkomilcoder Xusanbek0039"
+gwenv=/etc/itc-host/gateway.env
+mkconf=/etc/mirkomil/config.env
+if [[ -f "$gwenv" ]]; then
+  ids="$(sed -n 's/^ITC_ALLOWED_GITHUB_IDS="\{0,1\}\([0-9, ]*\)"\{0,1\}$/\1/p' "$gwenv" | tail -1 | tr -d ' ')"
+  added=""
+  for login in $OWNERS; do
+    id="$(curl -fsS --max-time 15 -H 'Accept: application/vnd.github+json' "https://api.github.com/users/$login" | jq -r 'select(.type=="User") | .id // empty' || true)"
+    if [[ ! "$id" =~ ^[0-9]+$ ]]; then echo "!!! GitHub'dan @$login ID sini olib bo'lmadi — egalar ro'yxati o'zgartirilmadi"; continue; fi
+    [[ ",$ids," == *",$id,"* ]] || { ids="${ids:+$ids,}$id"; added="$added @$login"; }
+  done
+  if [[ -n "$added" ]]; then
+    tmp="$(mktemp)"; grep -v '^ITC_ALLOWED_GITHUB_IDS=' "$gwenv" >"$tmp" || true
+    printf 'ITC_ALLOWED_GITHUB_IDS="%s"\n' "$ids" >>"$tmp"
+    cat "$tmp" >"$gwenv"; rm -f "$tmp"   # keeps the file's owner and 0640 mode
+    echo ">>> Server egalari qo'shildi:$added (id: $ids)"
+  fi
+  # the installer rebuilds gateway.env from config.env: keep both owners there too
+  if [[ -n "$added" && -f "$mkconf" ]]; then
+    tmp="$(mktemp)"; grep -v -e '^MK_GITHUB_ADMINS=' -e '^MK_GITHUB_ADMIN_IDS=' "$mkconf" >"$tmp" || true
+    printf 'MK_GITHUB_ADMINS="%s"\nMK_GITHUB_ADMIN_IDS="%s"\n' "${OWNERS// /,}" "$ids" >>"$tmp"
+    cat "$tmp" >"$mkconf"; rm -f "$tmp"
+  fi
+fi
+
 # 3) agent package + web, swapped whole, rolled back if any service does not come up
 rm -rf "$pkg.new" "$pkg.bak"
 cp -a "$src/agent/mirkomil" "$pkg.new"

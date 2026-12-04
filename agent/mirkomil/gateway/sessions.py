@@ -118,6 +118,11 @@ class SessionStore:
             return False
         return self.db.execute("DELETE FROM sessions WHERE substr(id, 1, ?) = ?", (SID_LEN, sid)).rowcount > 0
 
-    def end_all(self, current_token: str) -> int:
-        """Emergency: everyone out except the caller."""
-        return self.db.execute("DELETE FROM sessions WHERE id <> ?", (_h(current_token or ""),)).rowcount
+    def end_all(self, current_token: str, keep=()) -> int:
+        """Emergency: everyone out except the caller (and the users in `keep`: the other server owners)."""
+        keep = [int(x) for x in keep]
+        q, args = "DELETE FROM sessions WHERE id <> ?", [_h(current_token or "")]
+        if keep:
+            q += f" AND gh_id NOT IN ({','.join('?' * len(keep))})"
+            args += keep
+        return self.db.execute(q, args).rowcount

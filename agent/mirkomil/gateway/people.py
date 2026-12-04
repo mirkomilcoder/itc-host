@@ -1,7 +1,8 @@
 """Who may log in besides the owner, which projects they see, and who did what.
 
-The owner (super admin) comes from ITC_ALLOWED_GITHUB_IDS and is never stored
-here. Developers are added by the owner from the panel by GitHub login; the
+The owners (bosh super adminlar: mirkomilcoder and Xusanbek0039) come from
+ITC_ALLOWED_GITHUB_IDS and are never stored here. Each can do everything, but
+neither can manage the other (no removing, demoting or signing each other out). Developers are added by the owner from the panel by GitHub login; the
 numeric GitHub id is what counts (logins can be renamed and re-registered).
 """
 
