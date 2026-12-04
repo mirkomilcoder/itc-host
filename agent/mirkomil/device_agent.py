@@ -25,6 +25,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -38,6 +39,7 @@ from pathlib import Path
 INTERVAL = 30
 DOCKER_DOWNLOAD = "https://www.docker.com/products/docker-desktop"
 ID_FILE = Path.home() / ".itc-device-id"
+APPS_DIR = Path.home() / ".itc-host" / "apps"
 
 
 def machine_id(path: Path = ID_FILE) -> str:
@@ -119,13 +121,53 @@ def heartbeat(server: str, token: str, mid: str, docker: dict) -> dict:
         return json.loads(resp.read())
 
 
+def deploy_project(repo: str, branch: str) -> str:
+    """Clones/pulls `repo`@`branch` into ~/.itc-host/apps/<name> and runs it with Docker.
+
+    shortcut: only repos with a Dockerfile are supported — the server's engine.py auto-detects
+    Django/Node/static/etc. for the shared server, but re-implementing that here isn't worth it
+    for a device the owner controls themselves; upgrade this if device deploys need those too.
+    shortcut: the app's real listen port isn't known here, so it's published with `-P` (an
+    ephemeral host port Docker picks) rather than the port the server would normally map.
+    """
+    name = re.sub(r"[^a-z0-9-]+", "-", repo.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git").lower()).strip("-")[:40] or "app"
+    path = APPS_DIR / name
+    APPS_DIR.mkdir(parents=True, exist_ok=True)
+    if (path / ".git").exists():
+        code, out = _run(["git", "-C", str(path), "fetch", "--depth", "1", "origin", branch], timeout=120)
+        if code == 0:
+            code, out = _run(["git", "-C", str(path), "reset", "--hard", f"origin/{branch}"], timeout=30)
+    else:
+        code, out = _run(["git", "clone", "--branch", branch, "--depth", "1", repo, str(path)], timeout=120)
+    if code != 0:
+        return f"git xatosi: {out[-300:]}"
+    if not (path / "Dockerfile").exists():
+        return "Bu repoda Dockerfile topilmadi — hozircha faqat Dockerfile bo'lgan loyihalar qurilmada ishga tushadi."
+    container = f"itc-device-{name}"
+    code, out = _run(["docker", "build", "-t", container, str(path)], timeout=900)
+    if code != 0:
+        return f"docker build xatosi: {out[-300:]}"
+    _run(["docker", "rm", "-f", container], timeout=15)
+    code, out = _run(["docker", "run", "-d", "-P", "--restart", "unless-stopped", "--name", container, container], timeout=30)
+    if code != 0:
+        return f"docker run xatosi: {out[-300:]}"
+    _, ports = _run(["docker", "port", container], timeout=10)
+    return f"{name} ishga tushdi. Portlar: {ports.strip() or 'aniqlanmadi'}"
+
+
 def _apply_cmd(cmd: dict | None) -> None:
-    """The only command the agent understands today: have another go at installing Docker."""
-    if cmd and cmd.get("verb") == "docker.install":
+    """Two commands: have another go at installing Docker, or deploy one of the owner's own repos."""
+    if not cmd:
+        return
+    if cmd.get("verb") == "docker.install":
         print("Server Docker'ni qayta o'rnatishni so'radi…")
         msg = install_docker()
         if msg:
             print(msg)
+    elif cmd.get("verb") == "project.deploy":
+        a = cmd.get("args") or {}
+        print(f"Loyihani deploy qilish so'raldi: {a.get('repo')} ({a.get('branch')})")
+        print(deploy_project(a.get("repo", ""), a.get("branch") or "main"))
 
 
 def main(argv: list[str] | None = None) -> None:

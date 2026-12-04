@@ -355,3 +355,30 @@ def test_app_target_server_or_own_approved_device(tmp_path):
         r = await c.post("/api/me/apps/myapp/target", cookies=ck, headers=h, json={"target": "server"})
         assert r.status == 200  # back to the shared server
     run(tmp_path, s)
+
+
+def test_device_deploy_is_owner_only_and_validated(tmp_path):
+    """Faza 3.3: queues project.deploy on the owner's own connected device — never a free-form repo."""
+    async def s(app, c):
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        rid, _ = app[gw.K_DEVICES].add(42, "mirkomilcoder", "M", "", "Ish noutbuki", "macos")
+        body = {"repo": "https://github.com/a/b", "branch": "main"}
+
+        r = await c.post(f"/api/me/devices/{rid}/deploy", cookies=ck, headers=h, json=body)
+        assert r.status == 404  # pending: no agent to hear it yet
+
+        app[gw.K_DEVICES].heartbeat(rid, "m" * 8, "mbp.local", "macOS", {})
+        r = await c.post(f"/api/me/devices/{rid}/deploy", cookies=ck, headers=h, json={"repo": "not-a-repo", "branch": "main"})
+        assert r.status == 400  # bad repo shape
+
+        r = await c.post(f"/api/me/devices/{rid}/deploy", cookies=ck, headers=h, json=body)
+        assert r.status == 200
+        assert app[gw.K_DEVICES].take_command(rid) == {"verb": "project.deploy", "args": body}
+
+        app[gw.K_PEOPLE].add(99, "other", "O", "", "mirkomilcoder")
+        tok2, csrf2 = login(app, gh_id=99)
+        r = await c.post(f"/api/me/devices/{rid}/deploy", cookies={gw.COOKIE: tok2},
+                         headers={"Origin": ORIGIN, gw.CSRF_HEADER: csrf2}, json=body)
+        assert r.status == 404  # someone else's device
+    run(tmp_path, s)

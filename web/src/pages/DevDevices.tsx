@@ -1,13 +1,40 @@
-import { useEffect, useState } from 'react';
-import { Apple, Check, CircleCheck, Copy, Laptop, LoaderCircle, Monitor, Plus, RotateCw, SquareTerminal, Terminal, Trash2 } from 'lucide-react';
-import { post, type DeviceOs, type DeviceRequest } from '../api';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Apple, Check, CircleCheck, Copy, Laptop, LoaderCircle, Plus, Rocket, RotateCw, Terminal, Trash2 } from 'lucide-react';
+import { post, type App, type DeviceOs, type DeviceRequest } from '../api';
 import { ago, useData } from '../data';
 import { Card, DockerChip, Empty, ErrorBox, Modal, PageHead, SkelRows, useCopy } from '../ui';
 
 interface Devices { devices: DeviceRequest[]; max: number }
 
 export const OS_LABEL: Record<DeviceOs, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
-export const OS_ICON: Record<DeviceOs, typeof Laptop> = { windows: Monitor, macos: Apple, linux: SquareTerminal };
+
+type LogoProps = { size?: number; strokeWidth?: number };
+
+/** Windows's four-color tile mark, so "Windows" on this page means the real logo, not a generic monitor icon. */
+function WindowsLogo({ size = 18 }: LogoProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="2" y="2" width="9" height="9" fill="#F25022" />
+      <rect x="13" y="2" width="9" height="9" fill="#7FBA00" />
+      <rect x="2" y="13" width="9" height="9" fill="#00A4EF" />
+      <rect x="13" y="13" width="9" height="9" fill="#FFB900" />
+    </svg>
+  );
+}
+
+/** Ubuntu's "circle of friends" mark, in place of a generic terminal icon for Linux. */
+function UbuntuLogo({ size = 18 }: LogoProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="11" fill="#E95420" />
+      <circle cx="12" cy="4.6" r="2.3" fill="#fff" />
+      <circle cx="5.6" cy="15.7" r="2.3" fill="#fff" />
+      <circle cx="18.4" cy="15.7" r="2.3" fill="#fff" />
+    </svg>
+  );
+}
+
+export const OS_ICON: Record<DeviceOs, (props: LogoProps) => ReactNode> = { windows: WindowsLogo, macos: Apple, linux: UbuntuLogo };
 const OS_WHERE: Record<DeviceOs, string> = {
   windows: "PowerShell'da (Start → «PowerShell»)",
   macos: 'Terminal ilovasida (Python 3 kerak)',
@@ -107,10 +134,46 @@ function AddDevice({ rows, onClose }: { rows: DeviceRequest[]; onClose: () => vo
   );
 }
 
+/** Faza 3.3: queue a deploy of one of the owner's own repos onto this connected device. The
+    device's own agent clones/builds/runs it — this only picks the repo/branch and sends the ask. */
+function DeployModal({ device, apps, onClose }: { device: DeviceRequest; apps: App[]; onClose: () => void }) {
+  const [app, setApp] = useState(apps[0]?.name || '');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  async function send() {
+    const a = apps.find((x) => x.name === app);
+    if (!a) return;
+    setBusy(true); setMsg('');
+    try {
+      await post(`/api/me/devices/${device.id}/deploy`, { repo: a.repo, branch: a.branch });
+      setMsg(`So'raldi — "${device.label}" keyingi aloqa payti (30 soniyagacha) bajaradi. Natija hozircha faqat shu qurilmaning o'z konsolida ko'rinadi.`);
+    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title="Loyihani qurilmada ishga tushirish" onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Yopish</button>
+      {!msg && <button className="btn btn-primary" disabled={busy || !app} onClick={send}><Rocket size={16} />{busy ? 'Yuborilmoqda…' : 'Ishga tushirish'}</button>}
+    </>}>
+      {apps.length === 0 ? <span className="dim">Sizda hali loyiha yo'q.</span> : (
+        <div className="field">
+          <label htmlFor="dep-app">Loyiha</label>
+          <select id="dep-app" className="input" value={app} onChange={(e) => setApp(e.target.value)}>
+            {apps.map((a) => <option key={a.name} value={a.name}>{a.name} ({a.branch})</option>)}
+          </select>
+          <span className="hint">Faqat Dockerfile'li loyihalar "{device.label}"da ishga tushadi — boshqalari uchun xabar beriladi.</span>
+        </div>
+      )}
+      {msg && <div className="notice" role="status">{msg}</div>}
+    </Modal>
+  );
+}
+
 export default function DevDevices() {
   const list = useData<Devices>('/api/me/devices', undefined, 30000);
+  const apps = (useData<{ apps: App[] }>('/api/v1/apps').data?.apps || []).filter((a) => a.my_role === 'owner');
   const [adding, setAdding] = useState(false);
   const [again, setAgain] = useState<{ id: number; os: DeviceOs; token: string } | null>(null);
+  const [deploying, setDeploying] = useState<DeviceRequest | null>(null);
   const [err, setErr] = useState('');
   const [retrying, setRetrying] = useState<number | null>(null);
   const rows = list.data?.devices || [];
@@ -171,6 +234,9 @@ export default function DevDevices() {
                   <RotateCw size={14} />{retrying === r.id ? 'Yuborildi…' : 'Qayta urinish'}
                 </button>
               )}
+              {r.status === 'connected' && (
+                <button className="btn btn-sm" onClick={() => setDeploying(r)}><Rocket size={14} />Loyiha</button>
+              )}
               <button className="btn btn-sm" onClick={() => newCommand(r)}><Terminal size={14} />{r.status === 'pending' ? 'Buyruq' : 'Qayta ulash'}</button>
               <button className="btn btn-danger-ghost btn-sm" onClick={() => remove(r)} aria-label={`${r.label} qurilmasini o'chirish`}><Trash2 size={15} /></button>
             </div>
@@ -178,6 +244,7 @@ export default function DevDevices() {
         })}
       </Card>
       {adding && <AddDevice rows={rows} onClose={() => { setAdding(false); list.reload(); }} />}
+      {deploying && <DeployModal device={deploying} apps={apps} onClose={() => setDeploying(null)} />}
       {again && (
         <Modal title="Ulash buyrug'i" onClose={() => setAgain(null)} footer={<button className="btn btn-primary" onClick={() => setAgain(null)}>Tayyor</button>}>
           <CommandBox os={again.os} token={again.token} device={rows.find((d) => d.id === again.id)} />
