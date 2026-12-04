@@ -27,7 +27,7 @@ MAX_LABEL = 60
 PREFIX = "itc_device_"
 ONLINE_AFTER = 90  # seconds without a heartbeat before a device counts as offline (agent beats every 30s)
 MACHINE_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
-CMDS = ("docker.install",)  # the only verbs the agent will ever run — no free-form commands, ever
+CMDS = ("docker.install", "project.deploy")  # the only verbs the agent will ever run — no free-form commands, ever
 
 
 def _h(token: str) -> str:
@@ -146,11 +146,12 @@ class Devices:
     # ---- a tiny, fixed set of commands the owner can ask their own device to run.
     # Never free-form: CMDS is the whole menu, and only the device's own owner can queue one.
 
-    def queue_command(self, req_id: int, gh_id: int, verb: str) -> bool:
+    def queue_command(self, req_id: int, gh_id: int, verb: str, args: dict | None = None) -> bool:
         if verb not in CMDS:
             raise ValueError("verb")
+        cmd = {"verb": verb, **({"args": args} if args else {})}
         cur = self.db.execute("UPDATE requests SET cmd=? WHERE id=? AND gh_id=? AND status='connected'",
-                              (json.dumps({"verb": verb}), req_id, gh_id))
+                              (json.dumps(cmd), req_id, gh_id))
         return cur.rowcount > 0
 
     def take_command(self, req_id: int) -> dict | None:

@@ -1802,6 +1802,28 @@ async def api_me_device_retry_docker(req: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+# Faza 3.3: a repo/branch to run on the owner's own device. Validated the same shape as the
+# server's paas/engine.py (not imported from there — this never touches the shared deploy engine,
+# only the device's own agent, which clones the repo itself).
+DEVICE_REPO_RE = re.compile(r"^(https://(github\.com|gitlab\.com|codeberg\.org)/|git@(github\.com|gitlab\.com|codeberg\.org):)"
+                            r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}?(\.git)?$")
+DEVICE_BRANCH_RE = re.compile(r"^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,100}$")
+
+
+async def api_me_device_deploy(req: web.Request) -> web.Response:
+    """Queues a deploy of one of the owner's own repos onto their own device. The device agent
+    clones/builds/runs it itself (device_agent.py/.ps1) — nothing here touches the shared engine."""
+    req_id = int(req.match_info["id"])
+    body = await _json(req)
+    repo, branch = str(body.get("repo", "")), str(body.get("branch") or "main")
+    if not DEVICE_REPO_RE.match(repo) or not DEVICE_BRANCH_RE.match(branch):
+        raise jerr(web.HTTPBadRequest, "repo")
+    if not req.app[K_DEVICES].queue_command(req_id, req[K_SESS].gh_id, "project.deploy", {"repo": repo, "branch": branch}):
+        raise jerr(web.HTTPNotFound, "device")
+    audit(req, "device.deploy", str(req_id), repo)
+    return web.json_response({"ok": True})
+
+
 async def api_device_heartbeat(req: web.Request) -> web.Response:
     """The agent on someone's own computer calling in: bearer-token auth, set by the `security` middleware.
     The reply can carry one pending command (see devices.CMDS) — this is the only channel the server
@@ -2176,6 +2198,31 @@ async def project_where(req: web.Request) -> web.Response:
                               "mine": bool(who and who[0] == req[K_SESS].gh_id), "creator": who[1] if who else None})
 
 
+DEVICE_TARGET_RE = re.compile(r"^device:(\d+)$")
+
+
+async def api_me_app_target(req: web.Request) -> web.Response:
+    """Faza 3.1: where the owner wants this service to run. A recorded choice only — nothing reads
+    it yet outside this page, so it can't change how or where any service actually deploys."""
+    return web.json_response({"target": req.app[K_GROUPS].target(req.match_info["app"])})
+
+
+async def api_me_app_target_set(req: web.Request) -> web.Response:
+    app_name = req.match_info["app"]
+    owner = req.app[K_GROUPS].creators().get(app_name)
+    if not owner or owner[0] != req[K_SESS].gh_id:
+        raise jerr(web.HTTPForbidden, "not_owner")
+    target = str((await _json(req)).get("target", ""))
+    if target != "server":
+        m = DEVICE_TARGET_RE.match(target)
+        dev = req.app[K_DEVICES].get(int(m.group(1))) if m else None
+        if not dev or dev["gh_id"] != req[K_SESS].gh_id or dev["status"] != "connected":
+            raise jerr(web.HTTPBadRequest, "target")
+    req.app[K_GROUPS].set_target(app_name, target)
+    audit(req, "app.target", app_name, target)
+    return web.json_response({"ok": True})
+
+
 async def project_rename(req: web.Request) -> web.Response:
     p = _project(req, manage=True)
     name = _name(await _json(req))
@@ -2500,6 +2547,8 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/projects/place", projects_place)
     r.add_get("/api/projects/{pid:[0-9]+}", project_get)
     r.add_get("/api/projects/where", project_where)
+    r.add_get("/api/me/apps/{app:[a-z][a-z0-9-]{2,31}}/target", api_me_app_target)
+    r.add_post("/api/me/apps/{app:[a-z][a-z0-9-]{2,31}}/target", api_me_app_target_set)
     r.add_route("*", "/mcp", api_mcp)
     r.add_get("/api/me/mcp-tokens", api_mcp_tokens)
     r.add_post("/api/me/mcp-tokens", api_mcp_token_create)
@@ -2532,6 +2581,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/me/devices/{id:[0-9]+}/token", api_me_device_token)
     r.add_post("/api/me/devices/{id:[0-9]+}/delete", api_me_device_delete)
     r.add_post("/api/me/devices/{id:[0-9]+}/retry-docker", api_me_device_retry_docker)
+    r.add_post("/api/me/devices/{id:[0-9]+}/deploy", api_me_device_deploy)
     r.add_get("/api/admin/devices", admin_devices)
     r.add_post("/api/admin/devices/{id:[0-9]+}/delete", admin_device_delete)
     r.add_post("/api/device/heartbeat", api_device_heartbeat)

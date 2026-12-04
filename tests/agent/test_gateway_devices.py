@@ -103,3 +103,5 @@ def test_queue_command_is_a_fixed_menu_for_the_owner_only(tmp_path):
     assert d.queue_command(rid, DEV, "docker.install")
     assert d.take_command(rid) == {"verb": "docker.install"}
     assert d.take_command(rid) is None  # runs at most once
+    assert d.queue_command(rid, DEV, "project.deploy", {"repo": "https://github.com/a/b", "branch": "main"})
+    assert d.take_command(rid) == {"verb": "project.deploy", "args": {"repo": "https://github.com/a/b", "branch": "main"}}

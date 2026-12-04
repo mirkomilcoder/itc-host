@@ -32,6 +32,33 @@
     return @{ installed = $true; running = $false; error = $msg }
   }
 
+  function Deploy-Project($repo, $branch) {
+    # shortcut: only Dockerfile repos run here — no framework auto-detection (that's engine.py,
+    # server-side only); the app's real port isn't known so it's published with an ephemeral one.
+    $name = (($repo.TrimEnd('/') -split '/')[-1] -replace '\.git$', '').ToLower() -replace '[^a-z0-9-]+', '-'
+    $name = $name.Trim('-'); if (-not $name) { $name = 'app' }; if ($name.Length -gt 40) { $name = $name.Substring(0, 40) }
+    $appsDir = Join-Path $HOME '.itc-host\apps'
+    New-Item -ItemType Directory -Force -Path $appsDir | Out-Null
+    $path = Join-Path $appsDir $name
+    $ErrorActionPreference = 'Continue'
+    if (Test-Path (Join-Path $path '.git')) {
+      & git -C $path fetch --depth 1 origin $branch 2>&1 | Out-Null
+      if ($LASTEXITCODE -eq 0) { & git -C $path reset --hard "origin/$branch" 2>&1 | Out-Null }
+    } else {
+      & git clone --branch $branch --depth 1 $repo $path 2>&1 | Out-Null
+    }
+    if ($LASTEXITCODE -ne 0) { return "git xatosi (chiqish kodi $LASTEXITCODE)" }
+    if (-not (Test-Path (Join-Path $path 'Dockerfile'))) { return "Bu repoda Dockerfile topilmadi - hozircha faqat Dockerfile bo'lgan loyihalar qurilmada ishga tushadi." }
+    $container = "itc-device-$name"
+    $buildOut = (& docker build -t $container $path 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { return "docker build xatosi: $($buildOut.Substring([Math]::Max(0, $buildOut.Length - 300)))" }
+    & docker rm -f $container 2>&1 | Out-Null
+    $runOut = (& docker run -d -P --restart unless-stopped --name $container $container 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { return "docker run xatosi: $($runOut.Substring([Math]::Max(0, $runOut.Length - 300)))" }
+    $ports = (& docker port $container 2>&1 | Out-String).Trim()
+    return "$name ishga tushdi. Portlar: $(if ($ports) { $ports } else { 'aniqlanmadi' })"
+  }
+
   $os = (Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue).Caption
   if (-not $os) { $os = [Environment]::OSVersion.VersionString }
   Write-Host "ITC Host device agent: $env:COMPUTERNAME -> $server"
@@ -50,6 +77,11 @@
       if (-not $told) { Write-Host "Ulandi. Panelda qurilma «Ulangan» bo'ladi. Oynani yopmang (Ctrl+C - to'xtatish)." -ForegroundColor Green; $told = $true }
       # the server's one command (docker.install): Windows has no unattended install, so point at the download
       if ($reply.cmd -and $reply.cmd.verb -eq 'docker.install') { Write-Host "Server Docker'ni qayta o'rnatishni so'radi. Docker Desktop'ni o'rnating: https://www.docker.com/products/docker-desktop" -ForegroundColor Yellow }
+      elseif ($reply.cmd -and $reply.cmd.verb -eq 'project.deploy') {
+        $a = $reply.cmd.args
+        Write-Host "Loyihani deploy qilish so'raldi: $($a.repo) ($($a.branch))"
+        Write-Host (Deploy-Project $a.repo $a.branch)
+      }
       $docker = Get-DockerState
     } catch {
       $code = 0
