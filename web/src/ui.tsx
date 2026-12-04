@@ -1,6 +1,7 @@
 import { Component, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Inbox, X, type LucideIcon } from 'lucide-react';
+import { bytes, type Memory, type MemPart } from './data';
 
 /** Copy text; `copied` holds it for a moment so the button can show a ✓. */
 export function useCopy(ms = 1400): [string, (text: string) => void] {
@@ -312,3 +313,38 @@ export function NumInput({ id, value, onChange, min, max, className = 'input', s
 
 /** True when every value is a real number inside its range (see NumInput). */
 export const numOk = (...vals: [number, number?, number?][]) => vals.every(([v, lo, hi]) => Number.isFinite(v) && (lo == null || v >= lo) && (hi == null || v <= hi));
+
+/* RAM + SWAP bar: one segment per storage sized by its capacity; solid = used, tint = free.
+   SWAP's used part is striped — it lives on disk, it is not RAM. */
+export function MemBar({ m }: { m: Memory }) {
+  const seg = (kind: 'ram' | 'swap', p: MemPart, grow: number) => (
+    <span className={`membar-seg membar-${kind}`} style={{ flexGrow: grow }} title={`${kind.toUpperCase()} ${p.pct.toFixed(0)}% · ${bytes(p.used)} / ${bytes(p.total)}`}>
+      <i style={{ width: `${Math.min(100, Math.max(0, p.pct))}%` }} />
+    </span>
+  );
+  return (
+    <span className="membar" role="img" aria-label={`RAM ${m.ram.pct.toFixed(0)}%${m.hasSwap ? `, SWAP ${m.swap.pct.toFixed(0)}%` : ''}`}>
+      {seg('ram', m.ram, m.hasSwap ? m.ramShare : 100)}
+      {m.hasSwap && seg('swap', m.swap, 100 - m.ramShare)}
+    </span>
+  );
+}
+
+/** Band / Bo'sh / Jami for RAM and SWAP. */
+export function MemTable({ m }: { m: Memory }) {
+  const row = (name: string, kind: 'ram' | 'swap', p: MemPart) => (
+    <>
+      <span className="memtable-name"><b className={`memtable-sw membar-${kind}`} />{name}</span>
+      <span>{bytes(p.used)}</span><span>{bytes(p.free)}</span><span>{bytes(p.total)}</span>
+    </>
+  );
+  return (
+    <div className="memtable">
+      <span className="memtable-h" /><span className="memtable-h">Band</span><span className="memtable-h">Bo'sh</span><span className="memtable-h">Jami</span>
+      {row('RAM', 'ram', m.ram)}
+      {m.hasSwap ? row('SWAP', 'swap', m.swap) : (
+        <><span className="memtable-name dim">SWAP</span><span className="memtable-off">{m.swapKnown ? "o'chirilgan" : '—'}</span></>
+      )}
+    </div>
+  );
+}

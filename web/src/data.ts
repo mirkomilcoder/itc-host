@@ -118,3 +118,35 @@ export function ramText(m: { mem_total: number; mem_installed?: number | null } 
   const gb = inst / 1024 ** 3;
   return `${Number.isInteger(gb) ? gb : gb.toFixed(1)} GB (${bytes(m.mem_total)} ishlatsa bo'ladi)`;
 }
+
+/* ---------- RAM + SWAP as one memory capacity ---------- */
+
+export interface MemPart { total: number; used: number; free: number; pct: number }
+export interface Memory {
+  ram: MemPart; swap: MemPart;
+  total: number; used: number; free: number; pct: number; // RAM + SWAP combined
+  ramShare: number; // RAM's share of the capacity (bar segment width), 0..100
+  hasSwap: boolean;
+  swapKnown: boolean; // false while an older agent does not report swap_total yet
+}
+
+const fin = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+function memPart(total: unknown, used: unknown): MemPart {
+  const t = fin(total), u = Math.min(fin(used), t);
+  return { total: t, used: u, free: t - u, pct: t > 0 ? (u / t) * 100 : 0 };
+}
+
+/** null when RAM figures are missing — show "—", never a made-up 0 GB. No NaN / Infinity. */
+export function memory(m: { mem_total?: number | null; mem_used?: number | null; swap_total?: number | null; swap_used?: number | null } | null | undefined): Memory | null {
+  if (!m || !(fin(m.mem_total) > 0)) return null;
+  const ram = memPart(m.mem_total, m.mem_used);
+  const swapKnown = typeof m.swap_total === 'number' && Number.isFinite(m.swap_total);
+  const swap = memPart(swapKnown ? m.swap_total : 0, m.swap_used);
+  const total = ram.total + swap.total, used = ram.used + swap.used;
+  return {
+    ram, swap, total, used, free: total - used,
+    pct: total > 0 ? (used / total) * 100 : 0,
+    ramShare: total > 0 ? (ram.total / total) * 100 : 100,
+    hasSwap: swap.total > 0, swapKnown,
+  };
+}

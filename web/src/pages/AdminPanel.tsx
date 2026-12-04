@@ -1,13 +1,13 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Activity, AlertTriangle, BellRing, Bot, Cloud, CloudOff, Cpu, Database, FolderKanban, Globe, HardDrive, KeyRound, Lock, LogOut, MemoryStick,
   MonitorSmartphone, Network, Plus, ScrollText, Server, ShieldAlert, ShieldCheck, UserCog, UserX, Users, type LucideIcon,
 } from 'lucide-react';
 import { post, type App, type AuditRow, type Database as Db, type Developer, type Status } from '../api';
 import { useCan, useSession } from '../App';
-import { ago, bytes, clock, useData } from '../data';
+import { ago, bytes, clock, memory, useData } from '../data';
 import { memText } from '../plans';
-import { Empty, ErrorBox, navigate, SkelRows } from '../ui';
+import { Empty, ErrorBox, MemBar, navigate, SkelRows } from '../ui';
 import { DpHead, Meter, Pill } from './DevPanel';
 import Team from './Team';
 
@@ -55,13 +55,14 @@ function ScoreRing({ score, label, size = 112 }: { score: number | null; label: 
   );
 }
 
-function Kpi({ icon: Icon, label, value, sub, pct, to }: { icon: LucideIcon; label: string; value: string; sub?: string; pct?: number | null; to?: string }) {
+function Kpi({ icon: Icon, label, value, sub, sub2, pct, bar, to }: { icon: LucideIcon; label: string; value: string; sub?: string; sub2?: string; pct?: number | null; bar?: ReactNode; to?: string }) {
   const body = (
     <>
       <div className="ad-kpi-top"><span className="ad-kpi-ico"><Icon size={17} strokeWidth={1.8} /></span><span>{label}</span></div>
       <b>{value}</b>
-      {pct != null ? <Meter pct={pct} tone={pctTone(pct)} /> : null}
+      {bar ?? (pct != null ? <Meter pct={pct} tone={pctTone(pct)} /> : null)}
       {sub && <small>{sub}</small>}
+      {sub2 && <small>{sub2}</small>}
     </>
   );
   return to ? <button className="dp-card ad-kpi" onClick={() => navigate(to)}>{body}</button> : <div className="dp-card ad-kpi">{body}</div>;
@@ -78,6 +79,7 @@ export function AdminOverview() {
   const audit = useData<{ audit: AuditRow[] }>(can('audit') ? '/api/admin/audit' : null, { n: 8 }, 30000);
   const sec = useData<Security>(can('sessions') ? '/api/admin/security' : null, undefined, 60000);
   const s = st.data; const m = s?.metrics;
+  const mem = memory(m);
   const list = apps.data?.apps ?? [];
   const running = list.filter((a) => a.stats).length;
   const failed = list.filter((a) => !a.stats && a.last_deploy?.state === 'failed');
@@ -137,7 +139,10 @@ export function AdminOverview() {
         <Kpi icon={Database} label="Bazalar" value={dbs.data ? String(dbList.length) : '—'} to="/admin/databases"
           sub={dbs.data ? `${dbList.filter((d) => d.state === 'running').length} ishlayapti` : ''} />
         <Kpi icon={Cpu} label="Protsessor" value={m?.cpu != null ? `${m.cpu.toFixed(0)}%` : '—'} pct={m?.cpu} sub={m ? `${m.cores} yadro${m.temp ? ` · ${m.temp.toFixed(0)}°C` : ''}` : ''} />
-        <Kpi icon={MemoryStick} label="Xotira" value={m?.mem != null ? `${m.mem.toFixed(0)}%` : '—'} pct={m?.mem} sub={m ? `${bytes(m.mem_used)} / ${bytes(m.mem_total)}` : ''} />
+        <Kpi icon={MemoryStick} label={mem?.hasSwap ? 'Xotira (RAM + SWAP)' : 'Xotira'} value={mem ? `${mem.pct.toFixed(0)}%` : '—'}
+          bar={mem ? <MemBar m={mem} /> : undefined}
+          sub={mem ? `RAM ${bytes(mem.ram.used)} / ${bytes(mem.ram.total)}` : ''}
+          sub2={mem ? (mem.hasSwap ? `SWAP ${bytes(mem.swap.used)} / ${bytes(mem.swap.total)}` : mem.swapKnown ? "SWAP o'chirilgan" : `SWAP ${bytes(mem.swap.used)}`) : ''} />
         <Kpi icon={HardDrive} label="Disk" value={m?.disk != null ? `${m.disk.toFixed(0)}%` : '—'} pct={m?.disk} sub={s ? s.hostname : ''} />
       </div>
 

@@ -1,7 +1,7 @@
 import { ExternalLink, Globe, Layers, Server, Users } from 'lucide-react';
 import type { App, MemberRole } from '../api';
 import { useSession } from '../App';
-import { bytes, duration, useData } from '../data';
+import { bytes, duration, memory, useData } from '../data';
 import { Empty, ErrorBox, navigate, SkelRows } from '../ui';
 
 /** Page title block of the developer panel (design: 28px title, one line of help, actions on the right). */
@@ -72,7 +72,7 @@ export function DevDomains() {
   );
 }
 
-interface MyServer { hostname: string; os: string; uptime: number; health: 'ok' | 'warn' | 'crit'; metrics: { cpu: number | null; mem: number | null; disk: number | null; cores: number; mem_total: number; mem_used: number; load1: number | null } }
+interface MyServer { hostname: string; os: string; uptime: number; health: 'ok' | 'warn' | 'crit'; metrics: { cpu: number | null; mem: number | null; disk: number | null; cores: number; mem_total: number; mem_used: number; load1: number | null; swap_total?: number | null; swap_used?: number | null } }
 
 /** "Mening serverim": the machine the developer's services run on, and their share of it. */
 export function DevServer() {
@@ -80,6 +80,7 @@ export function DevServer() {
   const srv = useData<MyServer>('/api/me/server', undefined, 15000);
   const apps = useData<{ apps: App[] }>('/api/v1/apps', undefined, 20000);
   const m = srv.data?.metrics;
+  const mem = memory(m);
   const mine = (apps.data?.apps ?? []).filter((a) => !a.my_role || a.my_role === 'owner');
   const myMem = mine.reduce((s, a) => s + a.mem_mb, 0) * 1024 ** 2;
   const total = m?.mem_total ?? 0;
@@ -98,7 +99,7 @@ export function DevServer() {
       {srv.error && <ErrorBox error={srv.error} onRetry={srv.reload} />}
       <div className="dp-stats">
         <div className="dp-card dp-stat"><span>Protsessor</span><b>{m ? `${m.cores} yadro` : '—'}</b><small>yuklama {m?.cpu != null ? `${m.cpu.toFixed(0)}%` : '—'}</small></div>
-        <div className="dp-card dp-stat"><span>Xotira</span><b>{m ? bytes(m.mem_total) : '—'}</b><small>band {m?.mem != null ? `${m.mem.toFixed(0)}%` : '—'}</small></div>
+        <div className="dp-card dp-stat"><span>Xotira</span><b>{mem ? bytes(mem.total) : '—'}</b><small>{mem?.hasSwap ? `RAM ${bytes(mem.ram.total)} + SWAP ${bytes(mem.swap.total)} · ` : ''}band {mem ? `${mem.pct.toFixed(0)}%` : '—'}</small></div>
         <div className="dp-card dp-stat"><span>Disk</span><b>{m?.disk != null ? `${m.disk.toFixed(0)}%` : '—'}</b><small>band</small></div>
         <div className="dp-card dp-stat"><span>Ishlab turibdi</span><b>{srv.data ? duration(srv.data.uptime) : '—'}</b><small>oxirgi qayta yuklashdan beri</small></div>
       </div>

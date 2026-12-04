@@ -92,7 +92,7 @@ export interface Check { id: string; severity: 'ok' | 'warn' | 'crit' | 'info'; 
 export interface Status {
   hostname: string; brand: string; domain: string; uptime: number; os: string; ip: string; tailscale_ip: string | null;
   score: number; status: string; telegram: boolean; mode?: string;
-  metrics: { cpu: number | null; mem: number | null; disk: number | null; load1: number | null; rx_bps: number | null; tx_bps: number | null; temp: number | null; cores: number; mem_total: number; mem_used: number; mem_installed?: number | null; swap_used: number };
+  metrics: { cpu: number | null; mem: number | null; disk: number | null; load1: number | null; rx_bps: number | null; tx_bps: number | null; temp: number | null; cores: number; mem_total: number; mem_used: number; mem_installed?: number | null; swap_used: number; swap_total?: number };
   checks: Check[];
 }
 export type Series = [number, number][];

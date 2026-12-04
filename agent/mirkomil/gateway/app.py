@@ -1780,7 +1780,7 @@ async def api_me_server(req: web.Request) -> web.Response:
     checks = st.get("checks") or []
     worst = "crit" if any(c.get("severity") == "crit" for c in checks) else \
         "warn" if any(c.get("severity") == "warn" for c in checks) else "ok"
-    keep = ("cpu", "mem", "disk", "cores", "mem_total", "mem_used", "mem_installed", "load1")
+    keep = ("cpu", "mem", "disk", "cores", "mem_total", "mem_used", "mem_installed", "load1", "swap_total", "swap_used")
     return web.json_response({"hostname": st.get("hostname", ""), "os": st.get("os", ""), "uptime": st.get("uptime", 0),
                               "health": worst, "metrics": {k: m.get(k) for k in keep}})
 

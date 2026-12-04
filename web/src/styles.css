@@ -1,6 +1,7 @@
 /* ITC-HOST design tokens: dark first, one violet accent, color reserved for status.
    Depth comes from surface lightness, not shadows. Light mode is its own palette, not an inversion. */
 :root, [data-theme='dark'] {
+  --ram: #3B82F6; --swap: #F472B6;
   color-scheme: dark;
   --bg: #0A0A0D; --side: #0A0A0D; --card: #111116; --card-2: #15151B; --pop: #16161C; --inset: #0E0E12;
   --hover: #17171D; --sel: #1E1E26; --line: #212129; --line-2: #2E2E38;
@@ -19,6 +20,7 @@
   --frame: #1C1C23; --btn: #15151B; --btn-line: #2A2A33; --nav-on: #17171D; --av: #2B2346; --tile: #1A1A21; --tile-line: #26262F; --bar: #1E1E26;
 }
 [data-theme='light'] {
+  --ram: #2563EB; --swap: #DB2777;
   color-scheme: light;
   --bg: #FAFAFB; --side: #F7F7F9; --card: #FFFFFF; --card-2: #F6F6F8; --pop: #FFFFFF; --inset: #FFFFFF;
   --hover: #F1F1F4; --sel: #ECECF1; --line: #E4E4EA; --line-2: #D4D4DC;
@@ -703,3 +705,17 @@ select.pv-env { cursor: pointer; }
   background: var(--accent); animation: navbar .28s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes navbar { from { transform: scaleY(0); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .nav-item[aria-current='page']::before { animation: none; } }
+
+/* RAM + SWAP memory bar and breakdown (ui.tsx MemBar / MemTable) */
+.membar { display: flex; gap: 3px; height: 8px; width: 100%; }
+.membar-ram { --c: var(--ram); }
+.membar-swap { --c: var(--swap); }
+.membar-seg { display: block; min-width: 6px; flex-basis: 0; border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--c) 22%, var(--bar)); }
+.membar-seg i { display: block; height: 100%; border-radius: 8px; background: var(--c); transition: width .6s cubic-bezier(.2, .8, .2, 1); }
+.membar-swap i { background: repeating-linear-gradient(135deg, var(--c) 0 4px, color-mix(in srgb, var(--c) 60%, transparent) 4px 7px); }
+.memtable { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, auto); column-gap: 14px; row-gap: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.memtable-h { font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
+.memtable-name { display: inline-flex; align-items: center; gap: 6px; text-align: left; font-weight: 600; color: var(--text); }
+.memtable-name.dim { color: var(--dim); }
+.memtable-sw { display: inline-block; width: 9px; height: 9px; border-radius: 3px; background: var(--c); }
+.memtable-off { grid-column: span 3; color: var(--dim); }
