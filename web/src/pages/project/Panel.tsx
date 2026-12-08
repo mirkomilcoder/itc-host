@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, FileText, Rocket, Undo2, XCircle } from 'lucide-react';
+import { CheckCircle2, FileText, Rocket, Square, Undo2, XCircle } from 'lucide-react';
 import type { App } from '../../api';
 import { ago, useData } from '../../data';
 import { Empty, Sparkline } from '../../ui';
@@ -39,6 +39,7 @@ export function PanelDeploys({ c }: { c: ProjectCtx }) {
             </div>
             {on && <div className="svp-dep-foot ok"><CheckCircle2 size={15} />Deploy muvaffaqiyatli · hozir shu versiya ishlayapti</div>}
             {bad && d.error && <div className="svp-dep-foot bad"><XCircle size={15} /><span className="truncate">{d.error}</span></div>}
+            {stopped && d.error && <div className="svp-dep-foot"><Square size={15} /><span className="truncate">{d.error}</span></div>}
           </div>
         );
       })}

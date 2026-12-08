@@ -143,3 +143,31 @@ def test_autodeploy_does_not_restart_a_stopped_commit(apps, monkeypatch):
     head["sha"] = "d" * 40  # a new push deploys again
     api_apps._polled.clear()
     assert api_apps.autodeploy_tick(state) == ["shop"]
+
+
+def test_no_restart_while_a_deploy_swaps_containers(apps, monkeypatch):
+    _status(apps, SPEC["deploy_id"], "running", step="health")
+    (apps / "shop" / "current.json").write_text(json.dumps({"container": "mk-shop-old"}))
+    ran = []
+    monkeypatch.setattr(helper, "_run", lambda argv, timeout=60: ran.append(argv) or "")
+    monkeypatch.setattr(helper, "_active_deploy_units", lambda: {"mk-deploy-shop-ab12.service"})
+    with pytest.raises(helper.VerbError, match="almashtirmoqda"):
+        helper.v_app_control({"app": "shop", "op": "restart"})
+    helper.v_app_control({"app": "shop", "op": "stop"})  # stopping is always allowed
+    _status(apps, SPEC["deploy_id"], "running", step="build")  # still building: the live one may restart
+    helper.v_app_control({"app": "shop", "op": "restart"})
+    assert ran == [["docker", "stop", "mk-shop-old"], ["docker", "restart", "mk-shop-old"]]
+
+
+def test_delete_stops_a_running_deploy_first(apps, monkeypatch):
+    calls = []
+    monkeypatch.setattr(helper, "_active_deploy_units", lambda: {"mk-deploy-shop-ab12.service", "mk-deploy-shop-x-cd34.service"})
+    monkeypatch.setattr(helper.subprocess, "run", lambda argv, **k: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    monkeypatch.setattr(engine, "app_containers", lambda app: [])
+    monkeypatch.setattr(engine, "load_routes", lambda: {})
+    monkeypatch.setattr(helper, "sync_tunnel_quietly", lambda: "off")
+    import mirkomil.cloudflare as cf
+    monkeypatch.setattr(cf, "forget_app", lambda app: None)
+    assert helper.v_app_delete({"app": "shop"}) == "deleted"
+    assert ["systemctl", "stop", "mk-deploy-shop-ab12.service"] in calls
+    assert ["systemctl", "stop", "mk-deploy-shop-x-cd34.service"] not in calls  # another service «shop-x»

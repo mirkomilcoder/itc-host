@@ -337,10 +337,34 @@ def v_app_env_get(a: dict[str, Any]) -> Any:
     return engine.read_env(_app(a))
 
 
+SWAP_STEPS = ("start", "health", "switch")  # a deploy is starting the new container / moving traffic
+
+
+def _swapping(app: str) -> bool:
+    """A live deploy of this app is past the build and swapping containers right now."""
+    from .paas import engine
+    ddir = engine.app_dir(app) / "deploys"
+    try:
+        ids = sorted((x.name for x in ddir.iterdir() if engine.DEPLOY_RE.match(x.name)), reverse=True)[:3]
+    except OSError:
+        return False
+    for did in ids:
+        try:
+            st = json.loads((ddir / did / "status.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if st.get("state") == "running" and st.get("step") in SWAP_STEPS and deploy_unit(app, did) in _active_deploy_units():
+            return True
+    return False
+
+
 def v_app_control(a: dict[str, Any]) -> Any:
     app, op = _app(a), str(a.get("op", ""))
     if op not in ("start", "stop", "restart"):
         raise VerbError("op: start | stop | restart")
+    # starting the old container while a deploy brings up the new one would run a bot (or a disk) twice
+    if op in ("start", "restart") and _swapping(app):
+        raise VerbError("deploy hozir versiyalarni almashtirmoqda — bir necha soniyadan keyin qayta urinib ko'ring")
     _run(["docker", op, _current(app)["container"]], timeout=90)
     return op
 
@@ -381,6 +405,10 @@ def v_app_files_write(a: dict[str, Any]) -> Any:
 def v_app_delete(a: dict[str, Any]) -> Any:
     from .paas import engine
     app = _app(a)
+    # a deploy still running would bring the container and the route back after the delete: stop it first
+    for unit in sorted(_active_deploy_units()):
+        if unit.startswith(f"mk-deploy-{app}-") and re.fullmatch(r"[a-f0-9]{4}\.service", unit[len(f"mk-deploy-{app}-"):]):
+            subprocess.run(["systemctl", "stop", unit], capture_output=True, timeout=180)
     for name in engine.app_containers(app):
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
     from . import cloudflare

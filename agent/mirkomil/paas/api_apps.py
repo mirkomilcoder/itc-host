@@ -37,6 +37,10 @@ TYPES = (None, "dockerfile", "django", "fastapi", "flask", "bot", "node", "spa",
 DEPLOY_KEYS = ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "node_version", "volume", "health_path")
 
 
+# per-service keys in the kv table ("<key>:<service>"), cleared when the service is deleted
+APP_KV_KEYS = ("cancel_skip", "deploy_seen", "hook_log", "hook_pending", "svc_manual_stop", "svc_state", "watch_skip")
+
+
 def deploy_args(row: dict[str, Any]) -> dict[str, Any]:
     return {k: row.get(k) for k in DEPLOY_KEYS}
 
@@ -645,6 +649,8 @@ def register(api: Any, state: Any) -> None:
         await h("app.delete", {"app": a["name"]}, timeout=300)
         db.conn.execute("DELETE FROM apps WHERE name = ?", (a["name"],))
         db.conn.execute("DELETE FROM app_members WHERE app = ?", (a["name"],))
+        # its alerts, webhook queue and skip marks must not carry over to a new service with the same name
+        db.conn.executemany("DELETE FROM kv WHERE k = ?", [(f"{k}:{a['name']}",) for k in APP_KV_KEYS])
         db.add_event("action", "warn", f"Ilova o'chirildi: {a['name']}", check_id=f"app:{a['name']}", actor=p.user)
         return {"deleted": a["name"]}
 
