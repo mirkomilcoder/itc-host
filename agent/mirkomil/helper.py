@@ -19,6 +19,7 @@ import re
 import socket
 import socketserver
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -185,6 +186,65 @@ def _current(app: str) -> dict[str, Any]:
         raise VerbError("app is not deployed yet")
 
 
+DEPLOY_MAX_S = 3600  # a deploy job running longer than this is stopped (SIGTERM → it undoes itself)
+STALE_GRACE_S = 30  # status.json is written by the job itself: give a just-started unit time to show up
+
+
+def deploy_unit(app: str, deploy_id: str) -> str:
+    return f"mk-deploy-{app}-{deploy_id[-4:]}.service"
+
+
+def _active_deploy_units() -> set[str]:
+    out = subprocess.run(["systemctl", "list-units", "--state=activating,active,deactivating", "--no-legend",
+                          "--plain", "mk-deploy-*"], capture_output=True, text=True, timeout=30).stdout
+    return {line.split()[0] for line in out.splitlines() if line.split()}
+
+
+def reap_stale_deploys(apps: list[str] | None = None) -> list[str]:
+    """A deploy whose job is gone (server restart, OOM kill, update of the agent) would show «BUILD» forever
+    and block auto-deploy and webhooks. Close such statuses; the running version was never touched by a
+    job that died before the switch, and one that died after it already wrote current.json."""
+    from .paas import engine
+    names = apps if apps is not None else [d.name for d in engine.APPS.iterdir() if engine.APP_RE.match(d.name)] \
+        if engine.APPS.is_dir() else []
+    active = None
+    closed = []
+    now = int(time.time())
+    for app in names:
+        ddir = engine.app_dir(app) / "deploys"
+        try:
+            ids = sorted((x.name for x in ddir.iterdir() if engine.DEPLOY_RE.match(x.name)), reverse=True)[:30]
+        except OSError:
+            continue
+        for did in ids:
+            f = ddir / did / "status.json"
+            try:
+                st = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if st.get("state") != "running" or now - int(st.get("started") or 0) < STALE_GRACE_S:
+                continue
+            if active is None:
+                active = _active_deploy_units()
+            if deploy_unit(app, did) in active:
+                continue
+            st.update(state="failed", finished=now,
+                      error="deploy jarayoni kutilmaganda to'xtadi (server qayta ishga tushgan yoki xotira yetmagan "
+                            "bo'lishi mumkin) — qayta Deploy bosing")
+            engine.write_shared(f, json.dumps(st))
+            try:
+                with open(ddir / did / "log", "a", encoding="utf-8") as lf:
+                    lf.write("\n✗ Deploy jarayoni kutilmaganda to'xtadi — holat yopildi\n")
+            except OSError:
+                pass
+            closed.append(f"{app}/{did}")
+    return closed
+
+
+def v_app_deploy_reap(_a: dict[str, Any]) -> Any:
+    return reap_stale_deploys()
+
+
 def v_app_deploy(a: dict[str, Any]) -> Any:
     """Validate, write the spec, start the deploy as its own low-priority systemd job."""
     from .paas import engine
@@ -193,6 +253,7 @@ def v_app_deploy(a: dict[str, Any]) -> Any:
         spec = engine.validate_spec(a)
     except engine.DeployError as e:
         raise VerbError(str(e))
+    reap_stale_deploys([spec["app"]])
     running = subprocess.run(["systemctl", "list-units", "--state=activating,active", "--no-legend", "--plain",
                               f"mk-deploy-{spec['app']}-*"], capture_output=True, text=True).stdout.strip()
     if running:
@@ -200,12 +261,50 @@ def v_app_deploy(a: dict[str, Any]) -> Any:
     ddir = engine.ensure_dir(engine.app_dir(spec["app"]) / "deploys" / spec["deploy_id"])
     engine.ensure_dir(engine.app_dir(spec["app"]) / "deploys")
     engine.write_shared(ddir / "spec.json", json.dumps(spec))
-    unit = f"mk-deploy-{spec['app']}-{spec['deploy_id'][-4:]}"
+    unit = deploy_unit(spec["app"], spec["deploy_id"])
     _run(["systemd-run", f"--unit={unit}", "--collect", "--no-block", "--quiet",
+          f"--property=RuntimeMaxSec={DEPLOY_MAX_S}", "--property=KillMode=mixed", "--property=TimeoutStopSec=120",
           "--property=Nice=10", "--property=CPUWeight=50", "--property=IOWeight=50",
           "--setenv=PYTHONPATH=/opt/mirkomil/src/agent", "--setenv=PYTHONDONTWRITEBYTECODE=1",
           "/usr/bin/python3", "-m", "mirkomil", "deploy", str(ddir / "spec.json")])
     return {"deploy_id": spec["deploy_id"]}
+
+
+def v_app_deploy_cancel(a: dict[str, Any]) -> Any:
+    """Stop a running deploy: SIGTERM to the job's main process. The job itself undoes what it started
+    (the old version keeps running). Once traffic has moved to the new version it finishes instead."""
+    from .paas import engine
+    app, did = _app(a), str(a.get("deploy_id", ""))
+    if not engine.DEPLOY_RE.match(did):
+        raise VerbError("deploy id noto'g'ri")
+    ddir = engine.app_dir(app) / "deploys" / did
+
+    def status() -> dict[str, Any]:
+        try:
+            return json.loads((ddir / "status.json").read_text())
+        except (OSError, ValueError):
+            raise VerbError("deploy topilmadi")
+
+    st = status()
+    if st.get("state") != "running":
+        raise VerbError("bu deploy allaqachon tugagan")
+    if st.get("step") == "switch":
+        raise VerbError("deploy oxirgi bosqichda (trafik yangi versiyaga o'tmoqda) — bir necha soniyada o'zi tugaydi")
+    by = re.sub(r"[^A-Za-z0-9_.-]", "", str(a.get("by", "")))[:40]
+    unit = deploy_unit(app, did)
+    active = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True).stdout.strip()
+    engine.write_shared(ddir / "cancel.json", json.dumps({"by": by, "ts": int(time.time())}))
+    if active in ("active", "activating", "reloading"):
+        _run(["systemctl", "kill", "--kill-whom=main", "--signal=SIGTERM", unit])
+        return {"state": "cancelling"}
+    # no job behind it (killed, or the server restarted mid-deploy): the status is stale — close it
+    st = status()
+    if st.get("state") != "running":
+        return {"state": st.get("state")}
+    st.update(state="cancelled", finished=int(time.time()),
+              error=f"deploy to'xtatildi (@{by})" if by else "deploy to'xtatildi")
+    engine.write_shared(ddir / "status.json", json.dumps(st))
+    return {"state": "cancelled"}
 
 
 def v_app_env_set(a: dict[str, Any]) -> Any:
@@ -695,6 +794,8 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "app.sqlite": v_app_sqlite,
     "app.sqlite.query": v_app_sqlite_query,
     "app.deploy": v_app_deploy,
+    "app.deploy.cancel": v_app_deploy_cancel,
+    "app.deploy.reap": v_app_deploy_reap,
     "app.env.set": v_app_env_set,
     "app.env.keys": v_app_env_keys,
     "app.env.get": v_app_env_get,

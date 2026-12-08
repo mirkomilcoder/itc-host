@@ -9,8 +9,20 @@ export function deployState(d: Pick<Deploy, 'state'>): { tone: Tone; label: stri
     case 'running': return { tone: 'warn', label: 'Yig\'ilmoqda', key: 'building' };
     case 'success': return { tone: 'ok', label: 'Tayyor', key: 'success' };
     case 'failed': case 'error': return { tone: 'bad', label: 'Xato', key: 'failed' };
+    case 'cancelled': return { tone: 'mute', label: "To'xtatildi", key: 'cancelled' };
     default: return { tone: 'mute', label: d.state, key: d.state };
   }
+}
+
+const STEP_LABEL: Record<string, string> = {
+  start: 'Boshlanmoqda', rollback: 'Oldingi versiya tayyorlanmoqda', clone: 'Kod yuklanmoqda', detect: 'Loyiha turi aniqlanmoqda',
+  build: "Docker obraz yig'ilmoqda", proxy: 'Router tekshirilmoqda', health: "Sog'liq tekshiruvi", switch: "Trafik yangi versiyaga o'tmoqda",
+};
+/** One line about a deploy for status bars: the error, why it stopped, or the step it is in now. */
+export function deployLine(d: Pick<Deploy, 'state' | 'step' | 'error'>): string {
+  if (d.state === 'running') return `${STEP_LABEL[d.step] || d.step}…`;
+  if (d.state === 'failed' || d.state === 'error' || d.state === 'cancelled') return d.error || '';
+  return d.state === 'success' ? 'Deploy muvaffaqiyatli tugadi' : '';
 }
 
 /** Who/what started a deploy: guardian's poller ("auto"), the GitHub webhook ("github") or a panel user. */

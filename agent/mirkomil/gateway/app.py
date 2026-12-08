@@ -89,6 +89,7 @@ DEV_APP_ACTIONS = {
     ("GET", "files"): "deploy", ("GET", "file"): "deploy", ("POST", "files"): "owner",
     ("GET", "sqlite"): "deploy", ("POST", "sqlite/query"): "owner",
     ("POST", "deploy"): "deploy", ("POST", "control"): "deploy", ("POST", "rollback"): "deploy",
+    ("POST", "deploys/*"): "deploy",  # deploys/<id>/cancel: stop a running deploy
     # their own projects: everything, like a GitHub repo owner
     ("POST", "settings"): "owner", ("POST", "env"): "owner", ("POST", "env/reveal"): "owner",
     ("GET", "webhook"): "owner", ("POST", "webhook"): "owner", ("POST", "webhook/reveal"): "owner",
@@ -1018,6 +1019,9 @@ MCP_TOOLS = [
     _mcp_tool("deploy", "Deploy", "Pull the repository again and deploy. With local=true, deploy the code as edited "
               "with write_file (only while auto-deploy from GitHub is off).", "deploy", "deploy",
               {**_SVC, "local": {"type": "boolean", "default": False}}, read_only=False),
+    _mcp_tool("cancel_deploy", "Stop a running deploy", "Stop the deploy that is building now; the version that "
+              "was running before keeps running. Without deploy_id the running one is stopped.", "deploy", "deploy",
+              {**_SVC, "deploy_id": {"type": "string", "default": ""}}, read_only=False),
     _mcp_tool("control", "Start / stop / restart", "Start, stop or restart the running container.", "deploy", "deploy",
               {**_SVC, "op": {"type": "string", "enum": ["start", "stop", "restart"]}}, required=("service", "op"),
               read_only=False),
@@ -1147,6 +1151,14 @@ async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
         if op not in ("start", "stop", "restart"):
             raise McpError("op: start | stop | restart")
         return await _mcp_agent(req, "POST", f"apps/{svc}/control", {"op": op}, timeout=120)
+    if name == "cancel_deploy":
+        did = str(args.get("deploy_id") or "")
+        if not did:
+            deps = (await _mcp_agent(req, "GET", f"apps/{svc}")).get("deploys") or []
+            did = next((d.get("id", "") for d in deps if d.get("state") == "running"), "")
+        if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[a-f0-9]{4}", did):
+            raise McpError("no running deploy" if not did else "deploy_id is not valid")
+        return await _mcp_agent(req, "POST", f"apps/{svc}/deploys/{did}/cancel", {}, timeout=60)
     if name == "rollback":
         return await _mcp_agent(req, "POST", f"apps/{svc}/rollback", {"deploy_id": str(args.get("deploy_id", ""))}, timeout=300)
     if name == "set_variables":

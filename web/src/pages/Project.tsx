@@ -10,7 +10,7 @@ import { ErrorBox, navigate, Skel, SkelRows, useCopy } from '../ui';
 import { useSession } from '../App';
 import { KINDS, kindOf, placeOf, runtimeOf } from './groups';
 import { SubLayout, type SubItem } from './subnav';
-import { deployState, repoShort, repoWeb, shortId, took } from './project/deploy';
+import { deployLine, deployState, repoShort, repoWeb, shortId, took } from './project/deploy';
 import { Flash, Status } from './project/parts';
 import Overview from './project/Overview';
 import Deployments from './project/Deployments';
@@ -20,6 +20,7 @@ import Variables from './project/Variables';
 import ProjectDomains from './project/ProjectDomains';
 import ProjectSettings from './project/ProjectSettings';
 import { PanelDeploys, PanelMetrics } from './project/Panel';
+import StopDeploy from './project/StopDeploy';
 import { memText, planOf } from '../plans';
 
 const ProjectTerminal = lazy(() => import('./ProjectTerminal'));
@@ -51,8 +52,8 @@ function DeployMenu({ disabled, running, act }: { disabled: boolean; running: bo
     const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', off); return () => document.removeEventListener('mousedown', off);
   }, [open]);
-  const item = (op: string, label: string, Icon: typeof Play) => (
-    <button role="menuitem" onClick={() => { setOpen(false); act(op); }}><Icon size={16} />{label}</button>
+  const item = (op: string, label: string, Icon: typeof Play, off = false) => (
+    <button role="menuitem" disabled={off} onClick={() => { setOpen(false); act(op); }}><Icon size={16} />{label}</button>
   );
   return (
     <div className="menu-wrap" ref={ref}>
@@ -61,10 +62,10 @@ function DeployMenu({ disabled, running, act }: { disabled: boolean; running: bo
       </button>
       {open && (
         <div className="menu-pop" role="menu">
-          {item('deploy', "Oxirgi commitni deploy qilish", Rocket)}
-          {item('restart', 'Qayta ishga tushirish', RotateCcw)}
-          {item('stop', "To'xtatish", Square)}
-          {item('start', 'Ishga tushirish', Play)}
+          {item('deploy', running ? 'Deploy allaqachon ketmoqda' : "Oxirgi commitni deploy qilish", Rocket, running)}
+          {item('restart', 'Servisni qayta ishga tushirish', RotateCcw)}
+          {item('stop', "Servisni to'xtatish", Square)}
+          {item('start', 'Servisni ishga tushirish', Play)}
         </div>
       )}
     </div>
@@ -149,8 +150,9 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
     } catch { /* shown in the flash */ }
   }
   const menuAct = (op: string) => {
-    if (op === 'deploy') { deploy(); return; }
-    const label = { restart: 'Qayta ishga tushirish', stop: "To'xtatish", start: 'Ishga tushirish' }[op] || op;
+    if (op === 'deploy') { if (!running) deploy(); return; }
+    if (op === 'stop' && !confirm(`«${name}» servisi to'xtatilsinmi? Sayt yoki bot qayta ishga tushirilmaguncha ishlamaydi.`)) return;
+    const label = { restart: 'Qayta ishga tushirish', stop: "Servisni to'xtatish", start: 'Ishga tushirish' }[op] || op;
     act(label, `/api/v1/apps/${name}/control`, { op }).catch(() => {});
   };
 
@@ -197,14 +199,15 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
             {a?.url && <a href={a.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} />{a.url.replace(/^https?:\/\//, '')}</a>}
           </div>
         </div>
-        {canDeploy && <DeployMenu disabled={!!busy || running || !a} running={running} act={menuAct} />}
+        {ctx && running && <StopDeploy c={ctx} d={latest} size="md" />}
+        {canDeploy && <DeployMenu disabled={!!busy || !a} running={running} act={menuAct} />}
       </header>
 
       {latest && (
         <button className="svc-status" onClick={() => go(`deployments/${latest.id}`)} title="Deployni ochish">
           <Status tone={deployState(latest).tone} label={deployState(latest).label} pulse={running} />
           <span className="mono">{shortId(latest.id)}</span>
-          <span className="grow truncate dim">{latest.state === 'failed' ? latest.error : latest.step}</span>
+          <span className="grow truncate dim">{deployLine(latest)}</span>
           {latest.commit && <span className="chip chip-mute mono"><GitCommitHorizontal size={14} />{latest.commit.slice(0, 7)}</span>}
           <span className="mono dim">{took(latest)}</span>
         </button>
@@ -251,7 +254,8 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
         <span className="svp-ico"><FrameworkLogo type={frameworkOf(a)} size={34} fallback={<K.icon size={20} strokeWidth={1.8} />} /></span>
         <h2 className="truncate">{name}</h2>
         <span className="grow" />
-        {canDeploy && <DeployMenu disabled={!!busy || running || !a} running={running} act={menuAct} />}
+        {ctx && running && <StopDeploy c={ctx} d={latest} size="md" />}
+        {canDeploy && <DeployMenu disabled={!!busy || !a} running={running} act={menuAct} />}
         <button className="btn tb-ico svp-max" aria-label="To'liq sahifada ochish" title="To'liq sahifada ochish" onClick={() => navigate(`${base}/${tab}`)}><Maximize2 size={15} /></button>
         <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={embed.close}><X size={18} /></button>
       </header>

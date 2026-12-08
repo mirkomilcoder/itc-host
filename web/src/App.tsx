@@ -4,7 +4,7 @@ import {
   LogOut, Menu, Monitor, Moon, Plus, Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, Sun, UserCog, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo, type Status } from './api';
-import { bytes, useBusy, useData } from './data';
+import { useBusy, useData } from './data';
 import { startPresence, stopPresence } from './presence';
 import { Link, Logo, navigate, PageBoundary, setThemePref, Skel, usePath, useTheme, type ThemePref } from './ui';
 import Login from './pages/Login';
@@ -96,7 +96,7 @@ function needOf(path: string): Need {
   return path.startsWith('/admin') ? 'super' : path === '/profile' ? null : 'projects';
 }
 const isAdminPath = (p: string) => p === '/admin' || p.startsWith('/admin/');
-const GUIDE = 'https://github.com/mirkomilcoder/itc-host#readme';
+const GUIDE = 'https://github.com/mirkomilcoder/itc-host/blob/main/docs/QOLLANMA.md';
 
 const NO_ACCESS = <div className="empty"><b>Bu bo'limga ruxsatingiz yo'q</b><span>Kerak bo'lsa super admindan huquq so'rang.</span><Link to="/admin">Boshqaruvga</Link></div>;
 
@@ -189,10 +189,6 @@ function AccountMenu({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-function Bar({ pct }: { pct: number | null | undefined }) {
-  return <span className="srv-bar"><span style={{ width: `${Math.max(2, Math.min(100, pct ?? 0))}%` }} /></span>;
-}
-
 function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => void }) {
   const path = usePath();
   const busy = useBusy();
@@ -233,7 +229,6 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
     try { first = !sessionStorage.getItem('itc_landed'); sessionStorage.setItem('itc_landed', '1'); } catch { /* private mode */ }
     if (first || !work) { history.replaceState(null, '', '/admin'); dispatchEvent(new PopStateEvent('popstate')); }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const m = status.data?.metrics;
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
@@ -283,16 +278,6 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
           ))}
         </div>
         <div className="side-pin">
-          {adminView && mon && (
-            <button className="srv-card" onClick={() => { markSeen(warnKey); navigate('/admin/monitoring'); }}>
-              <span className="srv-row"><span>Server</span>
-                <span style={{ color: !status.data ? 'var(--dim)' : bad ? 'var(--warn-text)' : 'var(--ok-text)' }}>● {!status.data ? 'Tekshirilmoqda' : bad ? `${bad} ogohlantirish` : "Sog'lom"}</span></span>
-              <span className="srv-row"><span className="dim">CPU</span><span className="mono">{m?.cpu != null ? `${m.cpu.toFixed(0)}%` : '—'}</span></span>
-              <Bar pct={m?.cpu} />
-              <span className="srv-row"><span className="dim">RAM</span><span className="mono">{m ? `${bytes(m.mem_used)} / ${bytes(m.mem_total)}` : '—'}</span></span>
-              <Bar pct={m?.mem} />
-            </button>
-          )}
           {admin && (adminView
             ? work && <button className="nav-item nav-switch" onClick={() => navigate('/')}><ArrowLeftRight size={18} strokeWidth={1.8} />Dasturchi paneliga</button>
             : <button className="nav-item nav-switch" onClick={() => navigate('/admin')}><ArrowLeftRight size={18} strokeWidth={1.8} />Admin paneliga</button>)}

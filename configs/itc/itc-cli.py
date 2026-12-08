@@ -26,6 +26,7 @@ HELP = f"""{B}itc{X} — servislaringizni terminaldan boshqarish
   {B}itc logs{X} <servis> [-n 200]     ishlayotgan konteyner loglari
   {B}itc deploys{X} <servis>           deploy tarixi
   {B}itc deploy{X} <servis>            oxirgi commitni deploy qilish
+  {B}itc cancel{X} <servis> [id]       ketayotgan deployni to'xtatish (eski versiya ishlashda qoladi)
   {B}itc restart|stop|start{X} <servis>
   {B}itc rollback{X} <servis> <id>     muvaffaqiyatli eski deployga qaytish
   {B}itc env{X} <servis>               o'zgaruvchilar (faqat kalitlar)
@@ -165,6 +166,16 @@ def cmd_deploy(args):
     need(args, 1, "deploy <servis>")
     r = call("POST", app_path(args[0], "deploy"), {}, timeout=120)
     print(f"{G}Deploy boshlandi{X} {r.get('deploy_id', '')} — kuzatish: itc deploys {args[0]}")
+
+
+def cmd_cancel(args):
+    need(args, 1, "cancel <servis> [deploy-id]")
+    did = args[1] if len(args) > 1 else next((d["id"] for d in call("GET", app_path(args[0])).get("deploys", [])
+                                              if d.get("state") == "running"), None)
+    if not did:
+        die("bu servisda ketayotgan deploy yo'q")
+    r = call("POST", app_path(args[0], f"deploys/{did}/cancel"), {}, timeout=60)
+    print(f"{G}To'xtatilmoqda{X} {did} ({r.get('state', '')}) — eski versiya ishlashda davom etadi")
 
 
 def control(op):
@@ -345,7 +356,7 @@ def cmd_sqlite(args):
             print(f"    {t['name']:<30} {t['rows'] if t['rows'] is not None else '?'} qator")
 
 
-CMDS = {"ls": cmd_ls, "info": cmd_info, "logs": cmd_logs, "deploys": cmd_deploys, "deploy": cmd_deploy,
+CMDS = {"ls": cmd_ls, "info": cmd_info, "logs": cmd_logs, "deploys": cmd_deploys, "deploy": cmd_deploy, "cancel": cmd_cancel,
         "restart": control("restart"), "stop": control("stop"), "start": control("start"), "rollback": cmd_rollback,
         "env": cmd_env, "plan": cmd_plan, "files": cmd_files, "cat": cmd_cat, "put": cmd_put,
         "usage": cmd_usage, "server": cmd_server, "db": cmd_db, "sqlite": cmd_sqlite, "projects": cmd_projects}

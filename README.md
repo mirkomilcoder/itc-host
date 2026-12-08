@@ -1,5 +1,8 @@
 # ITC Host
 
+> 📘 **Foydalanuvchi qo'llanmasi:** [docs/QOLLANMA.md](docs/QOLLANMA.md) — loyihani ishga tushirish, deploy,
+> to'xtatish va rollback, o'zgaruvchilar, domenlar, bazalar, jamoa, `itc` buyrug'i, xatolar yechimi.
+
 Oddiy kompyuterni **bitta buyruq** bilan xavfsiz, o'zini o'zi kuzatadigan uy serveriga aylantiradi —
 chiroyli boshqaruv paneli bilan (Cockpit plagini).
 

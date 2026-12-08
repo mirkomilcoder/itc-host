@@ -215,6 +215,14 @@ def autodeploy_tick(state: Any) -> list[str]:
         # don't retry the same broken commit forever
         if last_any and last_any.get("state") == "failed" and last_any.get("commit_sha") == sha:
             continue
+        # a deploy someone stopped is not started again for the same commit — only a new push deploys
+        if last_any and last_any.get("state") == "cancelled":
+            skip = state.db.get(f"cancel_skip:{a['name']}") or {}
+            if skip.get("id") != last_any.get("id"):  # stopped before the clone: the head it was for is this one
+                skip = {"id": last_any.get("id"), "sha": last_any.get("commit_sha") or sha}
+                state.db.put(f"cancel_skip:{a['name']}", skip)
+            if skip.get("sha") == sha:
+                continue
         if (state.db.get(f"watch_skip:{a['name']}") or {}).get("sha") == sha:
             continue
         if last_ok and watch_skips(state, a, last_ok["commit_sha"], sha):
@@ -242,6 +250,10 @@ def services_tick(state: Any) -> None:
     """
     db = state.db
     names = [r[0] for r in db.conn.execute("SELECT name FROM apps").fetchall()]
+    try:  # deploys whose job died would show «BUILD» forever and block auto-deploy / webhooks
+        helper.call("app.deploy.reap", {}, timeout=60)
+    except Exception:
+        pass
     deploying = set()
     for n in names:
         deps = deploys_of(n, 1)
@@ -262,6 +274,9 @@ def services_tick(state: Any) -> None:
                          check_id=f"app:{n}", actor="guardian")
         elif d.get("state") == "success":
             db.add_event("action", "info", f"Deploy tugadi: {n}", str(d.get("commit") or "")[:200],
+                         check_id=f"app:{n}", actor="guardian")
+        elif d.get("state") == "cancelled":
+            db.add_event("action", "info", f"Deploy to'xtatildi: {n}", str(d.get("error") or "")[:200],
                          check_id=f"app:{n}", actor="guardian")
     try:
         health = helper.call("app.health", {}, timeout=70)
@@ -525,6 +540,14 @@ def register(api: Any, state: Any) -> None:
         if q.get("redact") == "1":
             text = await redact(a["name"], text)
         return {"status": st, "text": text, "next": offset + len(chunk)}
+
+    @api.route("POST", "/v1/apps/{name}/deploys/{id}/cancel", role="developer")
+    async def cancel_deploy(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        """Stop a running deploy; the version that was running before keeps running."""
+        a = get_app(q["name"], p)
+        if not DEPLOY_RE.match(q["id"]):
+            raise HttpError(400, "deploy id noto'g'ri")
+        return await h("app.deploy.cancel", {"app": a["name"], "deploy_id": q["id"], "by": p.user}, timeout=30)
 
     @api.route("POST", "/v1/apps/{name}/control", role="developer")
     async def control(p: Peer, q: dict[str, str], b: Any) -> Any:

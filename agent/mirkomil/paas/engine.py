@@ -24,6 +24,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -87,6 +88,10 @@ RUN_HARDENING = [
 
 class DeployError(Exception):
     pass
+
+
+class DeployCancelled(DeployError):
+    """A user pressed «To'xtatish» (the helper sends SIGTERM to the job) — or the server is shutting down."""
 
 
 # ---------------------------------------------------------------- validation
@@ -281,6 +286,8 @@ class Job:
                                        "state": "running", "step": "start", "started": int(time.time()),
                                        "branch": spec.get("branch", ""), "rollback": bool(spec.get("image")),
                                        "local": bool(spec.get("local"))}
+        # SIGTERM stops the deploy only until traffic moves to the new version (see deploy())
+        self.cancellable = True
         write_shared(self.log_path, "")
         self.save()
 
@@ -341,13 +348,17 @@ def sh(job: Job | None, argv: list[str], timeout: int = 600, env: dict[str, str]
     out_lines: list[str] = []
     deadline = time.monotonic() + timeout
     assert p.stdout is not None
-    for line in p.stdout:
-        out_lines.append(line)
-        if job:
-            job.log(line)
-        if time.monotonic() > deadline:
-            p.kill()
-            raise DeployError(f"vaqt tugadi ({timeout}s): {argv[0]}")
+    try:
+        for line in p.stdout:
+            out_lines.append(line)
+            if job:
+                job.log(line)
+            if time.monotonic() > deadline:
+                raise DeployError(f"vaqt tugadi ({timeout}s): {argv[0]}")
+    except BaseException:  # timeout or a cancel: the child (git clone, docker build …) stops with us
+        p.kill()
+        p.wait()
+        raise
     rc = p.wait()
     if check and rc != 0:
         raise DeployError(f"{argv[0]} {argv[1] if len(argv) > 1 else ''} xato bilan tugadi (kod {rc})")
@@ -582,6 +593,16 @@ def prune_images(app: str, keep: int = 3) -> None:
 
 # ---------------------------------------------------------------- the deploy job
 
+def cancel_reason(job: Job) -> str:
+    """Who stopped it: the helper writes cancel.json before it signals the job; none = the server stopped it."""
+    try:
+        by = json.loads((job.dir / "cancel.json").read_text()).get("by") or ""
+    except (OSError, ValueError):
+        return "deploy tizim tomonidan to'xtatildi (1 soatlik vaqt chegarasi tugadi yoki server qayta ishga tushmoqda)"
+    by = re.sub(r"[^A-Za-z0-9_.-]", "", str(by))[:40]
+    return f"deploy to'xtatildi (@{by})" if by else "deploy to'xtatildi"
+
+
 def deploy(spec_path: Path) -> int:
     spec = validate_spec(json.loads(Path(spec_path).read_text()))
     job = Job(spec)
@@ -589,6 +610,16 @@ def deploy(spec_path: Path) -> int:
     adir = app_dir(app)
     has_prev = (adir / "current.json").is_file()  # a first deploy has nothing to fall back to
     stopped_old: tuple[str, str] | None = None  # (old, new) while the old version is stopped for this deploy
+    new_container: str | None = None  # created for this deploy, not serving traffic yet
+
+    def on_term(_sig: int, _frame: Any) -> None:
+        # Until the switch nothing has changed for users: stop here and undo. After it, finishing is safer.
+        if job.cancellable:
+            job.cancellable = False
+            raise DeployCancelled(cancel_reason(job))
+        job.log("to'xtatish so'rovi keldi, lekin trafik allaqachon yangi versiyada — deploy oxirigacha tugatiladi")
+
+    signal.signal(signal.SIGTERM, on_term)
     try:
         image = spec["image"]
         commit = ""
@@ -703,6 +734,7 @@ def deploy(spec_path: Path) -> int:
             job.log(f"disk: {volume_name(app)} → {spec['volume']} (deploylar orasida saqlanadi)")
         sha = job.status.get("commit_sha") or job.status.get("base_sha") or ""
         name = create_container(job, spec, image, port, web, git_vars(sha, spec["branch"], did))
+        new_container = name
         from . import sqlite
         old = sqlite.live_container(app)
         if old and old != name:
@@ -716,8 +748,8 @@ def deploy(spec_path: Path) -> int:
         stop_first = bool(old and old != name and (spec["volume"] or not web))
         if stop_first:
             job.log(f"eski versiya to'xtatilmoqda ({'disk bitta konteynerda ishlaydi' if spec['volume'] else 'worker ikki nusxada ishlamaydi'})")
+            stopped_old = (old, name)  # set first: a cancel during the stop still brings the old one back
             quiet(["docker", "stop", "-t", "20", old], timeout=60)
-            stopped_old = (old, name)
         sh(job, ["docker", "start", name], timeout=120)
 
         job.step("health", "Sog'liq tekshiruvi")
@@ -726,12 +758,14 @@ def deploy(spec_path: Path) -> int:
             logs = r.stdout + r.stderr
             job.log("--- konteyner loglari ---\n" + logs)
             quiet(["docker", "rm", "-f", name])
+            new_container = None
             raise DeployError(
                 "yangi versiya sog'liq tekshiruvidan o'tmadi — eski versiya ishlashda davom etadi" if has_prev else
                 "ilova ishga tushmadi (bu birinchi deploy — qaytadigan avvalgi versiya yo'q). Yuqoridagi konteyner "
                 "loglarida sababini ko'ring: ko'pincha port (ilova 0.0.0.0:$PORT da tinglashi kerak), "
                 "yetishmayotgan paket yoki .env o'zgaruvchisi")
 
+        job.cancellable = False  # from here on the deploy always finishes (no half-switched routes)
         job.step("switch", "Trafik yangi versiyaga o'tkazilmoqda")
         if web and spec["domain"]:
             from ..cloudflare import app_hosts
@@ -739,6 +773,7 @@ def deploy(spec_path: Path) -> int:
         elif app in load_routes():
             set_route(app, None, None)  # no longer a site: unpublish
         stopped_old = None  # traffic is on the new version: no way back from here
+        new_container = None
         rest = [c for c in app_containers(app) if c != name]
         if old in rest and not stop_first:
             time.sleep(2)  # requests already on their way to the old version finish there
@@ -758,10 +793,17 @@ def deploy(spec_path: Path) -> int:
         job.log("\n✓ Deploy muvaffaqiyatli tugadi")
         return 0
     except Exception as e:  # report every failure in the job status
+        job.cancellable = False  # a second SIGTERM must not interrupt the clean-up below
         if stopped_old:  # the old version was stopped for this deploy: it runs again, the new one goes
             quiet(["docker", "rm", "-f", stopped_old[1]], timeout=60)
             back = quiet(["docker", "start", stopped_old[0]], timeout=60).returncode == 0
             job.log("eski versiya qayta ishga tushirildi" if back else "eski versiyani qayta ishga tushirib bo'lmadi!")
+        elif new_container:  # created (maybe started) but never served traffic
+            quiet(["docker", "rm", "-f", new_container], timeout=60)
+        if isinstance(e, DeployCancelled):
+            job.log(f"\n■ {str(e)[:1].upper()}{str(e)[1:]}" + (" — eski versiya ishlashda davom etadi" if has_prev else ""))
+            job.finish("cancelled", error=str(e)[:500])
+            return 1
         job.log(f"\n✗ Xato: {e}")
         if not has_prev and not str(e).startswith("ilova ishga tushmadi"):
             job.log("Bu loyihaning birinchi deployi edi — hali ishlab turgan versiya yo'q. Xatoni tuzatib, qayta Deploy bosing.")
