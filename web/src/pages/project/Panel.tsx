@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, FileText, Rocket, Undo2, XCircle } from 'lucide-react';
+import { CheckCircle2, FileText, Rocket, Square, Undo2, XCircle } from 'lucide-react';
 import type { App } from '../../api';
 import { ago, useData } from '../../data';
 import { Empty, Sparkline } from '../../ui';
 import { memText, planOf } from '../../plans';
 import type { ProjectCtx } from '../Project';
 import { commitOf, deployState, took, trigger } from './deploy';
+import StopDeploy from './StopDeploy';
 
 /** Deploys as Railway shows them in the service panel: one card each, the live one on top and marked. */
 export function PanelDeploys({ c }: { c: ProjectCtx }) {
@@ -18,7 +19,8 @@ export function PanelDeploys({ c }: { c: ProjectCtx }) {
     <div className="svp-deps">
       {list.slice(0, 20).map((d) => {
         const on = d.id === live, run = d.state === 'running', bad = deployState(d).key === 'failed';
-        const [label, tone] = on ? ['FAOL', 'ok'] : run ? ['BUILD', 'run'] : bad ? ['XATO', 'bad'] : ['ESKI', 'old'];
+        const stopped = d.state === 'cancelled';
+        const [label, tone] = on ? ['FAOL', 'ok'] : run ? ['BUILD', 'run'] : bad ? ['XATO', 'bad'] : stopped ? ["TO'XTATILDI", 'old'] : ['ESKI', 'old'];
         const cm = commitOf(d);
         const back = c.canDeploy && d.state === 'success' && !!d.image && !on;
         return (
@@ -30,12 +32,14 @@ export function PanelDeploys({ c }: { c: ProjectCtx }) {
                 <b className="truncate">{cm?.msg || d.message || (run ? 'Deploy ketmoqda…' : 'Deploy')}</b>
                 <small>{ago(d.started)} · {trigger(d).label}{cm ? <> · <span className="mono">{cm.sha}</span></> : null} · {took(d)}</small>
               </div>
+              {run && <StopDeploy c={c} d={d} />}
               <button className="btn btn-sm svp-dep-logs" onClick={(e) => { e.stopPropagation(); c.go(`deployments/${d.id}`); }}><FileText size={14} />Loglar</button>
               {back && <button className="btn btn-sm" disabled={!!c.busy} title="Shu versiyaga qaytish"
                 onClick={(e) => { e.stopPropagation(); if (confirm('Shu versiyaga qaytarilsinmi? Servis shu deploy obrazi bilan qayta ishga tushadi.')) c.act('Qaytarish', `/api/v1/apps/${c.name}/rollback`, { deploy_id: d.id }).catch(() => {}); }}><Undo2 size={14} />Qaytarish</button>}
             </div>
             {on && <div className="svp-dep-foot ok"><CheckCircle2 size={15} />Deploy muvaffaqiyatli · hozir shu versiya ishlayapti</div>}
             {bad && d.error && <div className="svp-dep-foot bad"><XCircle size={15} /><span className="truncate">{d.error}</span></div>}
+            {stopped && d.error && <div className="svp-dep-foot"><Square size={15} /><span className="truncate">{d.error}</span></div>}
           </div>
         );
       })}

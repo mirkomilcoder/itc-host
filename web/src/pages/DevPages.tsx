@@ -216,12 +216,13 @@ export function DevUsage() {
 }
 
 const GUIDE: { icon: typeof Cpu; title: string; body: React.ReactNode }[] = [
-  { icon: Rocket, title: '1. Loyiha yaratish', body: <>Bosh sahifada <b>Yangi loyiha</b> → GitHub repo havolasi va branch. ITC-HOST turini o'zi aniqlaydi: Node.js, Python (Django, Flask, FastAPI), PHP, statik sayt yoki <span className="mono">Dockerfile</span>. Monorepo bo'lsa — <b>loyiha papkasi</b>ni kiriting.</> },
-  { icon: GitBranch, title: '2. Avto-deploy', body: <>Yangi loyihalarda yoqilgan: branchga push qilsangiz, bir daqiqa ichida o'zi tortib olib qayta deploy qiladi. Xato bo'lsa eski versiya ishlashda davom etadi. <b>Sozlamalar</b> tabida o'chirish mumkin.</> },
-  { icon: KeyRound, title: '3. Env o\'zgaruvchilari', body: <>Loyiha → <b>Env</b>: kalitlarni qo'shing yoki butun <span className="mono">.env</span> faylni joylang. Qiymatlar yashirin saqlanadi. <span className="mono">PORT</span> avtomatik beriladi — ilovangiz shu portni tinglasin. Saqlagach qayta deploy qiling.</> },
-  { icon: SquareTerminal, title: '4. Terminal', body: <>Chap menyudagi <b>Terminal</b> — shaxsiy Linux muhitingiz. Loyiha ichidagi <b>Terminal</b> tabi esa ishlayotgan konteyner ichida ochiladi: <span className="mono">python manage.py migrate</span>, <span className="mono">npm run seed</span> va h.k.</> },
-  { icon: Zap, title: '5. Resurslar', body: <>Har loyihaga RAM va CPU ajratasiz; jami ulushingizdan oshmaydi. Kichik sayt uchun 256–512 MB yetarli. Disk — shaxsiy papkangiz va loyihalar uchun.</> },
-  { icon: Send, title: '6. Telegram', body: <><b>Profil → Telegramni ulash</b>: deploy natijalari, xatolar va kirishlar haqida xabar keladi; botda loyihalaringiz va loglarni ko'rish mumkin.</> },
+  { icon: Rocket, title: '1. Loyiha yaratish', body: <><b>Yangi loyiha</b> → GitHub repo havolasi va branch. Tur o'zi aniqlanadi: Django, FastAPI, Flask, Node, bot, statik sayt yoki <span className="mono">Dockerfile</span>. Monorepo bo'lsa — <b>papka</b>ni kiriting. Private repo: <span className="mono">git@github.com:…</span> manzil va «Deploy kaliti».</> },
+  { icon: GitBranch, title: '2. Deploy va avto-deploy', body: <>Push qilsangiz server o'zi yangi commitni deploy qiladi. Bosqichlar: kod → build → ishga tushirish → sog'liq tekshiruvi → trafik. Biror bosqichda xato bo'lsa <b>eski versiya ishlashda qoladi</b>.</> },
+  { icon: Pause, title: '3. To\'xtatish va qaytarish', body: <>Ketayotgan deployni <b>Deployni to'xtatish</b> bilan bekor qiling — ishlab turgan versiya o'zgarmaydi. Eski <b>Tayyor</b> deployga <b>Shu versiyaga qaytish</b> bilan bir zumda qayting (oxirgi 3 ta obraz saqlanadi).</> },
+  { icon: KeyRound, title: '4. O\'zgaruvchilar', body: <>Servis → <b>O'zgaruvchilar</b>: kalitlarni qo'shing yoki <span className="mono">.env</span> ni joylang. <span className="mono">PORT</span> avtomatik beriladi — ilova <span className="mono">0.0.0.0:$PORT</span> ni tinglasin. Saqlagach qayta deploy qiling.</> },
+  { icon: SquareTerminal, title: '5. Terminal va itc', body: <>Chap menyudagi <b>Terminal</b> — shaxsiy Linux muhitingiz, unda <span className="mono">itc</span> buyrug'i: <span className="mono">itc deploy</span>, <span className="mono">itc cancel</span>, <span className="mono">itc logs</span>. Servis ichidagi <b>Shell</b> esa konteyner ichida: <span className="mono">python manage.py migrate</span>.</> },
+  { icon: Zap, title: '6. Resurslar va disk', body: <>Har servisga reja (RAM/CPU) tanlaysiz; jami ulushingizdan oshmaydi. Fayllar deploydan keyin ham qolishi uchun Sozlamalar → <b>Disk</b> (masalan <span className="mono">/data</span>).</> },
+  { icon: Send, title: '7. Telegram', body: <><b>Sozlamalar → Telegramni ulash</b>: deploy tugadi / xato / to'xtatildi, servis yiqildi — hammasi haqida xabar keladi.</> },
 ];
 
 export function DevGuide() {
@@ -241,8 +242,11 @@ export function DevGuide() {
           <li><b>"Ilova ishga tushmadi"</b> — ilova <span className="mono">PORT</span> o'zgaruvchisidagi portni va <span className="mono">0.0.0.0</span> manzilni tinglayotganini tekshiring.</li>
           <li><b>Build xatosi</b> — Deploylar → log: yetishmayotgan paket yoki noto'g'ri Node/Python versiyasi.</li>
           <li><b>Xotira tugadi (OOM)</b> — Sozlamalar tabida RAM ni oshiring.</li>
-          <li><b>Repo topilmadi</b> — private repo bo'lsa server egasidan kirish kalitini so'rang.</li>
+          <li><b>Repo topilmadi</b> — manzilni tekshiring; private repo bo'lsa loyihadagi «Deploy kaliti»ni GitHub → Settings → Deploy keys'ga qo'shing.</li>
+          <li><b>Deploy kutilmaganda to'xtadi</b> — server qayta yongan yoki build xotirani tugatgan: qayta Deploy bosing, takrorlansa rejani oshiring.</li>
+          <li><b>Polling bot sog'liq tekshiruvidan o'tmadi</b> — Sozlamalar → «Sayt sifatida ochish» → Yo'q.</li>
         </ul>
+        <p className="hint" style={{ margin: '12px 0 0' }}>To'liq qo'llanma: <a href="https://github.com/mirkomilcoder/itc-host/blob/main/docs/QOLLANMA.md" target="_blank" rel="noopener noreferrer">docs/QOLLANMA.md</a></p>
       </Card>
     </>
   );

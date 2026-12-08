@@ -6,6 +6,7 @@ import { Empty } from '../../ui';
 import type { ProjectCtx } from '../Project';
 import { commitOf, commitUrl, deployState, shortId, took, trigger } from './deploy';
 import { Block, Confirm, Status } from './parts';
+import StopDeploy from './StopDeploy';
 
 /** One deployment as a row; used by the history page and the overview. */
 export function DeployRow({ c, d, compact, action }: { c: ProjectCtx; d: Deploy; compact?: boolean; action?: ReactNode }) {
@@ -44,7 +45,7 @@ export function DeployRow({ c, d, compact, action }: { c: ProjectCtx; d: Deploy;
   );
 }
 
-const FILTERS: [string, string][] = [['all', 'Hammasi'], ['success', 'Tayyor'], ['failed', 'Xato'], ['building', "Yig'ilmoqda"]];
+const FILTERS: [string, string][] = [['all', 'Hammasi'], ['success', 'Tayyor'], ['failed', 'Xato'], ['building', "Yig'ilmoqda"], ['cancelled', "To'xtatilgan"]];
 
 export default function Deployments({ c }: { c: ProjectCtx }) {
   const [filter, setFilter] = useState('all');
@@ -85,7 +86,7 @@ export default function Deployments({ c }: { c: ProjectCtx }) {
               <span role="columnheader">Kim boshladi</span><span role="columnheader">Vaqt · davomiyligi</span><span />
             </div>
             {rows.map((d) => (
-              <DeployRow key={d.id} c={c} d={d} action={canRollback(d) && (
+              <DeployRow key={d.id} c={c} d={d} action={d.state === 'running' ? <StopDeploy c={c} d={d} size="xs" /> : canRollback(d) && (
                 <button className="btn btn-ghost btn-xs" disabled={!!c.busy} onClick={() => setRollback(d)} title="Shu versiyaga qaytish">
                   <Undo2 size={14} />Rollback
                 </button>

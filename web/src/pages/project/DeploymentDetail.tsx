@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, Circle, ExternalLink, GitBranch, GitCommitHorizontal, Loader2, Undo2, X } from 'lucide-react';
+import { ArrowLeft, Check, Circle, ExternalLink, GitBranch, GitCommitHorizontal, Loader2, Square, Undo2, X } from 'lucide-react';
 import { get, type Deploy } from '../../api';
 import { ago, stamp } from '../../data';
 import { ErrorBox, SkelRows } from '../../ui';
@@ -8,6 +8,7 @@ import { commitOf, commitUrl, deployState, parseBuildLog, shortId, stages, took,
 import LogViewer from './LogViewer';
 import { Block, Confirm, KV, Status } from './parts';
 import RuntimeLogs from './RuntimeLogs';
+import StopDeploy from './StopDeploy';
 
 /** Incremental read of the deploy log (the API returns bytes from `offset`); polls while the job runs. */
 function useDeployLog(app: string, id: string) {
@@ -23,7 +24,9 @@ function useDeployLog(app: string, id: string) {
         setState({ status: r.status, text: acc, error: null });
         if (r.status?.state === 'running') timer = setTimeout(tick, 1500);
       } catch (e) {
-        if (alive) setState((s) => ({ ...s, error: e instanceof Error ? e.message : String(e) }));
+        if (!alive) return;
+        setState((s) => ({ ...s, error: e instanceof Error ? e.message : String(e) }));
+        timer = setTimeout(tick, 5000); // a network blip must not freeze a live log
       }
     };
     tick();
@@ -74,6 +77,7 @@ export default function DeploymentDetail({ c, id, drawer }: { c: ProjectCtx; id:
           <span className="grow" />
           {d.url && d.state === 'success' && <a className="btn btn-sm" href={d.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} />Ochish</a>}
           {canRollback && <button className="btn btn-sm" disabled={!!c.busy} onClick={() => setRollback(true)}><Undo2 size={15} />Shu versiyaga qaytish</button>}
+          <StopDeploy c={c} d={d} label="Deployni to'xtatish" />
         </div>
         {cm && (
           <div className="dhead-commit">
@@ -90,7 +94,8 @@ export default function DeploymentDetail({ c, id, drawer }: { c: ProjectCtx; id:
           <div><span>Kim boshladi</span><b>{t.label} <span className="dim">{t.detail}</span></b></div>
           <div><span>Manzil</span><b className="truncate">{d.url ? <a href={d.url} target="_blank" rel="noopener noreferrer">{d.url.replace(/^https?:\/\//, '')}</a> : d.web === false ? 'Ichki servis' : '—'}</b></div>
         </div>
-        {d.error && <div className="notice notice-bad" role="alert" style={{ marginTop: 14 }}><X size={17} style={{ flex: 'none', marginTop: 3 }} /><span>{d.error}</span></div>}
+        {d.error && d.state === 'cancelled' && <div className="notice" role="status" style={{ marginTop: 14 }}><Square size={16} style={{ flex: 'none', marginTop: 3 }} /><span>{d.error}</span></div>}
+        {d.error && d.state !== 'cancelled' && <div className="notice notice-bad" role="alert" style={{ marginTop: 14 }}><X size={17} style={{ flex: 'none', marginTop: 3 }} /><span>{d.error}</span></div>}
       </section>
 
       <div className="pgrid">
@@ -178,6 +183,7 @@ function DrawerView({ c, id, drawer, d, error, parsed, loading, tab, setTab }: {
         {s && <span className={`svp-badge ${current ? 'ok' : d?.state === 'running' ? 'run' : s.key === 'failed' ? 'bad' : 'old'}`}>{current ? 'FAOL' : s.label.toUpperCase()}</span>}
         <span className="grow" />
         {d && <span className="dim svd-when" title={stamp(d.started)}>{stamp(d.started)}</span>}
+        <StopDeploy c={c} d={d} />
         <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={drawer.onClose}><X size={18} /></button>
       </header>
       <nav className="svp-tabs" role="tablist" aria-label="Deploy bo'limlari">
@@ -189,7 +195,8 @@ function DrawerView({ c, id, drawer, d, error, parsed, loading, tab, setTab }: {
         <div className="svp-pane" key={tab}>
           {!d ? (error ? <ErrorBox error={error} /> : <SkelRows n={6} h={40} />) : tab === 'details' ? (
             <>
-              {d.error && <div className="notice notice-bad" role="alert"><X size={17} style={{ flex: 'none', marginTop: 3 }} /><span>{d.error}</span></div>}
+              {d.error && d.state === 'cancelled' && <div className="notice" role="status"><Square size={16} style={{ flex: 'none', marginTop: 3 }} /><span>{d.error}</span></div>}
+              {d.error && d.state !== 'cancelled' && <div className="notice notice-bad" role="alert"><X size={17} style={{ flex: 'none', marginTop: 3 }} /><span>{d.error}</span></div>}
               <div className="svp-card">
                 {cm && <div className="svp-kv"><span>Commit</span><b className="truncate">{cm.msg || 'commit'} · {curl ? <a className="mono" href={curl} target="_blank" rel="noopener noreferrer">{cm.sha}</a> : <span className="mono">{cm.sha}</span>}</b></div>}
                 {d.branch && <div className="svp-kv"><span>Branch</span><b className="mono"><GitBranch size={13} /> {d.branch}</b></div>}

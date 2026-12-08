@@ -420,6 +420,7 @@ pre.code { margin: 0; padding: 16px 18px; font-family: var(--mono); font-size: 1
 .menu-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 260px; padding: 6px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--pop); box-shadow: 0 20px 50px var(--shade); display: flex; flex-direction: column; }
 .menu-pop button { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; font-size: 14.5px; }
 .menu-pop button:hover { background: var(--accent-soft); }
+.menu-pop button:disabled { opacity: .5; cursor: not-allowed; background: transparent; }
 
 @keyframes blink { 50% { opacity: .35; } }
 
@@ -512,12 +513,6 @@ pre.code { margin: 0; padding: 16px 18px; font-family: var(--mono); font-size: 1
 
 .nav-dim { color: var(--dim); }
 .side-pin { margin-top: auto; gap: 10px; max-height: none; overflow: visible; padding-top: 0; }
-.srv-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; width: 100%; }
-.srv-card:hover { border-color: var(--line-2); }
-.srv-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
-.srv-row .mono { color: var(--text); }
-.srv-bar { display: block; height: 4px; border-radius: 4px; background: var(--bar); overflow: hidden; }
-.srv-bar span { display: block; height: 4px; border-radius: 4px; background: var(--accent); }
 .topbar { height: 64px; padding: 0 32px; gap: 8px; border-bottom: 1px solid var(--frame); background: var(--bg); }
 .search { flex: 0 1 420px; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--inset); color: var(--dim); font-size: 14px; }
 .search input { font-size: 14px; }

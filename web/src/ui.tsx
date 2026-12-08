@@ -146,6 +146,7 @@ const STATE_MAP: Record<string, [string, string]> = {
   exited: ['chip-mute', "To'xtagan"], stopped: ['chip-mute', "To'xtagan"], created: ['chip-mute', 'Yaratildi'],
   failed: ['chip-bad', 'Xato'], error: ['chip-bad', 'Xato'], dead: ['chip-bad', 'Xato'], missing: ['chip-bad', 'Topilmadi'],
   restarting: ['chip-warn', 'Qayta yonmoqda'], building: ['chip-warn', 'Yig\'ilmoqda'], queued: ['chip-warn', 'Navbatda'],
+  cancelled: ['chip-mute', "To'xtatildi"],
 };
 export function StateChip({ state, label }: { state: string; label?: string }) {
   const [cls, text] = STATE_MAP[state] || ['chip-mute', state];
