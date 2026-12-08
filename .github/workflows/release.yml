@@ -1,20 +1,34 @@
 name: Release
 
-# Push a tag like v0.2.0 → builds the panel, packs the repo + panel/dist into
-# mirkomil-server.tar.gz (+ .sha256) and attaches both to a GitHub release.
-# install.sh downloads "releases/latest/download/mirkomil-server.tar.gz".
+# Every push to main (and every v* tag pushed by hand) → tests, builds the panels, packs the repo +
+# panel/dist + web/dist into mirkomil-server.tar.gz (+ .sha256) and publishes a GitHub release.
+# install.sh and `mirkomil update` download "releases/latest/download/mirkomil-server.tar.gz".
+#
+# Versions on main bump the patch number of the latest tag automatically (v0.2.0 → v0.2.1 …).
+# A bigger step: push a tag yourself (git tag v0.3.0 && git push origin v0.3.0).
+# No release for one push: put [skip release] in the commit message. Docs-only pushes make no release.
 on:
   push:
+    branches: [main]
     tags: ['v*']
+    paths-ignore: ['**.md', 'docs/**', 'design/**']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false  # releases go out one after another, never two with the same number
+
 jobs:
   release:
+    if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # tags, to find the next version
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -22,26 +36,51 @@ jobs:
           cache-dependency-path: |
             panel/package-lock.json
             web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - name: Lint + test installer
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q shellcheck bats
           shellcheck -x install.sh bin/mirkomil installer/main.sh installer/uninstall.sh installer/lib/*.sh installer/modules/*.sh
           bats tests/bats
+      - name: Test agent
+        run: pip install pytest==8.3.4 aiohttp==3.11.11 && PYTHONPATH=agent python -m pytest -q tests/agent
       - name: Build panel
         working-directory: panel
         run: npm ci && npm run build
       - name: Build ITC-HOST web panel
         working-directory: web
         run: npm ci && npm run build
-      - name: Pack
+      - name: Version
+        id: ver
         run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+          last=${last:-v0.0.0}
+          if [[ "$(git rev-list -n1 "$last")" == "$GITHUB_SHA" ]]; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0  # this commit is already released
+          fi
+          IFS=. read -r major minor patch <<< "${last#v}"
+          echo "tag=v${major}.${minor}.$((patch + 1))" >> "$GITHUB_OUTPUT"
+      - name: Pack
+        if: steps.ver.outputs.skip != '1'
+        run: |
+          echo "${{ steps.ver.outputs.tag }}" > VERSION
           mkdir -p out/mirkomil-server
           git archive HEAD | tar -x -C out/mirkomil-server
+          cp VERSION out/mirkomil-server/VERSION
           cp -a panel/dist out/mirkomil-server/panel/dist
           cp -a web/dist out/mirkomil-server/web/dist
           tar -C out -czf mirkomil-server.tar.gz mirkomil-server
           sha256sum mirkomil-server.tar.gz > mirkomil-server.tar.gz.sha256
       - name: Publish release
+        if: steps.ver.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" mirkomil-server.tar.gz mirkomil-server.tar.gz.sha256 --generate-notes
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          gh release create "$TAG" mirkomil-server.tar.gz mirkomil-server.tar.gz.sha256 \
+            --target "$GITHUB_SHA" --title "ITC-HOST $TAG" --generate-notes --latest
