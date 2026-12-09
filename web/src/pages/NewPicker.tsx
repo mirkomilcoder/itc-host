@@ -15,7 +15,7 @@ const CREATE_ERR: Record<string, string> = {
 const envQuery = () => new URLSearchParams(location.search).get('env') || '';
 
 /** A service name from a repo: lower-case, letters first, 3–32 characters, free on this server. */
-function nameFor(repo: string, taken: Set<string>): string {
+export function nameFor(repo: string, taken: Set<string>): string {
   let n = repo.split('/').pop()!.replace(/\.git$/, '').toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^[^a-z]+/, '').replace(/-+/g, '-').slice(0, 28).replace(/-$/, '');
   if (n.length < 3) n = (n + '-app').replace(/^-/, 'app');
   let out = n, i = 2;
@@ -24,7 +24,7 @@ function nameFor(repo: string, taken: Set<string>): string {
 }
 
 /** Deploy straight away with the defaults the design promises: type, port and domain are detected. */
-async function quickDeploy(repoUrl: string, name: string, branch: string, priv: string | null, small: boolean) {
+export async function quickDeploy(repoUrl: string, name: string, branch: string, priv: string | null, small: boolean, envId = 0) {
   // a developer gets Standart, or the biggest smaller plan their share still fits (the gateway decides)
   const body: Record<string, unknown> = { name, repo: repoUrl, branch, type: null, root_dir: '', ...(small ? {} : { mem_mb: 512, cpus: 0.5 }), autodeploy: true, env: {} };
   if (priv) body.deploy = false; // the deploy key goes on the repo first
@@ -32,7 +32,7 @@ async function quickDeploy(repoUrl: string, name: string, branch: string, priv: 
   // every service sits on a project board: the one it was added from, or a new project named after it
   let pid: number | null = null;
   try {
-    let env = Number(envQuery()) || 0;
+    let env = envId || Number(envQuery()) || 0;
     if (!env) { const r = await post<{ project: Group }>('/api/projects', { name, env: 'Production' }); env = r.project.envs[0].id; pid = r.project.id; }
     else pid = (await get<{ projects: Group[] }>('/api/projects')).projects.find((g) => g.envs.some((e) => e.id === env))?.id ?? null;
     await post('/api/projects/place', { app: name, env });

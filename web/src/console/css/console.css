@@ -553,7 +553,7 @@
 .cx .pc2 .pv2{margin:0 10px 10px;height:270px;border-radius:9px;background:var(--bg) radial-gradient(var(--grid) 1px,transparent 1px) 0 0/16px 16px;position:relative;overflow:hidden;border:1px solid var(--line)}
 .cx .pv2 .mn2{position:absolute;width:36px;height:36px;border-radius:9px;background:var(--s2);border:1px solid var(--line2);display:grid;place-items:center;color:var(--tx2)}
 .cx .pv2 .mn2.bad{border-color:color-mix(in srgb,var(--err) 60%,var(--line2));color:var(--err)}
-.cx .pv2 svg{position:absolute;inset:0;width:100%;height:100%}
+.cx .pv2>svg{position:absolute;inset:0;width:100%;height:100%}
 .cx .pv2 .pst{position:absolute;left:12px;bottom:10px;display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--tx2)}
 .cx .pv2 .pst i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
 .cx .pv2 .pst i.err{background:var(--err)}
@@ -1534,7 +1534,7 @@
 .cx .fpv>.mn2,.cx .fpv>svg{margin-left:calc((100cqw - 300px)/2)}
 .cx .fpv .mn2{position:absolute;width:32px;height:32px;border-radius:10px;background:var(--s2);border:1px solid var(--line2);display:grid;place-items:center;color:var(--tx2)}
 .cx .fpv .mn2.bad{color:var(--err);border-color:color-mix(in srgb,var(--err) 50%,var(--line2))}
-.cx .fpv svg{position:absolute;inset:0;width:100%;height:100%}
+.cx .fpv>svg{position:absolute;inset:0;width:100%;height:100%}
 .cx .fpv .mln{stroke:var(--tx3);stroke-dasharray:3 4;opacity:.6;animation:cx-mflow 1.6s linear infinite}
 .cx .fsl,.cx .fdl{display:grid;gap:2px}
 .cx .fs1{display:flex;align-items:center;gap:11px;padding:8px;border-radius:10px;text-align:left;width:100%;transition:background .15s}
