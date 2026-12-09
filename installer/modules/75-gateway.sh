@@ -45,7 +45,7 @@ gw_resolve_ids() {
 gw_tls() {
   local host="$1" dir="$GW_ETC/tls"
   install -d -m 0750 -o root -g "$MK_ADMIN_USER" "$dir"
-  if [[ -n "$host" ]] && timeout 60 tailscale cert --cert-file "$dir/cert.pem" --key-file "$dir/key.pem" "$host" >>"$MK_LOG" 2>&1; then
+  if [[ -n "$host" ]] && timeout -k 5 60 tailscale cert --cert-file "$dir/cert.pem" --key-file "$dir/key.pem" "$host" </dev/null >>"$MK_LOG" 2>&1; then
     ok "TLS: Tailscale sertifikati ($host)"
   elif [[ ! -s "$dir/cert.pem" ]] || ! openssl x509 -checkend 2592000 -noout -in "$dir/cert.pem" >/dev/null 2>&1; then
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 \
