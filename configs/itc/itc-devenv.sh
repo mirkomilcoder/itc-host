@@ -37,7 +37,8 @@ sandbox() { # sandbox <user> <home>: the systemd properties of a developer shell
     -p ProtectClock=yes -p ProtectHostname=yes -p ProtectProc=invisible -p ProcSubset=pid
     -p RestrictSUIDSGID=yes -p RestrictNamespaces=yes -p RestrictRealtime=yes -p LockPersonality=yes
     -p "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6" -p SystemCallArchitectures=native
-    -p "IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7"
+    # explicit prefixes: systemd-run (transient units) does not accept the unit-file names localhost/link-local/multicast
+    -p "IPAddressDeny=127.0.0.0/8 ::1/128 169.254.0.0/16 fe80::/10 224.0.0.0/4 ff00::/8 0.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7"
     -p "InaccessiblePaths=-/etc/itc-host -/etc/mirkomil -/etc/ssh -/etc/sudoers.d -/var/lib/itc-host -/var/lib/itc-gateway -/var/lib/mirkomil -/var/lib/docker -/var/lib/tailscale -/run/docker.sock -/run/tailscale -/var/log -/var/backups -/opt -/srv -/root"
     -p "BindReadOnlyPaths=$RESOLV:/etc/resolv.conf"
   )
