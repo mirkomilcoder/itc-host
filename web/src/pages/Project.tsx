@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
-  Boxes, ChevronDown, Copy, Database as DbIcon, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Gauge, Maximize2, Play, RotateCcw, Rocket,
-  Settings as SettingsIcon, Square, SquareTerminal, X,
+  Boxes, ChevronDown, Copy, Database as DbIcon, ExternalLink, FileText, FolderOpen, GitBranch, GitCommitHorizontal, Github, Globe, KeyRound, LayoutDashboard, Play, RotateCcw, Rocket,
+  Settings as SettingsIcon, Square, SquareTerminal,
 } from 'lucide-react';
 import { FrameworkLogo, frameworkName, frameworkOf } from '../framework';
 import { post, type App, type AppDetail, type Group, type MemberRole } from '../api';
@@ -22,6 +22,8 @@ import ProjectSettings from './project/ProjectSettings';
 import { PanelDeploys, PanelMetrics } from './project/Panel';
 import StopDeploy from './project/StopDeploy';
 import { memText, planOf } from '../plans';
+import { Ic } from '../console/kit';
+import { InkTabs, MenuButton, type MenuEntry } from './project/Chrome';
 
 const ProjectTerminal = lazy(() => import('./ProjectTerminal'));
 const ProjectFiles = lazy(() => import('./ProjectFiles'));
@@ -238,43 +240,55 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   if (!embed) {
     return <SubLayout back={back} backLabel={backLabel} title={name} icon={K.icon} active={tab} onPick={go} groups={[['', items], ['Boshqaruv', manage]]}>{body}</SubLayout>;
   }
-  // Railway's service panel: name and actions on top, a few plain tabs, the content under them
-  const ptabs: SubItem[] = [['deployments', 'Deploylar', Rocket]];
-  if (isOwner && !a?.env_admin?.hidden) ptabs.push(['variables', "O'zgaruvchilar", KeyRound]);
-  ptabs.push(['logs', 'Loglar', FileText], ['metrics', 'Metrikalar', Gauge]);
-  if (canDeploy) ptabs.push(['data', "Ma'lumotlar", DbIcon]);
-  if (canDeploy && !a?.env_admin?.hidden) ptabs.push(['terminal', 'Konsol', SquareTerminal]);
-  if (isOwner) ptabs.push(['settings', 'Sozlamalar', SettingsIcon]);
+  // the design's service panel: icon and name, a "more" menu and ×, underlined tabs, then the tab
+  const ptabs: [string, string][] = [['deployments', 'Deploylar']];
+  if (isOwner && !a?.env_admin?.hidden) ptabs.push(['variables', "O'zgaruvchilar"]);
+  ptabs.push(['metrics', 'Metrikalar'], ['logs', 'Loglar']);
+  if (canDeploy) ptabs.push(['data', "Ma'lumotlar"]);
+  if (canDeploy && !a?.env_admin?.hidden) ptabs.push(['terminal', 'Konsol']);
+  if (isOwner) ptabs.push(['settings', 'Sozlamalar']);
   const plan = a ? planOf(a.mem_mb, a.cpus) : undefined;
   const closeDrawer = () => { setDrawerOut(true); window.setTimeout(() => { setDrawerOut(false); go('deployments'); }, 180); };
-  const pub = a ? (a.url ? 'Ochiq servis' : 'Ichki servis') : '';
+  const tabOn = ptabs.some(([k]) => k === tab) ? tab : (['domains', 'files'].includes(tab) ? tab : 'deployments');
+  const more = (): MenuEntry[] => [
+    ...(canDeploy ? [
+      { l: running ? 'Deploy allaqachon ketmoqda' : 'Oxirgi commitni deploy qilish', i: 'rocket', fn: () => menuAct('deploy') },
+      { l: 'Qayta ishga tushirish', i: 'restart', fn: () => menuAct('restart') },
+      { l: "To'xtatish", i: 'stop', fn: () => menuAct('stop') },
+      { l: 'Ishga tushirish', i: 'play', fn: () => menuAct('start') }, '-' as const,
+      { l: 'Domenlar', i: 'globe', fn: () => go('domains') },
+      { l: 'Fayllar', i: 'folder', fn: () => go('files') }, '-' as const,
+    ] : []),
+    { l: 'Servis ID ni nusxalash', i: 'copy', fn: () => copy(name) },
+    ...(a?.url ? [{ l: 'Manzilni nusxalash', i: 'link', fn: () => copy(a.url!) }] : []),
+    ...(web ? [{ l: "GitHub'da ochish", i: 'github', fn: () => window.open(web, '_blank', 'noopener') }] : []),
+    { l: "To'liq sahifada ochish", i: 'expand', fn: () => navigate(`${base}/${tab}`) },
+  ];
   return (
-    <section className={`svc-side${embed.leaving ? ' out' : ''}`} aria-label={`${name} boshqaruvi`}>
-      <header className="svp-head">
-        <span className="svp-ico"><FrameworkLogo type={frameworkOf(a)} size={34} fallback={<K.icon size={20} strokeWidth={1.8} />} /></span>
-        <h2 className="truncate">{name}</h2>
-        <span className="grow" />
-        {ctx && running && <StopDeploy c={ctx} d={latest} size="md" />}
-        {canDeploy && <DeployMenu disabled={!!busy || !a} running={running} act={menuAct} />}
-        <button className="btn tb-ico svp-max" aria-label="To'liq sahifada ochish" title="To'liq sahifada ochish" onClick={() => navigate(`${base}/${tab}`)}><Maximize2 size={15} /></button>
-        <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={embed.close}><X size={18} /></button>
-      </header>
-      <nav className="svp-tabs" role="tablist" aria-label={`${name} bo'limlari`}>
-        {ptabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => go(k)}>{l}</button>)}
-      </nav>
-      <div className="svp-body">
-        {a && (
-          <div className="svp-meta">
-            <span>{pub}</span>
-            <span>{plan ? `${plan.name} · ` : ''}{memText(a.mem_mb)} · {a.cpus} CPU</span>
-            {a.url && <a href={a.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />{a.url.replace(/^https?:\/\//, '')}</a>}
-            <span className="svp-fw" title="Til / freymvork"><FrameworkLogo type={frameworkOf(a)} size={18} fallback={null} />{frameworkName(frameworkOf(a)) || runtimeOf(a)}</span>
-            {web && <a href={web} target="_blank" rel="noopener noreferrer"><Github size={13} />{repoShort(a.repo)}</a>}
+    <section className={`spanel${embed.leaving ? ' out' : ''}`} role="dialog" aria-label={name}>
+      <div className="sph">
+        <div className="t">
+          <h2><FrameworkLogo type={frameworkOf(a)} size={26} fallback={a?.repo ? <Ic n="github" s={26} /> : <K.icon size={24} strokeWidth={1.8} />} /><span>{name}</span></h2>
+          {ctx && running && <StopDeploy c={ctx} d={latest} size="md" />}
+          {canDeploy && <button className="btn btn-sm" disabled={!!busy || !a || running} onClick={() => menuAct('deploy')}><Ic n="rocket" s={15} />{running ? 'Build…' : 'Deploy'}</button>}
+          <MenuButton className="ib" label="Boshqa amallar" items={more}><Ic n="more" s={19} /></MenuButton>
+          <button className="ib" aria-label="Yopish" title="Yopish" onClick={embed.close}><Ic n="x" s={20} /></button>
+        </div>
+        <InkTabs tabs={ptabs} on={tabOn} onPick={go} label={`${name} bo'limlari`} />
+      </div>
+      <div className="spb fadein" key={tabOn}>
+        {a && (tab === 'deployments' || !ptabs.some(([k]) => k === tab) && tab !== 'domains' && tab !== 'files') && (
+          <div className="pv-meta">
+            {a.url ? <><Ic n="globe" s={17} /><a href={a.url} target="_blank" rel="noopener noreferrer">{a.url.replace(/^https?:\/\//, '')}</a></> : <><Ic n="eyeoff" s={17} /><span>Ichki servis</span></>}
+            <span className="sp" />
+            <span className="pv-meta-i"><FrameworkLogo type={frameworkOf(a)} size={16} fallback={<Ic n="box" s={16} />} />{frameworkName(frameworkOf(a)) || runtimeOf(a)}</span>
+            <span className="pv-meta-i"><Ic n="cpu" s={16} />{plan ? `${plan.name} · ` : ''}{memText(a.mem_mb)} · {a.cpus} CPU</span>
           </div>
         )}
+        {copied && <div className="notice notice-ok" role="status">Nusxalandi</div>}
         <Flash msg={msg} onClose={() => setMsg(null)} />
         {!ctx ? <SkelRows n={4} h={64} /> : (
-          <div className="svp-pane" key={tab}>
+          <div className="svp-pane">
             {tab === 'deployments' && <PanelDeploys c={ctx} />}
             {tab === 'metrics' && <PanelMetrics c={ctx} />}
             {tab === 'logs' && <RuntimeLogs c={ctx} embedded />}
@@ -287,7 +301,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
           </div>
         )}
       </div>
-      {/* Railway: a deploy opens over the panel, the list stays under it */}
+      {/* a deploy opens over the panel, the list stays under it */}
       {ctx && tab === 'deployments' && sub && <DeploymentDetail key={sub} c={ctx} id={sub} drawer={{ onClose: closeDrawer, leaving: drawerOut }} />}
     </section>
   );

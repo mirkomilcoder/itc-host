@@ -1,14 +1,16 @@
-import Select from '../Select';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Activity, AlertTriangle, BarChart3, Bell, Copy, FileText, Gauge, Layers, Moon, Pencil, Plus, Settings, Sun, Trash2, Workflow } from 'lucide-react';
+import { AlertTriangle, Copy, Gauge, Layers, Pencil, Plus, Settings, Trash2 } from 'lucide-react';
 import { post, type App, type Database, type Group } from '../api';
 import { useSession } from '../App';
 import { ago, useData } from '../data';
-import { Card, Empty, ErrorBox, Link, Logo, Modal, navigate, setThemePref, SkelRows, useTheme, useCopy } from '../ui';
+import { Card, Empty, ErrorBox, Modal, navigate, setThemePref, SkelRows, useTheme, useCopy } from '../ui';
 import { errText, MoveDialog } from './groups';
 import ProjectCanvas from './ProjectCanvas';
 import { ProjectLogs, ProjectMetrics } from './ProjectViews';
 import AddPalette from './project/AddPalette';
+import { Rail, TopBar } from './project/Chrome';
+import { Ic } from '../console/kit';
+import '../pvx.css';
 import { memText, planOf } from '../plans';
 
 const Project = lazy(() => import('./Project'));
@@ -234,31 +236,23 @@ export default function ProjectGroup({ id }: { id: string }) {
   const all = apps.data?.apps || [];
   const inEnv = env ? all.filter((a) => env.apps.includes(a.name)) : [];
   const movable = env ? all.filter((a) => !env.apps.includes(a.name) && (a.my_role ?? 'owner') === 'owner' && a.mine !== false) : [];
-  const RAIL: [View, string, typeof Workflow][] = [['canvas', 'Arxitektura', Workflow], ['metrics', 'Metrikalar', BarChart3], ['logs', 'Loglar', FileText], ['settings', 'Sozlamalar', Settings]];
+
+  const RAIL: [View, string, string][] = [['canvas', 'net', 'Arxitektura'], ['metrics', 'chart', 'Metrikalar'], ['logs', 'term', 'Loglar'], ['settings', 'gear', 'Loyiha sozlamalari']];
+  const prod = !!env && /^prod/i.test(env.name);
 
   return (
-    <div className="pv">
-      <header className="pv-head">
-        <div className="pv-crumbs">
-          <Link to="/" className="focus-logo" aria-label="Loyihalar"><Logo size={30} /></Link>
-          <span className="focus-sep">/</span><b className="truncate">{p?.name || '…'}</b>
-          <span className="focus-sep">/</span>
-          {p && p.envs.length > 1
-            ? <Select className="pv-env" aria-label="Muhit" value={env?.id} onChange={(e) => setEnvId(Number(e.target.value))}>{p.envs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</Select>
-            : <span className="pv-env">{env?.name || '…'}</span>}
-        </div>
-        <div className="pv-tools">
-          {me.role === 'admin' && <button className="btn tb-ico" aria-label="Faollik" title="Faollik" onClick={() => navigate('/admin/audit')}><Activity size={17} /></button>}
-          {me.role === 'admin' && <button className="btn tb-ico" aria-label="Bildirishnomalar" onClick={() => navigate('/admin/monitoring')}><Bell size={17} /></button>}
-          <button className="btn tb-ico" aria-label={theme === 'dark' ? "Yorug' rejim" : "Qorong'i rejim"} onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button>
-          <button className="pv-av" aria-label="Profil" onClick={() => navigate('/profile')}>{me.avatar ? <img src={me.avatar} alt="" /> : me.login[0]?.toUpperCase()}</button>
-        </div>
-      </header>
-      <div className="pv-body">
-        <nav aria-label="Loyiha" className="pv-rail">
-          {RAIL.map(([k, l, Icon]) => <button key={k} className={`pv-rail-i${view === k ? ' on' : ''}`} aria-label={l} title={l} aria-current={view === k ? 'true' : undefined} onClick={() => setView(k)}><Icon size={19} strokeWidth={1.8} /></button>)}
-        </nav>
-        <div className={`pv-main${view === 'canvas' ? ' pv-main-canvas' : ''}`}>
+    <div className="pvx">
+    <div className="psh">
+      <TopBar project={p ? { id: p.id, name: p.name } : null} projects={(groups.data?.projects || []).map((x) => ({ id: x.id, name: x.name }))}
+        env={env || null} envs={p?.envs || []} prod={prod} onEnv={setEnvId} onAddEnv={p?.can_manage ? () => setDialog('env') : null}
+        right={<>
+          {me.role === 'admin' && <button className="ib hidem" style={{ width: 40, height: 40 }} aria-label="Faollik" title="Faollik" onClick={() => navigate('/admin/audit')}><Ic n="activity" s={19} /></button>}
+          <button className="ib" style={{ width: 40, height: 40 }} aria-label={theme === 'dark' ? "Yorug' rejim" : "Qorong'i rejim"} title={theme === 'dark' ? "Yorug' rejim" : "Qorong'i rejim"} onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}><Ic n={theme === 'dark' ? 'sun' : 'moon'} s={19} /></button>
+          {me.role === 'admin' && <button className="ib" style={{ width: 40, height: 40 }} aria-label="Bildirishnomalar" onClick={() => navigate('/admin/monitoring')}><Ic n="bell" s={19} /></button>}
+        </>} />
+      <div className="pbody">
+        <Rail items={RAIL} on={view} onPick={setView} me={me} />
+        <main className={`pmain${view === 'canvas' ? '' : ' scrolly'}`}>
           {g.error && !p ? (
             <div className="pv-pad"><ErrorBox error={g.error === 'project' ? 'Loyiha topilmadi' : g.error} onRetry={g.reload} /><button className="btn" onClick={() => navigate('/')}>Loyihalarga qaytish</button></div>
           ) : !p || !env ? <div className="pv-pad"><Card><SkelRows n={3} /></Card></div>
@@ -268,15 +262,16 @@ export default function ProjectGroup({ id }: { id: string }) {
             : <>
               <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} dbNames={env.dbs || []} onAdd={p.can_manage ? () => setDialog('add') : null}
                 selected={svcName} onSelect={(n) => (n ? setSvc(n) : svcName && closeSvc())} />
-              {/* Railway: the service opens over the board from the right; the board keeps its size */}
+              {/* the service opens over the board from the right; the board keeps its size */}
               {svc && svcName && (
-                <Suspense fallback={<div className="svc-side svc-side-pad"><SkelRows n={6} /></div>}>
+                <Suspense fallback={<section className="spanel"><div className="spb"><SkelRows n={6} /></div></section>}>
                   <Project key={svcName} path={svc} embed={{ go: (sub) => setSvc(sub && sub !== 'overview' ? `${svcName}/${sub}` : svcName), close: closeSvc, leaving }} />
                 </Suspense>
               )}
             </>}
-        </div>
+        </main>
       </div>
+    </div>
 
       {p && dialog === 'env' && <NameDialog title="Muhit qo'shish" label="Muhit nomi (masalan: Staging)" initial="" action="Qo'shish" onClose={() => setDialog(null)}
         onSave={async (name) => { const r = await post<{ id: number }>(`/api/projects/${p.id}/envs`, { name }); setDialog(null); setEnvId(r.id); reload(); }} />}

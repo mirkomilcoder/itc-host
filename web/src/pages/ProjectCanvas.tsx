@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Database, FileText, Layers, Lock, Maximize, Minus, Monitor, Plus, X } from 'lucide-react';
+import { Bot, Database, FileText, Layers, Lock, Monitor, Plus } from 'lucide-react';
 import { FrameworkLogo, frameworkName, frameworkOf } from '../framework';
-import { get, type App, type Database as Db } from '../api';
+import { get, post, type App, type Database as Db } from '../api';
 import { ago, useData } from '../data';
 import { navigate } from '../ui';
 import { useSession } from '../App';
 import { appState } from './groups';
 import { DbDetail, kindLabel, SqliteView, type SqliteFile } from './DbTools';
+import { Ic } from '../console/kit';
+import { InkTabs, PvMenu, type MenuEntry } from './project/Chrome';
 
 const W = 280, H = 128, GAP_X = 96, GAP_Y = 88, PAD = 72;
 type Pos = Record<string, [number, number]>;
@@ -26,10 +28,19 @@ function appIcon(a: App) {
   return t === 'static' ? Layers : Monitor;
 }
 
-/** Status line under a node, the design's way: a solid dot with a halo, or a spinning ring while it builds. */
+/** Status line under a node, the design's way: a live dot, a spinner while it builds, an alert when it failed. */
 function NodeState({ a }: { a: App }) {
   const st = appState(a);
-  if (st === 'building') return <div className="pn-state pn-build"><span className="pn-spin" />Build{a.last_deploy?.started ? ` (${ago(a.last_deploy.started)})` : ''}</div>;
+  if (st === 'building') return <div className="rst ac"><span className="spin" /><span>Build{a.last_deploy?.started ? ` (${ago(a.last_deploy.started)})` : ''}…</span></div>;
+  if (st === 'failed') return <div className="rst err"><Ic n="alert" s={15} /><span>Build xato{a.last_deploy?.started ? ` · ${ago(a.last_deploy.started)}` : ''}</span></div>;
+  if (st === 'running') return <div className="rst ok"><span className="live" /><span>Online</span></div>;
+  return <div className="rst"><Ic n="stop" s={15} /><span>To'xtagan</span></div>;
+}
+
+/** The phone list keeps its compact status pill. */
+function ListState({ a }: { a: App }) {
+  const st = appState(a);
+  if (st === 'building') return <div className="pn-state pn-build"><span className="pn-spin" />Build</div>;
   if (st === 'failed') return <div className="pn-state pn-bad"><span className="pn-dot" />Xato</div>;
   if (st === 'running') return <div className="pn-state pn-ok"><span className="pn-dot" />Online</div>;
   return <div className="pn-state pn-off"><span className="pn-dot" />To'xtagan</div>;
@@ -98,15 +109,18 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-/** A wire between two cards: out of the facing sides, a soft S-curve between them. */
+/** A wire between two cards, the design's geometry: side to side when they stand apart, else top to bottom. */
 function wire(a: [number, number], b: [number, number]): string {
-  const [ax, ay] = [a[0] + W / 2, a[1] + H / 2], [bx, by] = [b[0] + W / 2, b[1] + H / 2];
-  if (Math.abs(bx - ax) > Math.abs(by - ay)) {
-    const s = Math.sign(bx - ax), x1 = ax + (s * W) / 2, x2 = bx - (s * W) / 2, m = (x1 + x2) / 2;
-    return `M${x1} ${ay} C ${m} ${ay}, ${m} ${by}, ${x2} ${by}`;
+  if (b[0] >= a[0] + W + 24 || b[0] + W + 24 <= a[0]) {
+    const h = b[0] > a[0] ? 1 : -1;
+    const x1 = h > 0 ? a[0] + W : a[0], y1 = a[1] + H / 2, x2 = h > 0 ? b[0] : b[0] + W, y2 = b[1] + H / 2;
+    const dx = Math.max(50, Math.abs(x2 - x1) / 2) * h;
+    return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
   }
-  const s = Math.sign(by - ay) || 1, y1 = ay + (s * H) / 2, y2 = by - (s * H) / 2, m = (y1 + y2) / 2;
-  return `M${ax} ${y1} C ${ax} ${m}, ${bx} ${m}, ${bx} ${y2}`;
+  const v = b[1] > a[1] ? 1 : -1;
+  const x1 = a[0] + W / 2, y1 = v > 0 ? a[1] + H : a[1], x2 = b[0] + W / 2, y2 = v > 0 ? b[1] : b[1] + H;
+  const dy = Math.max(40, Math.abs(y2 - y1) / 2) * v;
+  return `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`;
 }
 
 /** Railway-style board: service and database cards on dots, wired where a database is attached.
@@ -125,12 +139,26 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
   const [anim, setAnim] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
+  const [mini, setMini] = useState(false);
+  const [ctx, setCtx] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
+  const [hist, setHist] = useState<{ u: Pos[]; r: Pos[] }>({ u: [], r: [] });
   const drag = useRef<{ id: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const board = useRef<HTMLDivElement>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
 
-  useEffect(() => { setPos(store(key)); setOpen(null); }, [key]);
+  useEffect(() => { setPos(store(key)); setOpen(null); setHist({ u: [], r: [] }); }, [key]);
+  /** Remember the board before a change, so Ctrl Z can put it back. */
+  const snap = (before: Pos) => setHist((h) => ({ u: [...h.u.slice(-49), before], r: [] }));
+  const apply = (p: Pos) => { setAnim(true); setPos(p); save(key, p); window.setTimeout(() => setAnim(false), 460); };
+  function undo(dir: -1 | 1) {
+    const from = dir < 0 ? hist.u : hist.r;
+    if (!from.length) return;
+    const prev = from[from.length - 1];
+    setHist((h) => (dir < 0 ? { u: h.u.slice(0, -1), r: [...h.r, byId] } : { u: [...h.u, byId], r: h.r.slice(0, -1) }));
+    apply(prev);
+  }
+  function relayout() { snap(byId); apply(layout(nodes, {})); window.setTimeout(() => fit(true), 120); }
 
   const names = apps.map((a) => a.name);
   const nodes: Node[] = useMemo(() => [
@@ -171,7 +199,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
     const id = selected ?? open;
     if (!id) return;
     const t = window.setTimeout(() => {
-      const el = board.current, side = el?.parentElement?.querySelector('.svc-side');
+      const el = board.current, side = el?.parentElement?.querySelector('.spanel, .svc-side');
       const xy = byId[id];
       if (!el || !xy) return;
       const v = viewRef.current;
@@ -191,7 +219,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
     const el = board.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if ((e.target as HTMLElement).closest('.svc-side, .pv-ctl, .pv-add')) return;
+      if ((e.target as HTMLElement).closest('.spanel, .svc-side, .cvc, .cvadd, .cv-mini')) return;
       e.preventDefault();
       setView((v) => {
         if (!e.ctrlKey && !e.metaKey) return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
@@ -203,6 +231,16 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
+
+  // F fits the board, Ctrl Z / Ctrl Shift Z undo and redo a move
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    const t = e.target as HTMLElement;
+    if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || document.querySelector('.overlay, .spanel')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(e.shiftKey ? 1 : -1); }
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'f') fit(true);
+  };
+  useEffect(() => { const h = (e: KeyboardEvent) => keys.current(e); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
 
   const zoomBy = (f: number) => {
     const el = board.current;
@@ -235,7 +273,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
     const d = drag.current;
     drag.current = null;
     if (!d) return;
-    if (d.id && d.moved) setPos((p) => { save(key, { ...byId, ...p }); return { ...byId, ...p }; });
+    if (d.id && d.moved) { snap({ ...byId, [d.id]: [d.ox, d.oy] }); setPos((p) => { save(key, { ...byId, ...p }); return { ...byId, ...p }; }); }
     else if (d.id) pick(d.id);
   }
   const closeDb = () => { setClosing(true); window.setTimeout(() => { setClosing(false); setOpen(null); }, 180); };
@@ -252,14 +290,12 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
       {sel?.kind === 'db' && <div onPointerDown={(e) => e.stopPropagation()}><DbPanel db={sel.db} staff={staff} leaving={closing} onClose={closeDb} onOpen={(a) => { setOpen(null); onSelect(a); }} onChanged={dbs.reload} /></div>}
         {sel?.kind === 'sqlite' && (
           <div onPointerDown={(e) => e.stopPropagation()}>
-            <section className={`svc-side${closing ? ' out' : ''}`} aria-label={`${sel.file.path} fayli`}>
-              <header className="svp-head">
-                <span className="svp-ico pn-ico-db pn-ico-sq"><FileText size={20} strokeWidth={1.8} /></span>
-                <h2 className="truncate">{sel.file.path.split('/').pop()}</h2>
-                <span className="grow" />
-                <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={closeDb}><X size={18} /></button>
-              </header>
-              <div className="svp-body"><div className="svp-pane">
+            <section className={`spanel${closing ? ' out' : ''}`} role="dialog" aria-label={`${sel.file.path} fayli`}>
+              <div className="sph"><div className="t">
+                <h2><Ic n="db" s={26} /><span>{sel.file.path.split('/').pop()}</span></h2>
+                <button className="ib" aria-label="Yopish" title="Yopish" onClick={closeDb}><Ic n="x" s={20} /></button>
+              </div><InkTabs tabs={[['data', "Ma'lumotlar"]]} on="data" onPick={() => {}} label="Bo'limlar" /></div>
+              <div className="spb"><div className="svp-pane">
                 <div className="svp-meta"><span>SQLite</span><span className="mono">{sel.file.path}</span>
                   <button className="btn btn-sm" onClick={() => { setOpen(null); onSelect(sel.app); }}><Monitor size={14} />{sel.app}</button></div>
                 <SqliteView app={sel.app} focus={sel.file.path} />
@@ -298,7 +334,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
                 <span className="pn-ico"><FrameworkLogo type={frameworkOf(a)} size={30} fallback={<Icon size={18} strokeWidth={1.8} />} /></span>
                 <span className="grow"><b className="truncate">{a.name}</b>
                   <small className={`truncate${a.url ? ' mono' : ''}`}>{a.url ? host(a.url) : frameworkName(frameworkOf(a)) || 'ichki servis'}</small></span>
-                <NodeState a={a} />
+                <ListState a={a} />
               </button>
             );
           }
@@ -324,58 +360,107 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
     );
   }
 
+  const live = (id: string) => { const n = nodes.find((x) => x.id === id); return !!n && (n.kind === 'app' ? appState(n.app) === 'running' : n.kind === 'db' ? n.db.state === 'running' : true); };
+  const bad = (id: string) => { const n = nodes.find((x) => x.id === id); return n?.kind === 'app' && appState(n.app) === 'failed'; };
+  const box = (() => {
+    const pts = Object.values(byId);
+    if (!pts.length) return { x: 0, y: 0, w: 700, h: 400 };
+    const x = Math.min(...pts.map((p) => p[0])), y = Math.min(...pts.map((p) => p[1]));
+    return { x, y, w: Math.max(...pts.map((p) => p[0])) + W - x, h: Math.max(...pts.map((p) => p[1])) + H - y };
+  })();
+  /** Right click: the design's node menu (only what the server really does), or board actions on empty space. */
+  function menuAt(e: React.MouseEvent) {
+    if ((e.target as HTMLElement).closest('.spanel, .svc-side, .cvc, .cvadd, .cv-mini')) return;
+    e.preventDefault();
+    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-node]')?.dataset.node;
+    const n = nodes.find((x) => x.id === id);
+    const cp = (t: string) => { navigator.clipboard?.writeText(t).catch(() => {}); };
+    let items: MenuEntry[];
+    if (n?.kind === 'app') {
+      const a = n.app, owner = (a.my_role ?? 'owner') === 'owner', dep = owner || a.my_role === 'deploy';
+      items = [
+        { h: a.name },
+        { l: 'Servis ID ni nusxalash', i: 'copy', fn: () => cp(a.name) },
+        ...(a.url ? [{ l: 'Ochiq manzilni nusxalash', i: 'link', fn: () => cp(a.url!) }] : []), '-',
+        ...(owner ? [{ l: "O'zgaruvchilarni ko'rish", i: 'key', fn: () => onSelect(`${a.name}/variables`) }] : []),
+        { l: "Metrikalarni ko'rish", i: 'chart', fn: () => onSelect(`${a.name}/metrics`) },
+        { l: "Loglarni ko'rish", i: 'term', fn: () => onSelect(`${a.name}/logs`) },
+        ...(owner ? [{ l: "Sozlamalarni ko'rish", i: 'gear', fn: () => onSelect(`${a.name}/settings`) }] : []), '-',
+        ...(dep && a.last_deploy ? [{ l: 'Qayta deploy', i: 'restart', fn: () => { post(`/api/v1/apps/${a.name}/deploy`).then(() => onSelect(`${a.name}/deployments`), (x) => alert(x instanceof Error ? x.message : String(x))); } }] : []),
+        ...(owner ? ['-' as const, { l: "Servisni o'chirish", i: 'trash', danger: true, fn: () => onSelect(`${a.name}/settings`) }] : []),
+      ];
+    } else if (n) {
+      items = [{ h: n.kind === 'db' ? n.db.name : n.file.path }, { l: 'Ochish', i: 'db', fn: () => pick(n.id) }, ...(n.kind === 'db' ? [{ l: 'Nomini nusxalash', i: 'copy', fn: () => cp(n.db.name) }] : [])];
+    } else {
+      items = [...(onAdd ? [{ h: "Shu yerga qo'shish" }, { l: "Servis, baza yoki repozitoriy", i: 'plus', fn: onAdd }, '-' as const] : []),
+        { l: 'Avtomatik joylash', i: 'grid', fn: relayout }, { l: "Hammasini ko'rsatish", i: 'fit', fn: () => fit(true) }];
+    }
+    setCtx({ x: e.clientX, y: e.clientY, items });
+  }
+  const node = (id: string, cls: string, icon: React.ReactNode, name: string, sub: React.ReactNode, state: React.ReactNode) => {
+    const [x, y] = byId[id];
+    const on = id.startsWith('db:') || id.startsWith('sq:') ? open === id : selected === id;
+    return (
+      <div key={id} role="button" tabIndex={0} data-node={id} className={`rn ${cls}${on ? ' sel' : ''}${bad(id) ? ' bad' : ''}${drag.current?.id === id && drag.current.moved ? ' drag' : ''}`}
+        style={{ left: x, top: y }} aria-pressed={on} aria-label={name}
+        onPointerDown={(e) => down(e, id)} onKeyDown={(e) => e.key === 'Enter' && pick(id)}>
+        <div className="rh"><span className="ric">{icon}</span><b>{name}</b></div>
+        <div className="rsub">{sub}</div>
+        {state}
+      </div>
+    );
+  };
   return (
-    <div ref={board} className={`pv-board${anim ? ' pv-anim' : ''}`} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up}
+    <div ref={board} className={`cv${anim ? ' pv-anim' : ''}${drag.current && !drag.current.id && drag.current.moved ? ' panning' : ''}`} onPointerDown={(e) => down(e, null)} onPointerMove={move} onPointerUp={up} onContextMenu={menuAt}
       style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${22 * view.z}px ${22 * view.z}px` }}>
-      <div className="pv-layer" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
-        <svg className="pv-edges" width="1" height="1" aria-hidden="true">
+      <div className="cvw pv-layer" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
+        <svg className="cve" aria-hidden="true">
           {edges.map(([a, b]) => byId[a] && byId[b] && (
-            <g key={a + b} className={selected === a || open === b ? 'on' : ''}>
-              <path d={wire(byId[a], byId[b])} />
+            <g key={a + b} className={`eg${selected === a || open === b ? ' sel' : ''}${bad(a) ? ' bad' : ''}`}>
+              <path className="el" d={wire(byId[a], byId[b])} />
+              {live(a) && live(b) && !bad(a) && <path className="ef" d={wire(byId[a], byId[b])} />}
             </g>
           ))}
         </svg>
         {nodes.map((n) => {
-          const [x, y] = byId[n.id];
-          const on = n.kind === 'app' ? selected === n.id : open === n.id;
-          if (n.kind === 'sqlite') {
-            return (
-              <div key={n.id} role="button" tabIndex={0} className={`pv-node pv-node-db${on ? ' sel' : ''}`} style={{ left: x, top: y, width: W, minHeight: H }} aria-pressed={on}
-                onPointerDown={(e) => down(e, n.id)} onKeyDown={(e) => e.key === 'Enter' && pick(n.id)}>
-                <div className="pn-head"><span className="pn-ico pn-ico-db pn-ico-sq"><FileText size={18} strokeWidth={1.8} /></span><div className="pn-name truncate">{n.file.path.split('/').pop()}</div></div>
-                <div className="pn-host truncate">SQLite · {n.app} ichida</div>
-                <div className="pn-state pn-ok"><span className="pn-dot" />Fayl</div>
-              </div>
-            );
-          }
+          if (n.kind === 'sqlite') return node(n.id, 't-postgres', <Ic n="db" s={22} />, n.file.path.split('/').pop() || n.file.path, `SQLite · ${n.app} ichida`, <div className="rst ok"><span className="live" /><span>Fayl</span></div>);
           if (n.kind === 'db') {
             const up = n.db.state === 'running';
-            return (
-              <div key={n.id} role="button" tabIndex={0} className={`pv-node pv-node-db${on ? ' sel' : ''}`} style={{ left: x, top: y, width: W, minHeight: H }} aria-pressed={on}
-                onPointerDown={(e) => down(e, n.id)} onKeyDown={(e) => e.key === 'Enter' && pick(n.id)}>
-                <div className="pn-head"><span className="pn-ico pn-ico-db"><Database size={18} strokeWidth={1.8} /></span><div className="pn-name truncate">{n.db.name}</div></div>
-                <div className="pn-host">{kindLabel(n.db.kind)} · ichki tarmoq</div>
-                <div className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{up ? 'Online' : n.db.state}</div>
-              </div>
-            );
+            return node(n.id, `t-${n.db.kind === 'redis' ? 'redis' : 'postgres'}`, <Ic n="db" s={22} />, n.db.name, `${kindLabel(n.db.kind)} · ichki tarmoq`,
+              up ? <div className="rst ok"><span className="live" /><span>Online</span></div> : <div className="rst"><Ic n="stop" s={15} /><span>{n.db.state}</span></div>);
           }
           const a = n.app, Icon = appIcon(a);
-          return (
-            <div key={n.id} role="button" tabIndex={0} className={`pv-node${on ? ' sel' : ''}`} style={{ left: x, top: y, width: W, minHeight: H }} aria-pressed={on}
-              onPointerDown={(e) => down(e, n.id)} onKeyDown={(e) => e.key === 'Enter' && pick(n.id)}>
-              <div className="pn-head"><span className="pn-ico"><FrameworkLogo type={frameworkOf(a)} size={30} fallback={<Icon size={18} strokeWidth={1.8} />} /></span><div className="pn-name truncate">{a.name}</div></div>
-              <div className={`pn-host truncate${a.url ? ' mono' : ''}`}>{a.url ? host(a.url) : a.public === 0 ? 'ichki tarmoq' : (frameworkName(frameworkOf(a)) || a.current?.type || a.type || 'servis')}</div>
-              <NodeState a={a} />
-            </div>
-          );
+          return node(n.id, `t-${a.public === 0 ? 'private' : 'web'}`, <FrameworkLogo type={frameworkOf(a)} size={24} fallback={<Icon size={20} strokeWidth={1.8} />} />, a.name,
+            a.url ? host(a.url) : a.public === 0 ? 'ichki tarmoq' : (frameworkName(frameworkOf(a)) || a.current?.type || a.type || 'servis'), <NodeState a={a} />);
         })}
       </div>
-      {onAdd && <div className="pv-add" onPointerDown={(e) => e.stopPropagation()}><button className="btn pv-addbtn" onClick={onAdd}><Plus size={16} />Qo'shish</button></div>}
-      <div className="pv-ctl" onPointerDown={(e) => e.stopPropagation()} role="toolbar" aria-label="Ko'rinish">
-        <button aria-label="Kattalashtirish" title="Kattalashtirish" onClick={() => zoomBy(1.2)}><Plus size={16} /></button>
-        <button aria-label="Kichiklashtirish" title="Kichiklashtirish" onClick={() => zoomBy(1 / 1.2)}><Minus size={16} /></button>
-        <button aria-label="Hammasini ko'rsatish" title="Hammasini ko'rsatish" onClick={() => fit(true)}><Maximize size={15} /></button>
+      {onAdd && <div className="cvadd" onPointerDown={(e) => e.stopPropagation()}><button className="btn" onClick={onAdd}><Ic n="plus" s={15} /> Qo'shish</button></div>}
+      <div className="cvc" onPointerDown={(e) => e.stopPropagation()} role="toolbar" aria-label="Ko'rinish">
+        <div className="grp"><button className="ib" aria-label="Avtomatik joylash" title="Avtomatik joylash" onClick={relayout}><Ic n="grid" s={17} /></button></div>
+        <div className="grp">
+          <button className="ib" aria-label="Kattalashtirish" title="Kattalashtirish" onClick={() => zoomBy(1.2)}><Ic n="plus" s={15} /></button>
+          <button className="ib" aria-label="Kichiklashtirish" title="Kichiklashtirish" onClick={() => zoomBy(1 / 1.2)}><svg className="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round"><path d="M5 12h14" /></svg></button>
+          <button className="ib" aria-label="Hammasini ko'rsatish" title="Hammasini ko'rsatish  F" onClick={() => fit(true)}><Ic n="fit" s={17} /></button>
+        </div>
+        <div className="grp">
+          <button className="ib" aria-label="Bekor qilish" title="Bekor qilish  Ctrl Z" disabled={!hist.u.length} onClick={() => undo(-1)}><Ic n="undo" s={17} /></button>
+          <button className="ib" aria-label="Qaytarish" title="Qaytarish" disabled={!hist.r.length} style={{ transform: 'scaleX(-1)' }} onClick={() => undo(1)}><Ic n="undo" s={17} /></button>
+        </div>
+        <div className="grp"><button className={`ib${mini ? ' on' : ''}`} aria-label="Mini-xarita" title="Mini-xarita" onClick={() => setMini(!mini)}><Ic n="layers" s={17} /></button></div>
       </div>
+      {mini && board.current && (() => {
+        const el = board.current, pad = 160;
+        const vw = { x: -view.x / view.z, y: -view.y / view.z, w: el.clientWidth / view.z, h: el.clientHeight / view.z };
+        const ux = Math.min(box.x - pad, vw.x), uy = Math.min(box.y - pad, vw.y);
+        const uw = Math.max(box.x + box.w + pad, vw.x + vw.w) - ux, uh = Math.max(box.y + box.h + pad, vw.y + vw.h) - uy;
+        return (
+          <svg className="cv-mini" aria-label="Mini-xarita" viewBox={`${ux} ${uy} ${uw} ${uh}`} preserveAspectRatio="none" onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); const wx = ux + ((e.clientX - r.left) / r.width) * uw, wy = uy + ((e.clientY - r.top) / r.height) * uh; glide({ ...view, x: el.clientWidth / 2 - wx * view.z, y: el.clientHeight / 2 - wy * view.z }); }}>
+            {nodes.map((n) => <rect key={n.id} className={`mn${bad(n.id) ? ' bad' : ''}${selected === n.id || open === n.id ? ' sel' : ''}`} x={byId[n.id][0]} y={byId[n.id][1]} width={W} height={H} rx={18} />)}
+            <rect className="vp" x={vw.x} y={vw.y} width={vw.w} height={vw.h} rx={12} vectorEffect="non-scaling-stroke" />
+          </svg>
+        );
+      })()}
       {nodes.length === 0 && (
         <div className="pv-empty" onPointerDown={(e) => e.stopPropagation()}>
           <b>Bu muhit hali bo'sh</b>
@@ -384,6 +469,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
         </div>
       )}
       {sidePanels()}
+      {ctx && <PvMenu anchor={{ x: ctx.x, y: ctx.y }} items={ctx.items} onClose={() => setCtx(null)} />}
     </div>
   );
 }
@@ -392,14 +478,12 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
 function DbPanel({ db, staff, leaving, onClose, onOpen, onChanged }: { db: Db; staff: boolean; leaving: boolean; onClose: () => void; onOpen: (app: string) => void; onChanged: () => void }) {
   const up = db.state === 'running';
   return (
-    <section className={`svc-side${leaving ? ' out' : ''}`} aria-label={`${db.name} bazasi`}>
-      <header className="svp-head">
-        <span className="svp-ico pn-ico-db"><Database size={20} strokeWidth={1.8} /></span>
-        <h2 className="truncate">{db.name}</h2>
-        <span className="grow" />
-        <button className="btn tb-ico svp-x" aria-label="Yopish" title="Yopish" onClick={onClose}><X size={18} /></button>
-      </header>
-      <div className="svp-body">
+    <section className={`spanel${leaving ? ' out' : ''}`} role="dialog" aria-label={`${db.name} bazasi`}>
+      <div className="sph"><div className="t">
+        <h2><span style={{ color: 'var(--c2)', display: 'grid' }}><Ic n="db" s={26} /></span><span>{db.name}</span></h2>
+        <button className="ib" aria-label="Yopish" title="Yopish" onClick={onClose}><Ic n="x" s={20} /></button>
+      </div><InkTabs tabs={[['db', 'Baza']]} on="db" onPick={() => {}} label="Bo'limlar" /></div>
+      <div className="spb">
         <div className="svp-pane">
           <div className="svp-meta">
             <span className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{up ? 'Online' : db.state}</span>

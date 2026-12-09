@@ -93,9 +93,9 @@ function WebhookRow({ c }: { c: ProjectCtx }) {
           </div>
           {h.enabled && (h.url ? <Copyable text={h.url} /> : <span className="hint">Webhook URL Cloudflare ulangandan keyin paydo bo'ladi (GitHub serverga internetdan kirishi kerak).</span>)}
           {h.secret && <div className="notice notice-warn" style={{ flexDirection: 'column', gap: 6 }}><b>Maxfiy kalit — faqat hozir ko'rsatiladi</b><Copyable text={h.secret} /></div>}
-          {h.deliveries.length > 0 && (
+          {(h.deliveries?.length ?? 0) > 0 && (
             <ul className="mini-list">
-              {h.deliveries.slice(0, 4).map((x, i) => <li key={i}><span className="dim" title={stamp(x.ts)}>{ago(x.ts)}</span><span className="mono">{x.event}</span><span>{x.result}</span></li>)}
+              {h.deliveries!.slice(0, 4).map((x, i) => <li key={i}><span className="dim" title={stamp(x.ts)}>{ago(x.ts)}</span><span className="mono">{x.event}</span><span>{x.result}</span></li>)}
             </ul>
           )}
           {err && <span className="hint var-err">{err}</span>}
