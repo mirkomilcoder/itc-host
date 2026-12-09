@@ -1763,3 +1763,49 @@
 .cx .tplc p{font-size:14.5px;margin:0}
 .cx .xsel.sel{background-image:none;padding-right:11px}
 .cx .xsel[aria-expanded="true"]{border-color:var(--ac);box-shadow:0 0 0 3px var(--acs)}
+
+/* Account settings: wide page that scrolls as one, a header with presence, bigger type and controls */
+.cx .acx{max-width:1320px;margin:0 auto;padding:36px 56px 72px}
+.cx .achero{position:relative;display:flex;align-items:center;gap:24px;padding:30px 32px;border-radius:20px;background:var(--s1);border:1px solid var(--line);overflow:hidden;isolation:isolate}
+.cx .achero::before{content:"";position:absolute;inset:-40% -10% auto auto;width:560px;height:340px;background:radial-gradient(closest-side,rgba(59,99,255,.28),transparent),radial-gradient(closest-side at 70% 60%,rgba(154,60,245,.22),transparent);filter:blur(10px);z-index:-1;pointer-events:none}
+.cx .achero::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--grad);opacity:.85}
+.cx .achi{flex:1;min-width:0}
+.cx .achi h1{font-size:30px;font-weight:650;letter-spacing:-.02em;line-height:1.15}
+.cx .achi p{color:var(--tx2);font-size:15.5px;margin-top:6px}
+.cx .achi .tag{height:24px;padding:0 9px;font-size:12.5px}
+.cx .acsts{display:flex;gap:10px}
+.cx .acst{display:flex;align-items:center;gap:12px;padding:12px 16px 12px 12px;border-radius:14px;background:var(--bg2);border:1px solid var(--line);text-align:left;min-width:128px;transition:border-color .2s,transform .25s var(--ease)}
+.cx .acst:hover{border-color:var(--line2);transform:translateY(-2px)}
+.cx .acsti{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:var(--acs);color:var(--ac2)}
+.cx .acst b{display:block;font-size:21px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.1}
+.cx .acst small{display:block;color:var(--tx3);font-size:12.5px}
+.cx .aclay{display:grid;grid-template-columns:290px minmax(0,1fr);gap:40px;margin-top:32px;align-items:start}
+.cx .acnav{display:grid;gap:4px;position:sticky;top:20px}
+.cx .acni{display:flex;align-items:center;gap:13px;padding:10px 12px;border-radius:13px;text-align:left;width:100%;border:1px solid transparent;color:var(--tx2);transition:background .2s,border-color .2s,color .2s,transform .2s var(--ease)}
+.cx .acni b{display:block;font-size:15px;font-weight:600;color:var(--tx)}
+.cx .acni small{display:block;font-size:12.5px;color:var(--tx3);margin-top:1px;line-height:1.35}
+.cx .acni:hover{background:var(--s1);transform:translateX(2px)}
+.cx .acni.on{background:var(--s1);border-color:var(--line2);box-shadow:inset 3px 0 0 var(--ac)}
+.cx .acni.on .snic{background:var(--acs);color:var(--ac2)}
+.cx .acmain{min-width:0}
+.cx .achead{margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.cx .achead h2{font-size:26px;font-weight:650;letter-spacing:-.015em}
+.cx .achead p{color:var(--tx2);font-size:15px;margin-top:4px}
+.cx .acx .sbody{gap:16px}
+.cx .acx .scard{padding:24px 26px;border-radius:16px;font-size:15px}
+.cx .acx .scard>b,.cx .acx .scard .row b{font-size:16px}
+.cx .acx .scard .mut.sm,.cx .acx .scard p{font-size:14px}
+.cx .acx .fld>label{font-size:14px}
+.cx .acx .fld .hint{font-size:13px}
+.cx .acx .inp,.cx .acx .sel{height:44px;font-size:15px;padding:0 14px;border-radius:10px}
+.cx .acx .btn{height:40px;padding:0 16px;font-size:14.5px;border-radius:10px}
+.cx .acx .btn.sm{height:34px;padding:0 12px;font-size:13.5px}
+.cx .acx .snic{width:42px;height:42px;border-radius:12px}
+.cx .acx .mperm{padding:16px 0}
+.cx .acx .scard>.mperm:first-child{padding-top:4px}.cx .acx .scard>.mperm:last-child{padding-bottom:4px}
+.cx .acx .mperm b{font-size:15px}
+.cx .acx .mcl{padding:14px 0}
+.cx .acx .mcl b{font-size:15px}
+.cx .acx .g2{gap:18px}
+@media(max-width:1100px){.cx .acsts{display:none}}
+@media(max-width:900px){.cx .acx .scard .row.w{flex-wrap:wrap}.cx .acx .scard .row.w>div{flex:1 1 calc(100% - 90px)!important}.cx .acx .scard .row.w>.btn{margin-left:auto}.cx .achero .bigav .av{width:60px!important;height:60px!important;font-size:24px!important}.cx .acx{padding:20px 16px 48px}.cx .achero{padding:22px 18px;gap:16px}.cx .achi h1{font-size:23px}.cx .aclay{grid-template-columns:minmax(0,1fr);gap:20px}.cx .acnav{position:static;grid-template-columns:repeat(2,minmax(0,1fr))}.cx .acni small{display:none}}
