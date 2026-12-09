@@ -12,7 +12,9 @@ const H = 3600, D = 86400;
 const csrf = 'mock-csrf';
 let signedIn = true;
 
-const user = { id: 1, login: 'mirkomilcoder', name: 'Mirkomil', avatar: '', role: 'developer', owner: false, limits: { cpu_pct: 400, mem_mb: 8192, disk_gb: 100 }, projects: {} };
+const devUser = { id: 1, login: 'mirkomilcoder', name: 'Mirkomil', avatar: '', role: 'developer', owner: false, limits: { cpu_pct: 400, mem_mb: 8192, disk_gb: 100 }, projects: {} };
+const adminUser = { id: 1, login: 'mirkomilcoder', name: 'Mirkomil', avatar: '', role: 'admin', owner: true, level: 'owner', perms: [] };
+let user = process.env.MOCK_ROLE === 'admin' ? adminUser : devUser;
 const dep = (state, msg, ago, sha, by = 'github') => ({ id: 'd' + sha, app: '', by, state, step: state === 'running' ? 'build' : 'switch', started: NOW() - ago, finished: state === 'running' ? undefined : NOW() - ago + 74, commit: `${sha} ${msg}`, message: msg, branch: 'main', commit_sha: sha + 'ffee' });
 const app = (name, type, extra = {}) => ({ name, repo: `https://github.com/mirkomilcoder/${name}`, branch: 'main', type, port: 8000, mem_mb: 256, cpus: 0.5, created_by: 'mirkomilcoder', created_at: NOW() - 90 * D, hook: false, site_mode: 'auto', url: extra.url ?? null, domains: [], current: { type, web: !!extra.url }, last_deploy: extra.dep, stats: extra.down ? null : { cpu: '0.4%', mem: '96MiB / 256MiB', memPerc: '37%' }, mine: true, ...extra.rest });
 const apps = [
@@ -38,7 +40,7 @@ const audit = [
 ].map(([action, target, ago], i) => ({ id: i + 1, ts: NOW() - ago, gh_id: 1, login: 'mirkomilcoder', action, target, detail: '', ip: '10.0.0.2', ok: true }));
 audit.push({ id: 99, ts: NOW() - 38 * 60, gh_id: 1, login: 'mirkomilcoder', action: 'api.deploy', target: 'apps/movzenbot', detail: 'build failed', ip: '10.0.0.2', ok: false });
 let prefs = { theme: 'dark', ui: 'default', density: 'comfortable', lang: 'en' };
-const cron = [{ id: 1, app: 'milano-web', name: 'nightly-report', cmd: 'python manage.py report', schedule: '0 3 * * *', enabled: true, running: false, last_run: NOW() - 9 * H, last_ok: true, last_ms: 4200, next_run: NOW() + 15 * H }];
+const cron = [{ id: 1, app: 'milano-web', name: 'nightly-report', cmd: 'python manage.py report', schedule: '0 3 * * *', enabled: true, running: false, created_login: 'mirkomilcoder', last_at: NOW() - 9 * H, last_code: 0, last_ms: 4200, last_out: 'ok', next_at: NOW() + 15 * H }];
 let tokens = [{ id: 1, name: 'Claude Code', hint: 'a1f9', scope: 'deploy', created_at: NOW() - 21 * D, expires_at: NOW() + 60 * D, last_used: NOW() - 3 * H, last_ip: '10.0.0.2' }];
 
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -52,6 +54,7 @@ const server = http.createServer(async (req, res) => {
   const doc = body ? (() => { try { return JSON.parse(body); } catch { return {}; } })() : {};
   if (p === '/__signout') { signedIn = false; return json(res, 200, {}); }
   if (p === '/__signin') { signedIn = true; return json(res, 200, {}); }
+  if (p === '/__role') { user = url.searchParams.get('r') === 'admin' ? adminUser : devUser; return json(res, 200, {}); }
   if (p === '/auth/config') return json(res, 200, { configured: true, telegram_url: '' });
   if (p === '/auth/github') { signedIn = true; res.writeHead(302, { location: '/' }); return res.end(); }
   if (p === '/auth/logout') { signedIn = false; return json(res, 200, { ok: true }); }
@@ -86,6 +89,27 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/me/telegram') return json(res, 200, { linked: false });
     if (p === '/api/me/prefs') { if (req.method === 'POST') prefs = { ...prefs, ...doc }; return json(res, 200, { prefs }); }
     if (p === '/api/presence') return json(res, 200, { online: [] });
+    // ---- admin fixtures ----
+    const series = (base, amp) => Array.from({ length: 96 }, (_, i) => [NOW() - (95 - i) * 900, Math.max(0, base + amp * Math.sin(i / 7) + (i % 5) - 2)]);
+    if (p === '/api/v1/status') return json(res, 200, { hostname: 'itc-server', brand: 'ITC-HOST', domain: 'itc-host.uz', uptime: 12 * D + 5 * H, os: 'Ubuntu 26.04.1 LTS', ip: '192.168.1.20', tailscale_ip: '100.88.12.4', score: 92, status: 'ok', telegram: true, mode: 'auto',
+      metrics: { cpu: 23, mem: 61, disk: 48, load1: 1.2, rx_bps: 120000, tx_bps: 64000, temp: 54, cores: 8, mem_total: 16 * 1024 ** 3, mem_used: 9.8 * 1024 ** 3, swap_used: 0.2 * 1024 ** 3, swap_total: 4 * 1024 ** 3 },
+      checks: [{ id: 'tailscale', severity: 'ok', title: 'Tailscale ulangan', detail: '100.88.12.4' }, { id: 'disk', severity: 'ok', title: 'Disk 48%', detail: '' }, { id: 'docker', severity: 'ok', title: 'Docker ishlayapti', detail: '' }, { id: 'updates', severity: 'warn', title: '3 ta xavfsizlik yangilanishi kutilmoqda', detail: 'unattended-upgrades tunda o\'rnatadi' }] });
+    if (p === '/api/v1/history') return json(res, 200, { range: url.searchParams.get('range'), series: { [url.searchParams.get('metrics') || 'cpu']: series(30, 12) } });
+    if (p === '/api/v1/events') return json(res, 200, { events: [{ id: 1, ts: NOW() - 600, kind: 'check', severity: 'warn', title: 'Xavfsizlik yangilanishlari kutilmoqda', detail: '', actor: 'guardian' }, { id: 2, ts: NOW() - 3 * H, kind: 'deploy', severity: 'info', title: 'milano-web deploy qilindi', detail: '', actor: 'github' }] });
+    if (p === '/api/v1/databases') return json(res, 200, { databases: dbs });
+    if (p === '/api/admin/users') return json(res, 200, { developers: [{ gh_id: 2, login: 'azizdev', name: 'Aziz', avatar: '', added_by: 'mirkomilcoder', added_at: NOW() - 40 * D, last_login: NOW() - 2 * H, disabled: false, online: true, cpu_pct: 100, mem_mb: 1024, disk_gb: 5, projects: { 'milano-web': 'deploy' } }, { gh_id: 3, login: 'dilnoza-r', name: 'Dilnoza', avatar: '', added_by: 'mirkomilcoder', added_at: NOW() - 10 * D, last_login: null, disabled: true, online: false, cpu_pct: 50, mem_mb: 512, disk_gb: 2, projects: {} }] });
+    if (p === '/api/admin/admins') return json(res, 200, { owner_ids: [1], admins: [{ gh_id: 5, login: 'xusanbek', name: 'Xusanbek', avatar: '', added_by: 'mirkomilcoder', added_at: NOW() - 50 * D, last_login: NOW() - D, online: false, level: 'admin', perms: ['projects', 'monitoring'] }], max: 5, can_manage_supers: true, can_manage_admins: true });
+    if (p === '/api/admin/audit') return json(res, 200, { audit: [...audit, { id: 120, ts: NOW() - 7 * 60, gh_id: 1, login: 'mirkomilcoder', action: 'terminal.unlock', target: 'owner', detail: '', ip: '100.88.12.9', ok: true }] });
+    if (p === '/api/admin/security') return json(res, 200, { denied: [{ id: 300, ts: NOW() - 4 * H, gh_id: 0, login: 'random-guy', action: 'login.denied', target: '', detail: '', ip: '203.0.113.7', ok: false }], denied_24h: 1, failed_24h: 2, failed_ips: 1, sessions: 2, session_ips: 2, supers: 0, admins: 1, no_telegram: [], bot: true });
+    if (p === '/api/sessions') return json(res, 200, { can_end: true, sessions: [{ sid: 'a', gh_id: 1, login: 'mirkomilcoder', created: NOW() - 2 * H, last_seen: NOW() - 30, ip: '100.88.12.9', ua: 'Mozilla/5.0 (Windows NT 10.0) Chrome/130', current: true, protected: false }, { sid: 'b', gh_id: 2, login: 'azizdev', created: NOW() - 5 * H, last_seen: NOW() - 300, ip: '100.88.12.30', ua: 'Mozilla/5.0 (iPhone) Safari/605', current: false }] });
+    if (p === '/api/logs') return json(res, 200, { logs: Array.from({ length: 400 }, (_, i) => ({ ts: NOW() - (400 - i) * 30, pri: i % 37 === 0 ? 3 : i % 11 === 0 ? 4 : 6, src: ['itc-gateway', 'mirkomil-guardian', 'tailscaled', 'docker'][i % 4], unit: '', msg: `event ${i}: ${i % 37 === 0 ? 'connection refused' : 'ok'}` })) });
+    if (p === '/api/fs/list') return json(res, 200, { path: url.searchParams.get('path') || '/opt/mirkomil', roots: ['/opt/mirkomil', '/etc/itc-host', '/var/log'], items: [{ name: 'src', dir: true, link: false, size: 0, mtime: NOW() - D, mode: 'drwxr-xr-x' }, { name: 'README.md', dir: false, link: false, size: 2048, mtime: NOW() - 3 * D, mode: '-rw-r--r--' }] });
+    if (p === '/api/fs/read') return json(res, 200, { path: url.searchParams.get('path'), size: 40, text: '# ITC-HOST\nServer files are read-only here.\n' });
+    if (p === '/api/admin/bot') return json(res, 200, { configured: true, enabled: true, username: 'itchost_bot', name: 'ITC-HOST', token_hint: '7123…9fa', error: '', linked: 3, notify: { deploys: true, alerts: true, power: true, logins: true } });
+    if (p === '/api/admin/bot/watch') return json(res, 200, { enabled: false, configured: true, target: 'panel.itc-host.uz' });
+    if (p === '/api/v1/tunnel/outage') return json(res, 200, { enabled: false, configured: true, hosts: ['milano-kafe.uz'], title: 'Vaqtinchalik server muammosi', html: '<h1>Vaqtinchalik server muammosi</h1>' });
+    if (p === '/api/v1/tunnel') return json(res, 200, { configured: false });
+    if (p === '/api/terminal/unlock') return doc.password === 'test' ? json(res, 200, { ticket: 'mock-ticket' }) : json(res, 403, { error: 'password' });
     return json(res, 200, {});
   }
   let file = join(ROOT, p === '/' ? 'index.html' : p);

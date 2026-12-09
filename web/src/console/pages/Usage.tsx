@@ -59,7 +59,7 @@ export default function Usage() {
         <div className="mbox"><div className="mt"><b>vCPU</b><span className="dim">· {t('last 7 days')}</span></div><Chart data={cpuH} unit="vCPU" /></div>
         <div className="mbox"><div className="mt"><b>{t('Memory')}</b><span className="dim">· {t('last 7 days')}</span></div><Chart data={memH} unit="MB" /></div>
       </div>
-      <div className="ushare" style={{ marginTop: 14 }}>
+      <div className="mbox" style={{ marginTop: 14 }}>
         <div className="mt"><b>{t('Memory by project')}</b><span className="dim">{svcN} {t('services')}</span></div>
         <div className="ubar" style={{ display: 'flex', height: 10, borderRadius: 6, overflow: 'hidden', background: 'var(--s2)', margin: '12px 0' }}>{share.map((s) => <i key={s.p.id} style={{ width: `${(s.m / tot) * 100}%`, background: s.c }} />)}</div>
         <div className="ulist">{share.map((s) => <div key={s.p.id} className="row" style={{ gap: 10, padding: '6px 0' }}><i style={{ width: 9, height: 9, borderRadius: 3, background: s.c }} /><b style={{ flex: 1 }}>{s.p.name}</b><span className="mut">{fmtMb(s.m)}</span></div>)}</div>

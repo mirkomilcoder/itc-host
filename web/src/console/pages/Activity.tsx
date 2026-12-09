@@ -17,7 +17,7 @@ export function ActivityFeed({ rows, filters = true, scope }: { rows: AuditRow[]
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 120);
   const now = Date.now() / 1000;
-  const list = useMemo(() => rows.filter((a) => (f === 'all' || kindOfAction(a) === f) && (!dq || `${actionText(a)} ${a.target} ${a.detail}`.toLowerCase().includes(dq.toLowerCase()))), [rows, f, dq]);
+  const list = useMemo(() => [...rows].sort((a, b) => b.ts - a.ts).filter((a) => (f === 'all' || kindOfAction(a) === f) && (!dq || `${actionText(a)} ${a.target} ${a.detail}`.toLowerCase().includes(dq.toLowerCase()))), [rows, f, dq]);
   const items: JSX.Element[] = [];
   let day = '';
   for (const a of list.slice(0, 80)) {
@@ -46,7 +46,7 @@ export function ActivityFeed({ rows, filters = true, scope }: { rows: AuditRow[]
       <div className="toolbar" style={{ margin: '18px 0 6px' }}>
         <div className="inpi"><Ic n="search" s={15} /><input className="inp" placeholder={t('Search activity')} value={q} aria-label="Search activity" onChange={(e) => setQ(e.target.value)} /></div>
         <div className="chips">{([['all', 'All', 'activity'], ...Object.entries(KINDS).map(([k, v]) => [k, v[1], v[0]])] as [string, string, string][]).map(([k, l, i]) => (
-          <button key={k} className={`chip ${f === k ? 'on' : ''}`} onClick={() => setF(k as 'all' | ActKind)}><Ic n={i} s={13} className="chi" />{l}<span className="cn">{k === 'all' ? rows.length : rows.filter((a) => kindOfAction(a) === k).length}</span></button>))}</div>
+          <button key={k} className={`chip ${f === k ? 'on' : ''}`} onClick={() => setF(k as 'all' | ActKind)}><span style={{ display: 'inline-flex', verticalAlign: -2, marginRight: 5 }}><Ic n={i} s={13} /></span>{l}<span className="cn">{k === 'all' ? rows.length : rows.filter((a) => kindOfAction(a) === k).length}</span></button>))}</div>
       </div>
       <div className="tl2">{items.length ? items : <Empty i="activity" t="Nothing matches" p="Try another filter or search word." />}</div>
     </>

@@ -13,9 +13,9 @@ export function useCopy(ms = 1400): [string, (text: string) => void] {
 
 // ---------- router (path based; the gateway serves index.html for every panel route) ----------
 const routeListeners = new Set<() => void>();
-export function navigate(to: string) {
-  if (to === location.pathname) return;
-  history.pushState(null, '', to);
+export function navigate(to: string, replace = false) {
+  if (to === location.pathname + location.search) return;
+  if (replace) history.replaceState(null, '', to); else history.pushState(null, '', to);
   routeListeners.forEach((l) => l());
   window.scrollTo(0, 0);
 }

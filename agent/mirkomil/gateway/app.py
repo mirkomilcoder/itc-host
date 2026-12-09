@@ -855,6 +855,7 @@ async def cron_runner(app_name: str, cmd: str) -> tuple[int, str]:
         out, _ = await asyncio.wait_for(proc.communicate(), cronmod.RUN_TIMEOUT + 30)
     except asyncio.TimeoutError:
         proc.kill()
+        await proc.wait()  # reap it: no zombie per timed-out run
         return 124, "vaqt tugadi (10 daqiqa)"
     return proc.returncode or 0, out.decode("utf-8", "replace")
 
@@ -1766,8 +1767,13 @@ async def devenv(cmd: str, gh_id: int) -> str | None:
         proc = await asyncio.create_subprocess_exec(
             "sudo", "-n", DEVENV, cmd, str(int(gh_id)),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    except OSError:
+        return None
+    try:
         out, _ = await asyncio.wait_for(proc.communicate(), 60)
-    except (OSError, asyncio.TimeoutError):
+    except asyncio.TimeoutError:  # a stuck du must not pile up behind every page load
+        proc.kill()
+        await proc.wait()
         return None
     return out.decode().strip() if proc.returncode == 0 else None
 
@@ -2202,7 +2208,9 @@ PRIORITY = {"error": "0..3", "warn": "4..4", "info": "5..7"}
 
 
 async def api_logs(req: web.Request) -> web.Response:
-    args = ["journalctl", "--no-pager", "-o", "json", "-n", str(min(int(req.query.get("n", "200") or 200), 1000))]
+    n = req.query.get("n", "200")
+    n = max(1, min(int(n), 1000)) if n.isdigit() else 200  # "abc" or "-5" must not reach journalctl or raise a 500
+    args = ["journalctl", "--no-pager", "-o", "json", "-n", str(n)]
     lvl = req.query.get("level", "")
     if lvl in PRIORITY:
         args += ["-p", PRIORITY[lvl]]
@@ -2215,7 +2223,12 @@ async def api_logs(req: web.Request) -> web.Response:
     if q:
         args += ["--grep", q[:100], "--case-sensitive=false"]
     proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-    out, _ = await asyncio.wait_for(proc.communicate(), 15)
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), 15)
+    except asyncio.TimeoutError:  # a slow --grep pattern: never leave journalctl running behind us
+        proc.kill()
+        await proc.wait()
+        raise jerr(web.HTTPGatewayTimeout, "timeout")
     rows = []
     for line in out.decode(errors="replace").splitlines():
         try:

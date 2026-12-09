@@ -400,21 +400,21 @@
 .cx .lv.on{color:var(--tx);background:var(--s2)}
 .cx .lv i{width:7px;height:7px;border-radius:2px}
 .cx .lgbody{flex:1;overflow-y:auto;font-family:var(--mono);font-size:12.5px;line-height:1.65;padding:6px 0}
-.cx .lg{display:grid;grid-template-columns:76px 50px 120px minmax(0,1fr);gap:12px;padding:1px 14px;cursor:pointer;border-left:2px solid transparent}
-.cx .lg:hover{background:var(--s1)}
-.cx .lg time{color:var(--tx3)}
-.cx .lg .lsv{color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cx .lg .lm{white-space:pre-wrap;overflow-wrap:anywhere}
-.cx .lg.DEBUG b{color:var(--tx3)}
-.cx .lg.DEBUG .lm{color:var(--tx3)}
-.cx .lg.INFO b{color:var(--c2)}
-.cx .lg.WARN{background:color-mix(in srgb,var(--warn) 6%,transparent);border-left-color:var(--warn)}
-.cx .lg.WARN b{color:var(--warn)}
-.cx .lg.ERROR{background:color-mix(in srgb,var(--err) 8%,transparent);border-left-color:var(--err)}
-.cx .lg.ERROR b{color:var(--err)}
-.cx .lg.ERROR .lm{color:color-mix(in srgb,var(--err) 35%,var(--tx))}
-.cx .lg b{font-weight:400}
-.cx .lg mark{background:color-mix(in srgb,var(--warn) 40%,transparent);color:inherit;border-radius:2px}
+.cx .lgln{display:grid;grid-template-columns:76px 50px 120px minmax(0,1fr);gap:12px;padding:1px 14px;cursor:pointer;border-left:2px solid transparent}
+.cx .lgln:hover{background:var(--s1)}
+.cx .lgln time{color:var(--tx3)}
+.cx .lgln .lsv{color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cx .lgln .lm{white-space:pre-wrap;overflow-wrap:anywhere}
+.cx .lgln.DEBUG b{color:var(--tx3)}
+.cx .lgln.DEBUG .lm{color:var(--tx3)}
+.cx .lgln.INFO b{color:var(--c2)}
+.cx .lgln.WARN{background:color-mix(in srgb,var(--warn) 6%,transparent);border-left-color:var(--warn)}
+.cx .lgln.WARN b{color:var(--warn)}
+.cx .lgln.ERROR{background:color-mix(in srgb,var(--err) 8%,transparent);border-left-color:var(--err)}
+.cx .lgln.ERROR b{color:var(--err)}
+.cx .lgln.ERROR .lm{color:color-mix(in srgb,var(--err) 35%,var(--tx))}
+.cx .lgln b{font-weight:400}
+.cx .lgln mark{background:color-mix(in srgb,var(--warn) 40%,transparent);color:inherit;border-radius:2px}
 .cx .lgx{margin:2px 14px 8px 102px;padding:10px 12px;border-radius:7px;background:var(--s1);border:1px solid var(--line);display:grid;gap:4px;cursor:default}
 .cx .lgx .kvl{display:grid;grid-template-columns:130px 1fr;gap:10px}
 .cx .lgx .kvl span:first-child{color:var(--tx3)}
@@ -423,7 +423,7 @@
 .cx .conn i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
 .cx .conn.p i{background:var(--warn)}
 .cx .newl{margin-left:auto}
-@media (max-width:700px){.cx .lg{grid-template-columns:62px 44px minmax(0,1fr)}.cx .lg .lsv{display:none}.cx .lgx{margin-left:14px}.cx .logs{height:calc(100vh - 240px)}}
+@media (max-width:700px){.cx .lgln{grid-template-columns:62px 44px minmax(0,1fr)}.cx .lgln .lsv{display:none}.cx .lgx{margin-left:14px}.cx .logs{height:calc(100vh - 240px)}}
 .cx .vt .vk{font-family:var(--mono);font-size:12.5px;font-weight:500}
 .cx .vt .vv{font-family:var(--mono);font-size:12.5px;color:var(--tx2);display:flex;align-items:center;gap:6px;max-width:440px}
 .cx .vt .vv span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

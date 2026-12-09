@@ -9,6 +9,7 @@ import { startPresence, stopPresence } from './presence';
 import { Link, Logo, navigate, PageBoundary, setThemePref, Skel, usePath, useTheme, type ThemePref } from './ui';
 import { AuthScreen } from './console/Auth';
 import ConsoleApp from './console/ConsoleApp';
+const AdminApp = lazy(() => import('./console/admin/AdminApp'));
 import { parseRoute } from './console/nav';
 import { usePrefs } from './console/store';
 import { SessionCtx, useSession } from './session';
@@ -364,9 +365,11 @@ export default function App() {
   };
   // redesigned pages render in the console; everything else (admin tools, terminal, service pages) keeps the classic shell
   const classic = !parseRoute(path);
+  const adminArea = session.user.role === 'admin' && isAdminPath(path);
   return (
     <SessionCtx.Provider value={session}>
-      {classic ? <div className="lg" data-theme={theme}><Shell session={session} onLogout={logout} /></div> : <ConsoleApp onLogout={logout} />}
+      {adminArea ? <Suspense fallback={null}><AdminApp onLogout={logout} /></Suspense>
+        : classic ? <div className="lg" data-theme={theme}><Shell session={session} onLogout={logout} /></div> : <ConsoleApp onLogout={logout} />}
     </SessionCtx.Provider>
   );
 }
