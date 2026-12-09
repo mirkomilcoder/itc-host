@@ -386,7 +386,7 @@ pre.code { margin: 0; padding: 16px 18px; font-family: var(--mono); font-size: 1
 .sub-head { padding: 10px 10px 6px; font-family: var(--mono); font-size: 12px; letter-spacing: .08em; color: var(--dim); text-transform: uppercase; }
 .sub-item { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--text-2); font-weight: 600; font-size: 15px; text-align: left; }
 .sub-item:hover { background: var(--hover); }
-.sub-item[aria-current='page'] { background: var(--accent-soft); color: #fff; box-shadow: inset 3px 0 0 var(--accent-2); }
+.sub-item[aria-current='page'] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 3px 0 0 var(--accent-2); }
 .sub-body { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .svc-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
 .svc-crumbs svg { color: var(--dim); }

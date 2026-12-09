@@ -1,23 +1,21 @@
-import { useEffect, useState } from 'react';
-import { Check, ClipboardPaste, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Rocket, Search, Trash2, Undo2, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Copy, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Rocket, Search, Trash2, Upload } from 'lucide-react';
 import { post, type EnvKey } from '../../api';
-import { Empty, Modal } from '../../ui';
+import { Modal } from '../../ui';
+import Select from '../../Select';
 import type { ProjectCtx } from '../Project';
-import { Block, Confirm } from './parts';
+import { Confirm } from './parts';
 
-type RowState = 'clean' | 'new' | 'changed' | 'deleted';
-interface Row { id: number; key: string; value: string; loaded: boolean; orig: string | null; length: number; state: RowState }
 const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
-let seq = 0;
-const fromKeys = (ks: EnvKey[]): Row[] => ks.map((k) => ({ id: ++seq, key: k.key, value: '', loaded: false, orig: k.key, length: k.length, state: 'clean' }));
 const cleanKey = (s: string) => s.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+const REF_RE = /^\$\{\{[^}]+\}\}$/;
 
-function keyError(key: string, rows: Row[], id: number): string | null {
+function keyError(key: string, keys: EnvKey[], editing: string | null): string | null {
   const k = key.trim();
-  if (!k) return 'Kalit kerak';
-  if (!KEY_RE.test(k)) return 'Harf yoki _ bilan boshlansin; faqat A–Z, 0–9, _';
-  if (k === 'PORT') return 'PORT avtomatik beriladi';
-  if (rows.some((r) => r.id !== id && r.state !== 'deleted' && r.key === k)) return 'Bu kalit allaqachon bor';
+  if (!k) return 'Name is required';
+  if (!KEY_RE.test(k)) return 'Start with a letter or _; only A–Z, 0–9 and _';
+  if (k === 'PORT') return 'PORT is set automatically';
+  if (k !== editing && keys.some((x) => x.key === k)) return 'A variable with this name already exists';
   return null;
 }
 
@@ -41,75 +39,77 @@ export default function Variables({ c }: { c: ProjectCtx }) {
 
 function VariablesEditor({ c }: { c: ProjectCtx }) {
   const keys = c.app.env;
-  const [rows, setRows] = useState<Row[]>(() => fromKeys(keys));
-  const [shown, setShown] = useState<Set<number>>(new Set());
-  const [edit, setEdit] = useState<{ id: number | null; key: string; value: string } | null>(null);
+  const env = c.groups.flatMap((g) => g.envs).find((e) => e.apps.includes(c.name))?.name || 'production';
+  const [vals, setVals] = useState<Map<string, string | null> | null>(null);
+  const [shown, setShown] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
+  const [sort, setSort] = useState<'key' | 'length'>('key');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; redeploy?: boolean } | null>(null);
+  const [form, setForm] = useState<{ edit: string | null; key: string; value: string; secret: boolean } | null>(null);
   const [paste, setPaste] = useState<string | null>(null);
-  const [confirmSave, setConfirmSave] = useState(false);
-  const pending = rows.filter((r) => r.state !== 'clean');
-  const keySig = keys.map((k) => `${k.key}:${k.length}`).join(',');
-  useEffect(() => { if (!pending.length && !edit) { setRows(fromKeys(keys)); setShown(new Set()); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [keySig]);
+  const [del, setDel] = useState<string | null>(null);
+  const secrets = keys.filter((k) => k.secret).map((k) => k.key);
 
-  const ql = q.trim().toLowerCase();
-  const list = rows.filter((r) => !ql || r.key.toLowerCase().includes(ql));
-  const allShown = rows.length > 0 && rows.every((r) => shown.has(r.id));
+  const list = useMemo(() => {
+    const ql = q.trim().toLowerCase();
+    const l = keys.filter((k) => !ql || k.key.toLowerCase().includes(ql));
+    return sort === 'key' ? [...l].sort((a, b) => a.key.localeCompare(b.key)) : [...l].sort((a, b) => b.length - a.length);
+  }, [keys, q, sort]);
 
-  /** Fetch every value once (the API has no per-key read) and merge into rows that weren't edited. */
-  async function load(): Promise<Map<string, string> | null> {
-    if (rows.every((r) => r.loaded || !r.orig)) return new Map();
+  /** Every value once (the API has no per-key read; each reveal is written to the audit log). Secrets come back empty. */
+  async function load(): Promise<Map<string, string | null> | null> {
+    if (vals) return vals;
     setBusy(true);
     try {
-      const r = await post<{ env: { key: string; value: string }[] }>(`/api/v1/apps/${c.name}/env/reveal`);
-      const vals = new Map(r.env.map((e) => [e.key, e.value]));
-      setRows((rs) => rs.map((x) => (x.orig && !x.loaded && vals.has(x.orig) ? { ...x, value: vals.get(x.orig)!, loaded: true } : x)));
-      return vals;
+      const r = await post<{ env: { key: string; value: string | null }[] }>(`/api/v1/apps/${c.name}/env/reveal`);
+      const m = new Map(r.env.map((e) => [e.key, e.value]));
+      setVals(m); return m;
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); return null; } finally { setBusy(false); }
   }
-  async function toggleRow(r: Row) {
-    if (shown.has(r.id)) { setShown((s) => { const n = new Set(s); n.delete(r.id); return n; }); return; }
-    if (!r.loaded && r.orig && !(await load())) return;
-    setShown((s) => new Set(s).add(r.id));
+  /** Save one change right away: `set` new values, `drop` keys to delete, the rest kept as they are. */
+  async function write(set: Record<string, string>, drop: string[], secret: string[], note: string) {
+    setBusy(true); setMsg(null);
+    try {
+      const keep = keys.map((k) => k.key).filter((k) => !(k in set) && !drop.includes(k));
+      await post(`/api/v1/apps/${c.name}/env`, { env: set, keep, secret });
+      setVals(null); setShown(new Set());
+      setMsg({ ok: true, text: `${note} Changes apply on the next deploy.`, redeploy: c.canDeploy });
+      c.reload();
+      return true;
+    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); return false; } finally { setBusy(false); }
   }
-  async function toggleAll() {
-    if (allShown) { setShown(new Set()); return; }
-    if (!(await load())) return;
-    setShown(new Set(rows.map((r) => r.id)));
+  async function toggle(k: EnvKey) {
+    if (shown.has(k.key)) { setShown((s) => { const n = new Set(s); n.delete(k.key); return n; }); return; }
+    if (await load()) setShown((s) => new Set(s).add(k.key));
   }
-  async function startEdit(r: Row) {
-    let value = r.value;
-    if (!r.loaded && r.orig) {
-      const vals = await load();
-      if (!vals) return;
-      value = vals.get(r.orig) ?? '';
-    }
-    setEdit({ id: r.id, key: r.key, value });
+  async function copy(k: EnvKey) {
+    const m = await load(); const v = m?.get(k.key);
+    if (v == null) return;
+    try { await navigator.clipboard.writeText(v); setMsg({ ok: true, text: `${k.key} copied.` }); } catch { /* no clipboard */ }
   }
-  function commitEdit() {
-    if (!edit) return;
-    const key = edit.key.trim();
-    if (edit.id === null) {
-      setRows((rs) => [...rs, { id: ++seq, key, value: edit.value, loaded: true, orig: null, length: edit.value.length, state: 'new' }]);
-    } else {
-      setRows((rs) => rs.map((r) => (r.id !== edit.id ? r : { ...r, key, value: edit.value, loaded: true, length: edit.value.length, state: r.orig ? 'changed' : 'new' })));
-    }
-    setEdit(null);
+  async function exportEnv() {
+    const m = await load(); if (!m) return;
+    const lines = keys.filter((k) => !k.secret).map((k) => `${k.key}=${m.get(k.key) ?? ''}`);
+    try { await navigator.clipboard.writeText(lines.join('\n') + '\n'); setMsg({ ok: true, text: `${lines.length} variables copied as .env${secrets.length ? ` (${secrets.length} secret left out)` : ''}.` }); } catch { /* no clipboard */ }
   }
-  const editErr = edit ? keyError(edit.key, rows, edit.id ?? -1) || (/[\r\n]/.test(edit.value) ? 'Qiymat bir qatorda bo\'lsin' : edit.value.length > 8192 ? 'Qiymat juda uzun (8192 belgigacha)' : null) : null;
-
-  function remove(r: Row) {
-    if (!r.orig) setRows((rs) => rs.filter((x) => x.id !== r.id));
-    else setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, state: 'deleted' } : x)));
+  async function openEdit(k: EnvKey) {
+    if (k.secret) { setForm({ edit: k.key, key: k.key, value: '', secret: true }); return; }
+    const m = await load(); if (!m) return;
+    setForm({ edit: k.key, key: k.key, value: m.get(k.key) ?? '', secret: false });
   }
-  // back to the saved key; a staged edit before the delete is dropped too
-  const restore = (r: Row) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, key: x.orig!, value: '', loaded: false, state: 'clean' } : x)));
-  const discard = () => { setRows(fromKeys(keys)); setShown(new Set()); setEdit(null); };
-
+  const fErr = form ? keyError(form.key, keys, form.edit) || (/[\r\n]/.test(form.value) ? 'Value must be one line' : form.value.length > 8192 ? 'Value is too long (8192 max)' : null) : null;
+  async function submit() {
+    if (!form || fErr) return;
+    const key = form.key.trim();
+    const sec = new Set(secrets); if (form.secret) sec.add(key); else sec.delete(key);
+    // an untouched secret keeps its value: only the flag may change
+    const set = form.edit && form.secret && !form.value ? {} : { [key]: form.value };
+    if (form.edit && !(key in set) && sec.has(key) === secrets.includes(key)) { setForm(null); return; }
+    if (await write(set, [], [...sec], form.edit ? `${key} saved.` : `${key} added.`)) setForm(null);
+  }
   function applyPaste(text: string) {
-    const next = [...rows];
-    let n = 0;
+    const set: Record<string, string> = {};
     for (const raw of text.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line || line.startsWith('#')) continue;
@@ -117,128 +117,110 @@ function VariablesEditor({ c }: { c: ProjectCtx }) {
       if (!m || m[1] === 'PORT') continue;
       let v = m[2];
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
-      const at = next.findIndex((r) => r.key === m[1] && r.state !== 'deleted');
-      if (at >= 0) next[at] = { ...next[at], value: v, loaded: true, length: v.length, state: next[at].orig ? 'changed' : 'new' };
-      else next.push({ id: ++seq, key: m[1], value: v, loaded: true, orig: null, length: v.length, state: 'new' });
-      n++;
+      set[m[1]] = v;
     }
-    setRows(next);
-    setPaste(null);
-    setMsg({ ok: true, text: `${n} ta o'zgaruvchi qo'shildi yoki yangilandi — saqlashni unutmang.` });
+    const n = Object.keys(set).length;
+    if (!n) { setMsg({ ok: false, text: 'No KEY=value lines found.' }); return; }
+    void write(set, [], secrets, `${n} variables imported.`).then((ok) => ok && setPaste(null));
   }
-
-  async function save() {
-    const env: Record<string, string> = {};
-    const keep: string[] = [];
-    for (const r of rows) {
-      if (r.state === 'deleted') continue;
-      if (r.state === 'clean') keep.push(r.key);
-      else env[r.key] = r.value;
-    }
-    setBusy(true); setMsg(null);
-    try {
-      await post(`/api/v1/apps/${c.name}/env`, { env, keep });
-      setRows((rs) => rs.filter((r) => r.state !== 'deleted').map((r) => ({ ...r, orig: r.key, loaded: false, value: '', state: 'clean' })));
-      setShown(new Set());
-      setMsg({ ok: true, text: "Saqlandi. O'zgarishlar keyingi deploydan kuchga kiradi.", redeploy: c.canDeploy });
-      c.reload();
-    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); } finally { setBusy(false); }
-  }
-  const deleted = pending.filter((r) => r.state === 'deleted');
-
-  const editor = (id: number | null) => edit && edit.id === id && (
-    <form className="var-edit" onSubmit={(e) => { e.preventDefault(); if (!editErr) commitEdit(); }}>
-      <input className="input mono" aria-label="Kalit" placeholder="KALIT_NOMI" autoFocus={id === null} value={edit.key}
-        onChange={(e) => setEdit({ ...edit, key: cleanKey(e.target.value) })} spellCheck={false} />
-      <input className="input mono" aria-label="Qiymat" placeholder="qiymat" autoFocus={id !== null} value={edit.value}
-        onChange={(e) => setEdit({ ...edit, value: e.target.value })} autoComplete="off" spellCheck={false} />
-      <div className="var-edit-actions">
-        <button type="submit" className="btn btn-sm btn-primary" disabled={!!editErr}><Check size={15} />{id === null ? "Qo'shish" : 'Tayyor'}</button>
-        <button type="button" className="btn btn-sm" onClick={() => setEdit(null)}><X size={15} />Bekor</button>
-      </div>
-      {editErr && edit.key && <span className="hint var-err">{editErr}</span>}
-    </form>
-  );
 
   return (
-    <>
-      <div className="toolbar">
-        <label className="logv-search" style={{ maxWidth: 300 }}>
-          <Search size={15} aria-hidden="true" /><span className="sr-only">O'zgaruvchilardan qidirish</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Kalit bo'yicha qidirish…" />
-        </label>
+    <div className="vx">
+      <div className="vx-bar">
+        <label className="vx-search"><Search size={15} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search variables" aria-label="Search variables" /></label>
+        <Select className="input vx-sort" value={sort} onChange={(e) => setSort(e.target.value as 'key' | 'length')} aria-label="Sort"><option value="key">Name A–Z</option><option value="length">Longest value</option></Select>
         <span className="grow" />
-        {rows.some((r) => r.orig) && <button className="btn btn-sm" disabled={busy} onClick={toggleAll}>{allShown ? <><EyeOff size={15} />Yashirish</> : <><Eye size={15} />Qiymatlarni ko'rsatish</>}</button>}
-        <button className="btn btn-sm" onClick={() => setPaste('')}><ClipboardPaste size={15} />.env import</button>
-        <button className="btn btn-sm btn-primary" disabled={!!edit} onClick={() => setEdit({ id: null, key: '', value: '' })}><Plus size={15} />Yangi o'zgaruvchi</button>
+        <button className="btn" onClick={() => setPaste('')}><Upload size={15} />Import .env</button>
+        {keys.length > 0 && <button className="btn" disabled={busy} onClick={exportEnv}><Copy size={15} />Copy as .env</button>}
+        <button className="btn btn-primary" onClick={() => setForm({ edit: null, key: '', value: '', secret: false })}><Plus size={15} />New variable</button>
       </div>
 
-      <Block title="Muhit o'zgaruvchilari" flush
-        sub={<>Konteynerga <span className="mono">--env-file</span> orqali beriladi. Qiymatlar serverda 0600 faylda; har bir ko'rish faoliyat jurnaliga yoziladi. <span className="mono">PORT</span> avtomatik.</>}>
-        {editor(null)}
-        {rows.length === 0 && !edit ? (
-          <Empty icon={KeyRound} title="O'zgaruvchi yo'q">
-            <span>Masalan <span className="mono">DATABASE_URL</span>, <span className="mono">SECRET_KEY</span>, <span className="mono">BOT_TOKEN</span>. Mavjud <span className="mono">.env</span> faylni import qilishingiz mumkin.</span>
-          </Empty>
-        ) : list.length === 0 && rows.length > 0 ? <Empty title="Mos kalit topilmadi" /> : (
-          <div className="vars">
-            {list.map((r) => edit?.id === r.id ? <div key={r.id}>{editor(r.id)}</div> : (
-              <div key={r.id} className={`var var-${r.state}`}>
-                <span className="var-key mono">{r.key}{r.state !== 'clean' && <span className={`tag ${r.state === 'deleted' ? 'tag-bad' : 'tag-warn'}`}>{{ new: 'yangi', changed: "o'zgargan", deleted: "o'chiriladi" }[r.state]}</span>}</span>
-                <span className="var-val mono">
-                  {shown.has(r.id) || (r.state !== 'clean' && r.state !== 'deleted')
-                    ? <span className="var-plain">{r.value || <span className="dim">(bo'sh)</span>}</span>
-                    : <span className="var-mask" aria-label="yashirin qiymat">{'•'.repeat(Math.min(Math.max(r.length, 6), 24))}</span>}
-                </span>
-                <span className="var-actions">
-                  {r.state === 'deleted' ? (
-                    <button className="btn btn-ghost btn-xs" onClick={() => restore(r)}><Undo2 size={14} />Qaytarish</button>
-                  ) : <>
-                    {r.state === 'clean' && <button className="icon-btn sm" disabled={busy} onClick={() => toggleRow(r)} aria-label={shown.has(r.id) ? `${r.key} ni yashirish` : `${r.key} ni ko'rsatish`} title={shown.has(r.id) ? 'Yashirish' : "Ko'rsatish"}>{shown.has(r.id) ? <EyeOff size={15} /> : <Eye size={15} />}</button>}
-                    <button className="icon-btn sm" disabled={busy || !!edit} onClick={() => startEdit(r)} aria-label={`${r.key} ni tahrirlash`} title="Tahrirlash"><Pencil size={15} /></button>
-                    <button className="icon-btn sm danger" disabled={!!edit} onClick={() => remove(r)} aria-label={`${r.key} ni o'chirish`} title="O'chirish"><Trash2 size={15} /></button>
-                  </>}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </Block>
-
-      {pending.length > 0 && (
-        <div className="savebar" role="region" aria-label="Saqlanmagan o'zgarishlar">
-          <span className="grow"><b>{pending.length} ta saqlanmagan o'zgarish</b><span className="dim"> · kuchga kirishi uchun saqlang va qayta deploy qiling</span></span>
-          <button className="btn btn-sm" disabled={busy} onClick={discard}>Bekor qilish</button>
-          <button className="btn btn-sm btn-primary" disabled={busy || !!edit} onClick={() => (deleted.length ? setConfirmSave(true) : save())}>{busy ? 'Saqlanmoqda…' : 'Saqlash'}</button>
+      {keys.length === 0 ? (
+        <div className="vx-card vx-empty">
+          <span className="vx-eic"><KeyRound size={22} /></span>
+          <b>No variables in {env}</b>
+          <span>Variables are injected into the service at build and run time. Paste a .env file to add many at once.</span>
+          <div className="vx-row"><button className="btn btn-primary" onClick={() => setForm({ edit: null, key: '', value: '', secret: false })}>New variable</button><button className="btn" onClick={() => setPaste('')}>Import .env</button></div>
+        </div>
+      ) : (
+        <div className="vx-card">
+          <table className="vx-tb">
+            <thead><tr><th>Name</th><th>Value</th><th /></tr></thead>
+            <tbody>
+              {list.map((k) => {
+                const v = vals?.get(k.key);
+                const ref = shown.has(k.key) && v != null && REF_RE.test(v);
+                return (
+                  <tr key={k.key}>
+                    <td><span className="vx-k">{k.key}</span>{k.secret && <span className="vx-tag"><Lock size={11} />Secret</span>}{ref && <span className="vx-tag ac">Reference</span>}</td>
+                    <td><div className="vx-v">
+                      <span className={ref ? 'vx-ref' : ''}>{k.secret ? '••••••••••••••••' : shown.has(k.key) ? (v || <span className="dim">(empty)</span>) : '•'.repeat(Math.min(Math.max(k.length, 8), 24))}</span>
+                      {!k.secret && <button className="vx-ib" disabled={busy} onClick={() => toggle(k)} aria-label={shown.has(k.key) ? 'Hide value' : 'Reveal value'} title={shown.has(k.key) ? 'Hide' : 'Reveal'}>{shown.has(k.key) ? <EyeOff size={14} /> : <Eye size={14} />}</button>}
+                      {!k.secret && <button className="vx-ib" disabled={busy} onClick={() => copy(k)} aria-label="Copy value" title="Copy value"><Copy size={14} /></button>}
+                    </div></td>
+                    <td><div className="vx-act">
+                      <button className="vx-ib" disabled={busy} onClick={() => openEdit(k)} aria-label={`Edit ${k.key}`} title="Edit"><Pencil size={14} /></button>
+                      <button className="vx-ib danger" disabled={busy} onClick={() => setDel(k.key)} aria-label={`Delete ${k.key}`} title="Delete"><Trash2 size={14} /></button>
+                    </div></td>
+                  </tr>
+                );
+              })}
+              {list.length === 0 && <tr><td colSpan={3} className="dim">No variables match “{q}”.</td></tr>}
+            </tbody>
+          </table>
         </div>
       )}
+      <p className="vx-foot">Reference variables like <code>{'${{postgres.DATABASE_URL}}'}</code> stay in sync when the database rotates its password. Secret values are never shown again, only replaced. Changes apply on the next deploy.</p>
 
       {msg && (
-        <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'}`} role="status" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'}`} role="status" style={{ alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
           <span className="grow">{msg.text}</span>
-          {msg.redeploy && <button className="btn btn-sm btn-primary" disabled={!!c.busy} onClick={() => { setMsg(null); c.deploy(true); }}><Rocket size={15} />Hozir qayta deploy</button>}
-          <button className="btn btn-ghost btn-sm" onClick={() => setMsg(null)}>Yopish</button>
+          {msg.redeploy && <button className="btn btn-sm btn-primary" disabled={!!c.busy} onClick={() => { setMsg(null); c.deploy(true); }}><Rocket size={15} />Redeploy now</button>}
+          <button className="btn btn-ghost btn-sm" onClick={() => setMsg(null)}>Close</button>
         </div>
       )}
 
-      {confirmSave && (
-        <Confirm title="O'zgaruvchilarni o'chirish" action={`Saqlash va ${deleted.length} tasini o'chirish`} danger onClose={() => setConfirmSave(false)} onConfirm={save}>
-          <span>Quyidagi kalitlar butunlay o'chiriladi (qiymatini qaytarib bo'lmaydi):</span>
-          <span className="mono" style={{ color: 'var(--text)' }}>{deleted.map((r) => r.orig).join(', ')}</span>
-          <span>Ilova ularsiz keyingi deploydan ishlaydi.</span>
+      {form && (
+        <Modal title={form.edit ? `Edit ${form.edit}` : 'New variable'} onClose={() => setForm(null)} footer={<>
+          <button className="btn btn-ghost" onClick={() => setForm(null)}>Cancel</button>
+          <button className="btn btn-primary vx-ok" disabled={busy || !!fErr} onClick={submit}>{busy ? 'Saving…' : form.edit ? 'Save variable' : 'Add variable'}</button>
+        </>}>
+          <form className="vx-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+            <label className="vx-fld"><span>Name</span>
+              <input className="input mono" autoFocus={!form.edit} disabled={!!form.edit} value={form.key} placeholder="API_KEY" spellCheck={false} autoComplete="off" onChange={(e) => setForm({ ...form, key: cleanKey(e.target.value) })} />
+              {fErr && form.key && <em className="vx-er">{fErr}</em>}
+            </label>
+            <label className="vx-fld"><span>Value</span>
+              <textarea className="input mono" rows={3} autoFocus={!!form.edit} value={form.value} spellCheck={false} autoComplete="off"
+                placeholder={form.edit && form.secret ? 'Enter a new value to replace the secret' : 'value, or ${{postgres.DATABASE_URL}}'}
+                onChange={(e) => setForm({ ...form, value: e.target.value })}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void submit(); } }} />
+            </label>
+            <label className="vx-sec">
+              <button type="button" className="switch" role="switch" aria-checked={form.secret} onClick={() => setForm({ ...form, secret: !form.secret })} />
+              <span>Secret. Masked everywhere and left out of exports.</span>
+            </label>
+            <p className="vx-note">Saved to <b>{c.name}</b> in <b>{env}</b>.</p>
+          </form>
+        </Modal>
+      )}
+
+      {del && (
+        <Confirm title={`Delete ${del}`} action="Delete variable" danger onClose={() => setDel(null)} onConfirm={async () => { if (await write({}, [del], secrets.filter((k) => k !== del), `${del} deleted.`)) setDel(null); }}>
+          <span>The value cannot be recovered. The service runs without it from the next deploy.</span>
         </Confirm>
       )}
 
       {paste !== null && (
-        <Modal title=".env import" onClose={() => setPaste(null)} footer={<>
-          <button className="btn" onClick={() => setPaste(null)}>Bekor qilish</button>
-          <button className="btn btn-primary" disabled={!paste.trim()} onClick={() => applyPaste(paste)}><ClipboardPaste size={17} />Import</button>
+        <Modal title="Import .env" onClose={() => setPaste(null)} footer={<>
+          <button className="btn btn-ghost" onClick={() => setPaste(null)}>Cancel</button>
+          <button className="btn btn-primary" disabled={busy || !paste.trim()} onClick={() => applyPaste(paste)}><Upload size={16} />Import</button>
         </>}>
           <textarea className="input mono" style={{ height: 220, padding: 12, resize: 'vertical' }} autoFocus placeholder={'DATABASE_URL=postgres://...\nSECRET_KEY=...'}
             value={paste} onChange={(e) => setPaste(e.target.value)} spellCheck={false} />
-          <span className="hint">KALIT=qiymat qatorlari; <span className="mono">#</span> izohlar, bo'sh qatorlar va PORT o'tkazib yuboriladi. Mavjud kalitlar yangilanadi. Saqlashdan oldin ko'rib chiqishingiz mumkin.</span>
+          <span className="hint">KEY=value lines; comments, blank lines and PORT are skipped. Existing names are updated, secrets stay secret.</span>
         </Modal>
       )}
-    </>
+    </div>
   );
 }

@@ -111,7 +111,7 @@ export interface App {
   current: { deploy_id?: string; type?: string; framework?: string | null; web?: boolean; container?: string; image?: string; port?: number; commit?: string }; last_deploy: Deploy | null;
   stats: { cpu?: string; mem?: string; memPerc?: string } | null;
 }
-export interface EnvKey { key: string; length: number }
+export interface EnvKey { key: string; length: number; secret?: boolean }
 export interface AppDetail extends App {
   deploys: Deploy[]; env: EnvKey[]; root_dir?: string; node_version?: string; public?: number | null; local_edits?: boolean;
   /** persistent disk mount folder ("" = none), its size, health check path, watch paths (one per line) */
