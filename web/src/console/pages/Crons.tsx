@@ -1,4 +1,5 @@
 /** Cron jobs: commands on a schedule, run inside a service's container. */
+import Select from '../../Select';
 import { ApiError, post } from '../../api';
 import { useData } from '../../data';
 import { Badge, Empty, Ic, Switch } from '../kit';
@@ -18,7 +19,7 @@ function jobForm(apps: string[], reload: () => void, job?: Job) {
   openModal({
     title: job ? 'Edit cron job' : 'New cron job',
     render: () => <div style={{ display: 'grid', gap: 14 }}>
-      {!job && <div className="fld"><label htmlFor="cs">Service</label><select id="cs" className="inp" defaultValue={f.app} onChange={(e) => { f.app = e.target.value; }}>{apps.map((a) => <option key={a}>{a}</option>)}</select></div>}
+      {!job && <div className="fld"><label htmlFor="cs">Service</label><Select id="cs" className="inp" defaultValue={f.app} onChange={(e) => { f.app = e.target.value; }}>{apps.map((a) => <option key={a}>{a}</option>)}</Select></div>}
       <div className="fld"><label htmlFor="cn">Name</label><input id="cn" className="inp" maxLength={40} defaultValue={f.name} placeholder="nightly-report" onChange={(e) => { f.name = e.target.value; }} /></div>
       <div className="fld"><label htmlFor="cc">Command</label><input id="cc" className="inp mono" maxLength={500} defaultValue={f.cmd} placeholder="python manage.py report" onChange={(e) => { f.cmd = e.target.value; }} /></div>
       <div className="fld"><label htmlFor="ce">Schedule</label><input id="ce" className="inp mono" defaultValue={f.schedule} onChange={(e) => { f.schedule = e.target.value; }} /><span className="hint">{PRESETS.map(([k, l]) => `${l}: ${k}`).join(' · ')}</span></div></div>,

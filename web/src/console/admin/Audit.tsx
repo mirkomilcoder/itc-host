@@ -1,3 +1,4 @@
+import Select from '../../Select';
 import { useMemo, useState } from 'react';
 import type { AuditRow } from '../../api';
 import { useData } from '../../data';
@@ -17,7 +18,7 @@ export default function Audit() {
       <Head title="Faoliyat jurnali" sub="Kim, qachon, qayerdan, nima qildi — kirishlar, deploylar, sozlamalar (180 kun saqlanadi)." />
       <div className="row w" style={{ gap: 10, marginBottom: 12 }}>
         <div className="inpi" style={{ flex: '1 1 240px' }}><Ic n="search" s={15} /><input className="inp" placeholder="Qidirish: amal, obyekt, IP" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Qidirish" /></div>
-        <select className="inp" style={{ width: 200 }} aria-label="Foydalanuvchi" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Hamma foydalanuvchi</option>{people.map((p) => <option key={p} value={p}>@{p}</option>)}</select>
+        <Select className="inp" style={{ width: 200 }} aria-label="Foydalanuvchi" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Hamma foydalanuvchi</option>{people.map((p) => <option key={p} value={p}>@{p}</option>)}</Select>
         <button className={`chip ${bad ? 'on' : ''}`} aria-pressed={bad} onClick={() => setBad(!bad)}>Faqat xatolar</button>
       </div>
       <Err e={all.error} retry={all.reload} />

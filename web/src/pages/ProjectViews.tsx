@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useEffect, useMemo, useState } from 'react';
 import { Clock, Gauge } from 'lucide-react';
 import { get, type App } from '../api';
@@ -46,14 +47,14 @@ export function ProjectLogs({ apps }: { apps: App[] }) {
         <LogViewer lines={shown} loading={lines === null} live={{ paused, toggle: () => setPaused((p) => !p) }} height="calc(100dvh - 210px)"
           filename="loyiha-loglari.log" empty={live.length ? "Bu vaqt oralig'ida log yo'q" : 'Ishlab turgan servis yo\'q — loglar deploydan keyin chiqadi'}
           extra={<>
-            <select className="input input-sm" aria-label="Servis" value={svc} onChange={(e) => setSvc(e.target.value)}>
+            <Select className="input input-sm" aria-label="Servis" value={svc} onChange={(e) => setSvc(e.target.value)}>
               <option value="">Barcha servislar</option>
               {apps.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
-            </select>
+            </Select>
             <label className="pv-range"><Clock size={14} aria-hidden="true" /><span className="sr-only">Vaqt oralig'i</span>
-              <select className="input input-sm" value={mins} onChange={(e) => setMins(Number(e.target.value))}>
+              <Select className="input input-sm" value={mins} onChange={(e) => setMins(Number(e.target.value))}>
                 {RANGES.map(([m, l]) => <option key={m} value={m}>{l}</option>)}
-              </select>
+              </Select>
             </label>
           </>} />
       )}

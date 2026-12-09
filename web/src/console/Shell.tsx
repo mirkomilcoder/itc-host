@@ -50,9 +50,14 @@ export function Sidebar({ view }: { view: View }) {
       <NavSection>{dn('projects', 'Projects', 'grid')}{dn('templates', 'Templates', 'layers')}</NavSection>
       <NavSection>{dn('activity', 'Activity', 'activity')}{dn('usage', 'Usage', 'chart')}{dn('team', 'People', 'users')}</NavSection>
       <NavSection>{dn('databases', 'Databases', 'db')}{dn('volumes', 'Volumes', 'disk')}{dn('domains', 'Domains', 'globe')}{dn('crons', 'Cron jobs', 'clock')}</NavSection>
+      {u.role === 'admin' && (
+        <button className="dadm" title="Admin paneliga" onClick={() => navigate('/admin')}>
+          <span className="dni"><Ic n="shield" s={17} /></span><span style={{ flex: 1 }}>Admin paneliga</span><Ic n="chev" s={15} />
+        </button>
+      )}
       <div className="dfoot">
-        <button className="row" style={{ flex: 1, textAlign: 'left' }} onClick={(e) => accountMenu(e.currentTarget, u.login)}><Av u={{ login: u.login, name, avatar: u.avatar }} sz={28} /><span style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.login}</span></button>
-        <button className="ib" aria-label="Account menu" onClick={(e) => accountMenu(e.currentTarget, u.login)}><Ic n="more" /></button>
+        <button className="row" style={{ flex: 1, textAlign: 'left' }} onClick={(e) => accountMenu(e.currentTarget, u.login, u.role === 'admin')}><Av u={{ login: u.login, name, avatar: u.avatar }} sz={28} /><span style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.login}</span></button>
+        <button className="ib" aria-label="Account menu" onClick={(e) => accountMenu(e.currentTarget, u.login, u.role === 'admin')}><Ic n="more" /></button>
       </div>
     </aside>
   );
@@ -61,16 +66,14 @@ export function Sidebar({ view }: { view: View }) {
 let logoutFn: () => void = () => undefined;
 export const setLogout = (f: () => void) => { logoutFn = f; };
 export const logout = () => logoutFn();
-export function accountMenu(el: Element, login: string) {
-  const staff = false as boolean;
-  void staff;
+export function accountMenu(el: Element, login: string, admin = false) {
   showMenu(el, [
     { h: `@${login}` },
     { l: 'Account settings', i: 'gear', fn: () => go('account') },
     { l: 'MCP', i: 'zap', fn: () => go('account', { tab: 'mcp' }) },
     { l: 'Devices', i: 'server', fn: () => go('account', { tab: 'devices' }) },
     '-',
-    { l: 'Classic panel (admin, terminal)', i: 'term', fn: () => navigate('/admin') },
+    ...(admin ? [{ l: 'Admin paneliga', i: 'shield', fn: () => navigate('/admin') }, '-' as const] : []),
     '-',
     { l: 'Sign out', i: 'logout', danger: true, fn: () => logoutFn() },
   ], { right: true });
@@ -99,7 +102,7 @@ export function TopBar({ view }: { view: View }) {
       <button className="ib" aria-label="Search" title="Search  Ctrl K" style={{ width: 40, height: 40 }} onClick={openPalette}><Ic n="search" s={19} /></button>
       <button className="ib" aria-label="Notifications" style={{ width: 40, height: 40 }} onClick={() => notifOpen.set(!notifOpen.get())}><Ic n="bell" s={19} />{n.unread > 0 && <span className="ndot" />}</button>
       <span className="vsep" style={{ margin: '0 6px' }} />
-      <button className="tav" aria-label="Account" onClick={(e) => accountMenu(e.currentTarget, u.login)}><Av u={{ login: u.login, name: u.name, avatar: u.avatar }} sz={30} /></button>
+      <button className="tav" aria-label="Account" onClick={(e) => accountMenu(e.currentTarget, u.login, u.role === 'admin')}><Av u={{ login: u.login, name: u.name, avatar: u.avatar }} sz={30} /></button>
     </header>
   );
 }

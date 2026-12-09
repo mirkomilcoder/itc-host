@@ -1721,3 +1721,45 @@
 .cx .o3keys kbd.on{background:var(--ac);color:var(--acink);border-color:var(--ac);transform:translateY(1px)}
 .cx .o3.pan .o3keys{opacity:0}
 @media (max-width:900px){.cx .o3keys{display:none}}
+/* readability: one step larger text and hit targets everywhere (people read this on laptops at arm's length) */
+.cx{font-size:15px}
+.cx .dwrap h1,.cx h1{font-size:28px}
+.cx h2{font-size:17px}
+.cx .sub{font-size:15px}
+.cx .btn{height:38px;padding:0 15px;font-size:14.5px}
+.cx .btn.sm{height:32px;padding:0 12px;font-size:13.5px}
+.cx .btn .i{width:18px;height:18px}
+.cx .ib{width:36px;height:36px}
+.cx .ib.sm{width:30px;height:30px}
+.cx .inp,.cx .sel{height:38px;font-size:14.5px}
+.cx .dwrap .inpi .inp,.cx .dwrap .btn.pri{height:38px!important;font-size:14.5px!important}
+.cx .seg button{height:32px;font-size:13.5px}
+.cx .bdg{height:23px;font-size:12.5px}
+.cx .tag{height:22px;font-size:12px}
+.cx .tb{font-size:14.5px}
+.cx .tb th{font-size:13px;padding:10px 14px}
+.cx .tb td{padding:12px 14px}
+.cx .kv{font-size:14.5px}
+.cx .notice{font-size:14px}
+.cx .dn{height:42px;font-size:15px}
+.cx .dind{height:42px}
+.cx .tabs button{font-size:15px}
+.cx .menu .mi{font-size:14.5px;min-height:36px}
+.cx .ttxt{font-size:15px}
+.cx .tsub,.cx .tmeta{font-size:13.5px}
+.cx .mc .ml{font-size:13.5px}
+.cx .dadm{display:flex;text-align:left;align-items:center;gap:12px;margin:auto 10px 0;flex:none;height:44px;padding:0 12px;border-radius:10px;font-size:15px;font-weight:600;color:var(--tx);background:color-mix(in srgb,var(--ac,#5f6cf5) 14%,transparent);border:1px solid color-mix(in srgb,var(--ac,#5f6cf5) 35%,transparent);transition:background .15s,transform .1s}
+.cx .dadm:hover{background:color-mix(in srgb,var(--ac,#5f6cf5) 24%,transparent)}
+.cx .dadm:active{transform:scale(.98)}
+.cx .dadm .dni{display:inline-grid;place-items:center;color:var(--ac,#7c87ff)}
+.cx.compact .dadm{height:36px;font-size:13.5px}
+.cx .dadm+.dfoot{margin-top:10px}
+.cx.ui-dock .dadm,.cx.ui-focus .dadm,.cx.ui-orbit .dadm{width:44px;padding:0;justify-content:center;margin:auto auto 10px}
+.cx.ui-dock .dadm>:not(.dni),.cx.ui-focus .dadm>:not(.dni),.cx.ui-orbit .dadm>:not(.dni){display:none}
+.cx .tplc{padding:22px;display:grid;gap:12px;text-align:left;align-content:start;cursor:pointer;transition:border-color .2s,transform .2s var(--ease),box-shadow .2s}
+.cx .tplc:hover{border-color:var(--line2);transform:translateY(-2px)}
+.cx .tplc .tic{width:48px;height:48px;border-radius:12px;display:grid;place-items:center;background:var(--acs);color:var(--ac2)}
+.cx .tplc h3{font-size:17px;margin:0}
+.cx .tplc p{font-size:14.5px;margin:0}
+.cx .xsel.sel{background-image:none;padding-right:11px}
+.cx .xsel[aria-expanded="true"]{border-color:var(--ac);box-shadow:0 0 0 3px var(--acs)}

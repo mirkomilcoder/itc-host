@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useState } from 'react';
 import { Download, FileText, Search } from 'lucide-react';
 import type { LogRow } from '../api';
@@ -43,9 +44,9 @@ export default function Logs() {
           {LEVELS.map(([k, l]) => <button key={k || 'all'} aria-pressed={level === k} onClick={() => setLevel(k)}>{l}</button>)}
         </div>
         <label className="sr-only" htmlFor="lg-src">Manba</label>
-        <select id="lg-src" className="input" style={{ width: 230, height: 40 }} value={unit} onChange={(e) => setUnit(e.target.value)}>
+        <Select id="lg-src" className="input" style={{ width: 230, height: 40 }} value={unit} onChange={(e) => setUnit(e.target.value)}>
           {SOURCES.map(([k, l]) => <option key={k || 'all'} value={k}>{l}</option>)}
-        </select>
+        </Select>
         <form className="search" style={{ height: 40, flex: '1 1 240px' }} onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }}>
           <Search size={16} /><label htmlFor="lg-q" className="sr-only">Matn bo'yicha qidirish</label>
           <input id="lg-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Matn bo'yicha qidirish va Enter…" />

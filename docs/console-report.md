@@ -5,8 +5,8 @@ This report covers the console redesign (`web/`) and the v3 server work on branc
 
 ## 1. Web console
 
-The console follows `design/itc-host-console.html`. It is wired to the real gateway API, with `mock.ts`
-used only by `npm run dev` and the Playwright suite.
+The console follows `design/itc-host-console.html`. It is wired to the real gateway API; only
+`npm run dev` and the Playwright suite use a fake API (`web/e2e/mock-gateway.mjs`).
 
 | Area | What changed |
 |---|---|
@@ -22,7 +22,9 @@ polling stops while the tab is hidden.
 
 ### Mocks and limits
 
-* `web/src/console/mock.ts` and the e2e fixtures fake the API. Paths in them are cosmetic.
+* The e2e fixtures fake the API. Paths in them are cosmetic. No page shows invented numbers: Usage reads
+  `/api/me/usage`, `/api/me/server` and, for staff, `/api/v1/history`.
+* Templates deploy working starters from `starters/<id>` in this repository (one click, no repo picker).
 * The admin **Domains** page still embeds the older page (wrapped). A native rebuild is the next step.
 
 ## 2. Server v3

@@ -1,0 +1,19 @@
+/* the styled <select> (Select.tsx): trigger keeps the field's own class (inp / input / sel …) for size and border */
+.xsel{display:inline-flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;font:inherit;color:inherit;min-width:0}
+.xsel:disabled{opacity:.55;cursor:not-allowed}
+.xsel-v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xsel-c{flex:none;opacity:.55}
+.xsel[aria-expanded="true"] .xsel-c{opacity:1}
+.xsel-pop{position:fixed;z-index:10000;max-height:320px;overflow:auto;padding:6px;border-radius:12px;font:500 14.5px/1.3 Inter,system-ui,sans-serif;
+  background:#16171c;color:#ececef;border:1px solid #2b2e36;box-shadow:0 22px 50px -16px rgba(0,0,0,.75);animation:xsel-in .14s cubic-bezier(.16,1,.3,1)}
+.xsel-pop.up{animation-name:xsel-up}
+.xsel-pop.light{background:#fff;color:#141826;border-color:#d2d6e0;box-shadow:0 18px 40px -12px rgba(20,24,38,.28)}
+.xsel-o{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px;padding:0 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.xsel-o.hi{background:#262830}
+.xsel-pop.light .xsel-o.hi{background:#eff1f5}
+.xsel-o.on{color:#9aa3ff;font-weight:600}
+.xsel-pop.light .xsel-o.on{color:#2f4bcc}
+.xsel-o.dis{opacity:.45;cursor:not-allowed}
+@keyframes xsel-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes xsel-up{from{opacity:0;transform:translateY(4px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.xsel-pop{animation:none}}

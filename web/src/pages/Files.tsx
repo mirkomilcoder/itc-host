@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useState } from 'react';
 import { ArrowUp, File, Folder, FolderOpen, Link2 } from 'lucide-react';
 import type { FsItem } from '../api';
@@ -24,10 +25,10 @@ export default function Files() {
             return <span key={p}><span className="dim">/</span><button style={{ border: 0, background: 'transparent', color: i === crumbs.length - 1 ? 'var(--text)' : 'var(--muted)', padding: '2px 3px' }} onClick={() => { setPath(p); setOpen(null); }}>{c}</button></span>;
           })}
         </nav>
-        <select className="input" style={{ width: 180, height: 44 }} aria-label="Ildiz papka" value="" onChange={(e) => { if (e.target.value) { setPath(e.target.value); setOpen(null); } }}>
+        <Select className="input" style={{ width: 180, height: 44 }} aria-label="Ildiz papka" value="" onChange={(e) => { if (e.target.value) { setPath(e.target.value); setOpen(null); } }}>
           <option value="">Ruxsat etilgan joylar…</option>
           {dir.data?.roots.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
+        </Select>
       </div>
       {dir.error && <ErrorBox error={dir.error === 'path' ? "Bu papkaga ruxsat yo'q" : dir.error} />}
       <div className="split">

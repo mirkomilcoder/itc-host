@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, Check, CheckCircle2, Cloud, Code2, Copy, Crown, ExternalLink, Globe, KeyRound, LayoutDashboard, LogIn,
@@ -351,10 +352,10 @@ function SitesEditor({ t, onSaved }: { t: Tunnel; onSaved: () => void }) {
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
                 <input className="input" style={{ flex: '2 1 240px' }} aria-label="Domen" placeholder={`panel.${zones[0] || 'domen.uz'}`} value={r.host} list="cf-zone-hosts"
                   onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, host: e.target.value } : x)))} />
-                <select className="input" style={{ flex: '1 1 200px' }} aria-label="Kim kiradi" value={r.page}
+                <Select className="input" style={{ flex: '1 1 200px' }} aria-label="Kim kiradi" value={r.page}
                   onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, page: e.target.value as Page } : x)))}>
                   {(Object.keys(PAGES) as Page[]).map((k) => <option key={k} value={k}>{PAGES[k].label}</option>)}
-                </select>
+                </Select>
                 {LOGIN_PAGES.includes(r.page) ? (
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }} title="GitHub login shu domenda bo'ladi">
                     <input type="radio" name="login-host" checked={!!clean[i].host && loginHost === clean[i].host} onChange={() => setLogin(clean[i].host)} />Kirish domeni
@@ -426,20 +427,20 @@ function HostingEditor({ t, apps, onSaved }: { t: Tunnel; apps: App[]; onSaved: 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
         <div className="field">
           <label htmlFor="apps-zone">Loyihalar domeni</label>
-          <select id="apps-zone" className="input" value={custom ? '__custom' : d} onChange={(e) => setDomain(e.target.value === '__custom' ? `apps.${zones[0] || ''}` : e.target.value)}>
+          <Select id="apps-zone" className="input" value={custom ? '__custom' : d} onChange={(e) => setDomain(e.target.value === '__custom' ? `apps.${zones[0] || ''}` : e.target.value)}>
             {zones.map((z) => <option key={z} value={z}>{z}</option>)}
             <option value="__custom">Boshqa (subdomen)…</option>
-          </select>
+          </Select>
           {custom && <input className="input" aria-label="Loyihalar domeni" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder={`apps.${zones[0] || 'domen.uz'}`} />}
           <span className="hint">Namuna: <b className="mono">https://{sample}.{d || '…'}</b></span>
           {problem && <span className="hint" style={{ color: 'var(--warn-text)' }}><AlertTriangle size={14} style={{ verticalAlign: -2 }} /> {problem}</span>}
         </div>
         <div className="field">
           <label htmlFor="root-app">Asosiy domenda ochiladigan loyiha</label>
-          <select id="root-app" className="input" value={root} onChange={(e) => setRoot(e.target.value)}>
+          <Select id="root-app" className="input" value={root} onChange={(e) => setRoot(e.target.value)}>
             <option value="">— yo'q (bo'sh) —</option>
             {webApps.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
-          </select>
+          </Select>
           <span className="hint"><span className="mono">https://{d || '…'}</span> ochilganda {root ? <b>{root}</b> : "hech narsa ko'rinmaydi"} (masalan, kompaniya sayti yoki landing).</span>
         </div>
         <div className="field">

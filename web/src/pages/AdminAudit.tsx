@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useState } from 'react';
 import { ScrollText } from 'lucide-react';
 import type { AuditRow } from '../api';
@@ -21,10 +22,10 @@ export default function AdminAudit() {
       <PageHead icon={ScrollText} title="Faoliyat jurnali" sub="Kim, qachon, qayerdan, nima qildi — kirishlar, deploylar, sozlamalar (180 kun saqlanadi)" />
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
         <label htmlFor="who" className="dim">Foydalanuvchi:</label>
-        <select id="who" className="input" style={{ width: 220, height: 40 }} value={who} onChange={(e) => setWho(e.target.value)}>
+        <Select id="who" className="input" style={{ width: 220, height: 40 }} value={who} onChange={(e) => setWho(e.target.value)}>
           <option value="">Hammasi</option>
           {people.map((p) => <option key={p} value={p}>@{p}</option>)}
-        </select>
+        </Select>
       </div>
       {rows.error && <ErrorBox error={rows.error} onRetry={rows.reload} />}
       <Card>

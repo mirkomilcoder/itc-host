@@ -163,7 +163,7 @@ export default function Project({ path, embed }: { path: string; embed?: Embed }
   const K = KINDS[a ? kindOf(a) : 'web'];
   const items: SubItem[] = [['overview', 'Umumiy', LayoutDashboard], ['deployments', 'Deploylar', Rocket], ['logs', 'Loglar', FileText]];
   const manage: SubItem[] = [];
-  if (isOwner && !a?.env_admin?.hidden) manage.push(['variables', 'Environment', KeyRound]);
+  if (isOwner && !a?.env_admin?.hidden) manage.push(['variables', "O'zgaruvchilar", KeyRound]);
   manage.push(['domains', 'Domenlar', Globe]);
   const shellOk = canDeploy && !a?.env_admin?.hidden; // the shell's `env` would show what the owner keeps private
   if (canDeploy) manage.push(['files', 'Fayllar', FolderOpen], ['data', "Ma'lumotlar", DbIcon]);

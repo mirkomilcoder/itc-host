@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useMemo, useState } from 'react';
 import { AlarmClock, BellRing, Bot, Boxes, Code2, Globe, LayoutTemplate, Lock, Pencil, Play, Plus, Search, Server, Trash2, Zap } from 'lucide-react';
 import { post, type App } from '../api';
@@ -131,7 +132,7 @@ function CronForm({ apps, job, app, onDone, onClose }: { apps: string[]; job?: C
       footer={<><button className="btn" onClick={onClose}>Bekor qilish</button><button className="btn btn-primary" disabled={busy || !f.app || !f.name.trim() || !f.cmd.trim()} onClick={save}>{job ? 'Saqlash' : 'Qo\'shish'}</button></>}>
       <div className="cron-form">
         {!job && !app && (
-          <label>Servis<select className="input" value={f.app} onChange={(e) => setF({ ...f, app: e.target.value })}>{apps.map((a) => <option key={a}>{a}</option>)}</select></label>
+          <label>Servis<Select className="input" value={f.app} onChange={(e) => setF({ ...f, app: e.target.value })}>{apps.map((a) => <option key={a}>{a}</option>)}</Select></label>
         )}
         <label>Nomi<input className="input" value={f.name} maxLength={40} placeholder="Masalan: bazani zaxiralash" onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <label>Buyruq<input className="input mono" value={f.cmd} maxLength={500} spellCheck={false} placeholder="python manage.py clearsessions" onChange={(e) => setF({ ...f, cmd: e.target.value })} />

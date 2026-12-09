@@ -17,6 +17,13 @@ const UZ: Record<string, string> = {
   'Keyboard shortcuts': 'Tezkor tugmalar', Search: 'Qidirish', 'Command palette': 'Buyruqlar paneli', 'Sign in': 'Kirish', 'Continue with GitHub': 'GitHub bilan davom etish',
   Members: 'A’zolar', Logs: 'Loglar', Settings: 'Sozlamalar', Observability: 'Kuzatuv', Architecture: 'Arxitektura', Variables: 'O‘zgaruvchilar',
   Deployments: 'Deploylar', Metrics: 'Ko‘rsatkichlar', Console: 'Konsol', 'Ask your administrator': 'Administratorga murojaat qiling',
+  'Working starters that deploy in one click. No repository needed.': 'Bir bosishda ishga tushadigan tayyor loyihalar. Repo shart emas.',
+  'Deploy template': 'Shablonni joylash',
+  'The whole server, live. Staff have no share limit.': 'Butun server, jonli. Xodimlar uchun ulush cheklovi yo‘q.',
+  'Current use across your projects. No billing; limits come from your administrator.': 'Loyihalaringiz hozirgi sarfi. To‘lov yo‘q; cheklovlarni administrator belgilaydi.',
+  'Limits set by admin': 'Cheklovlar admin tomonidan', Server: 'Server', 'No limit': 'Cheklovsiz', of: 'dan', Memory: 'Xotira', Disk: 'Disk',
+  'last 7 days': 'so‘nggi 7 kun', 'Collecting data…': 'Ma’lumot yig‘ilmoqda…', 'Memory by project': 'Loyihalar bo‘yicha xotira', services: 'servis',
+  'Busiest services': 'Eng band servislar', live: 'jonli', 'Nothing running yet.': 'Hali hech narsa ishlamayapti.', Service: 'Servis',
 };
 const RU: Record<string, string> = {
   Projects: 'Проекты', Templates: 'Шаблоны', Activity: 'Активность', Usage: 'Ресурсы', People: 'Люди', Databases: 'Базы данных', Volumes: 'Диски',

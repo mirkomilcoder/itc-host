@@ -1,3 +1,4 @@
+import Select from '../../Select';
 import { useState } from 'react';
 import type { FsItem } from '../../api';
 import { bytes, useData } from '../../data';
@@ -23,7 +24,7 @@ export default function Files() {
         <nav aria-label="Joylashuv" className="inp mono" style={{ flex: '1 1 320px', display: 'flex', alignItems: 'center', gap: 2, overflowX: 'auto', whiteSpace: 'nowrap' }}>
           {crumbs.map((c, i) => { const p = '/' + crumbs.slice(0, i + 1).join('/'); return <span key={p}><span className="dim">/</span><button style={{ padding: '0 3px', color: i === crumbs.length - 1 ? 'var(--tx)' : 'var(--tx2)' }} onClick={() => go(p)}>{c}</button></span>; })}
         </nav>
-        <select className="inp" style={{ width: 200 }} aria-label="Ruxsat etilgan joylar" value="" onChange={(e) => e.target.value && go(e.target.value)}><option value="">Ruxsat etilgan joylar…</option>{dir.data?.roots.map((r) => <option key={r} value={r}>{r}</option>)}</select>
+        <Select className="inp" style={{ width: 200 }} aria-label="Ruxsat etilgan joylar" value="" onChange={(e) => e.target.value && go(e.target.value)}><option value="">Ruxsat etilgan joylar…</option>{dir.data?.roots.map((r) => <option key={r} value={r}>{r}</option>)}</Select>
       </div>
       <Err e={dir.error} retry={dir.reload} />
       <div className="agrid" style={{ gridTemplateColumns: 'minmax(0,1.2fr) minmax(0,1fr)' }}>

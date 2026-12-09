@@ -11,6 +11,7 @@ import logging
 import mimetypes
 import os
 import re
+import shutil
 import signal
 import socket
 import ssl
@@ -649,6 +650,9 @@ async def api_session(req: web.Request) -> web.Response:
     site: Site = req[K_SITE]
     me: dict = {"role": req[K_ROLE], "owner": s.gh_id in req.app[K_CFG].allowed_ids,
                 "site": {"page": site.page, "public": site.public}}
+    # signed in on the other kind of domain: every API there is refused, so say where this role's panel is
+    if (me["role"] == "admin" and site.page == "developer") or (me["role"] == "developer" and site.page == "admin"):
+        me["site"]["home"] = req.app[K_SITES].origin_for(me["role"])
     if me["role"] == "admin":
         st = staff_of(req.app, s.gh_id)
         lvl = st[0] if st else "admin"
@@ -1813,8 +1817,14 @@ async def api_me_server(req: web.Request) -> web.Response:
     worst = "crit" if any(c.get("severity") == "crit" for c in checks) else \
         "warn" if any(c.get("severity") == "warn" for c in checks) else "ok"
     keep = ("cpu", "mem", "disk", "cores", "mem_total", "mem_used", "mem_installed", "load1", "swap_total", "swap_used")
+    metrics = {k: m.get(k) for k in keep}
+    try:
+        du = shutil.disk_usage("/")
+        metrics.update(disk_total=du.total, disk_used=du.used)
+    except OSError:
+        pass
     return web.json_response({"hostname": st.get("hostname", ""), "os": st.get("os", ""), "uptime": st.get("uptime", 0),
-                              "health": worst, "metrics": {k: m.get(k) for k in keep}})
+                              "health": worst, "metrics": metrics})
 
 
 DB_NAME = re.compile(r"^[a-z][a-z0-9-]{1,30}[a-z0-9]$")

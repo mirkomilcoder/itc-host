@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useState } from 'react';
 import { Database as DbIcon, Plus } from 'lucide-react';
 import { post, type Database } from '../api';
@@ -79,7 +80,7 @@ export default function Databases() {
           <form onSubmit={create} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="field"><label htmlFor="db-name">Nomi</label><input id="db-name" className="input" required pattern={DB_NAME_PATTERN} value={name} onChange={(e) => setName(e.target.value)} placeholder="masalan: main-db" /></div>
             <div className="field"><label htmlFor="db-kind">Turi</label>
-              <select id="db-kind" className="input" value={kind} onChange={(e) => setKind(e.target.value)}><option value="postgres">PostgreSQL</option><option value="redis">Redis</option></select>
+              <Select id="db-kind" className="input" value={kind} onChange={(e) => setKind(e.target.value)}><option value="postgres">PostgreSQL</option><option value="redis">Redis</option></Select>
             </div>
             <span className="hint">Baza faqat server ichida ochiq bo'ladi; parol avtomatik yaratiladi — bazani bosib «Ulanish» bo'limida ko'rasiz.</span>
             {err && <div className="notice notice-bad" role="alert">{err}</div>}

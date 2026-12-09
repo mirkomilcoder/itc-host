@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Github, Plus, Trash2 } from 'lucide-react';
 import { get, post, type Group } from '../api';
@@ -42,10 +43,10 @@ function PlaceSelect({ value, onChange }: { value: string; onChange: (v: string)
   const groups = useData<{ projects: Group[] }>('/api/projects');
   const opts = (groups.data?.projects || []).filter((g) => g.can_manage).flatMap((g) => g.envs.map((e) => [String(e.id), `${g.name} / ${e.name}`]));
   return (
-    <select className="input" aria-label="Loyiha" value={value} onChange={(e) => onChange(e.target.value)}>
+    <Select className="input" aria-label="Loyiha" value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">— Loyihasiz —</option>
       {opts.map(([id, l]) => <option key={id} value={id}>{l}</option>)}
-    </select>
+    </Select>
   );
 }
 
@@ -202,9 +203,9 @@ function NewServiceForm({ kind }: { kind: Kind }) {
           <input className="input mono" aria-label="Ildiz papka" placeholder="masalan: backend" value={rootDir} onChange={(e) => setRootDir(e.target.value)} />
         </Row>
         <Row title="Runtime" about="Avtomatik: requirements.txt, package.json, index.html yoki Dockerfile bo'yicha aniqlanadi.">
-          <select className="input" aria-label="Runtime" value={type} onChange={(e) => setType(e.target.value)} disabled={RUNTIMES[kind].length < 2}>
+          <Select className="input" aria-label="Runtime" value={type} onChange={(e) => setType(e.target.value)} disabled={RUNTIMES[kind].length < 2}>
             {RUNTIMES[kind].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          </Select>
         </Row>
       </div>
 

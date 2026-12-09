@@ -348,6 +348,8 @@ def register(api: Any, state: Any) -> None:
         db.conn.execute("ALTER TABLE apps ADD COLUMN root_dir TEXT NOT NULL DEFAULT ''")
     if "node_version" not in cols:  # Node major to build with ("" = from the project)
         db.conn.execute("ALTER TABLE apps ADD COLUMN node_version TEXT NOT NULL DEFAULT ''")
+    if "secret_keys" not in cols:  # JSON list: variables whose value is never shown again, only replaced
+        db.conn.execute("ALTER TABLE apps ADD COLUMN secret_keys TEXT NOT NULL DEFAULT '[]'")
     for col in ("volume", "health_path", "watch_paths"):  # disk mount folder, health path, watch patterns ("" = off)
         if col not in cols:
             db.conn.execute(f"ALTER TABLE apps ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
@@ -375,6 +377,16 @@ def register(api: Any, state: Any) -> None:
         if not row or (p is not None and not can_see(p, dict(row))):
             raise HttpError(404, "ilova topilmadi")
         return dict(row)
+
+    def secrets_of(a: dict[str, Any]) -> set[str]:
+        try:
+            v = json.loads(a.get("secret_keys") or "[]")
+            return {k for k in v if isinstance(k, str)} if isinstance(v, list) else set()
+        except ValueError:
+            return set()
+
+    def mark_secret(keys: list[dict[str, Any]], secret: set[str]) -> list[dict[str, Any]]:
+        return [{**k, "secret": k.get("key") in secret} for k in keys]
 
     async def redact(app: str, text: str) -> str:
         """Logs for someone the owner keeps out of the variables (the gateway asks with redact=…):
@@ -421,6 +433,7 @@ def register(api: Any, state: Any) -> None:
             cur = _current(a)
             deps = deploys_of(a["name"], 1)
             a["hook"] = bool(a.pop("hook_secret", None))
+            a.pop("secret_keys", None)
             a["site_mode"] = site_mode(cur.get("type") or a.get("type"))
             a.update(current=cur, last_deploy=deps[0] if deps else None, **site_info(state, a["name"], bool(cur.get("web"))),
                      stats=stats.get(cur.get("container", ""), None))
@@ -466,7 +479,9 @@ def register(api: Any, state: Any) -> None:
                     hit = (0.0, None)
             a["disk"] = hit[1]
         a["watch_skip"] = db.get(f"watch_skip:{a['name']}")
-        return {**a, "current": cur, "deploys": deploys_of(a["name"]), "env": keys,
+        sec = secrets_of(a)
+        a.pop("secret_keys", None)
+        return {**a, "current": cur, "deploys": deploys_of(a["name"]), "env": mark_secret(keys, sec),
                 "local_edits": (APPS / a["name"] / "local-edits").exists(),  # a plain deploy would drop them
                 "site_mode": site_mode(cur.get("type") or a.get("type")),
                 **site_info(state, a["name"], bool(cur.get("web")))}
@@ -578,6 +593,10 @@ def register(api: Any, state: Any) -> None:
         before = {e["key"] for e in await h("app.env.keys", {"app": a["name"]})}
         keys = await h("app.env.set", {"app": a["name"], "env": env, "keep": keep})
         after = {e["key"] for e in keys}
+        # secret = sealed: its value is never revealed again, only replaced (a full list, or the old one kept)
+        want = b.get("secret")
+        sec = ({k for k in want if isinstance(k, str)} if isinstance(want, list) else secrets_of(a)) & after
+        db.conn.execute("UPDATE apps SET secret_keys = ? WHERE name = ?", (json.dumps(sorted(sec)), a["name"]))
         # which keys changed — never the values
         detail = "; ".join(x for x in (
             f"o'zgardi: {', '.join(sorted(set(env) & before))}" if set(env) & before else "",
@@ -586,7 +605,7 @@ def register(api: Any, state: Any) -> None:
         ) if x) or "o'zgarish yo'q"
         db.add_event("action", "info", f"Env o'zgaruvchilari yangilandi: {a['name']}", detail,
                      check_id=f"app:{a['name']}", actor=p.user)
-        return {"env": keys}
+        return {"env": mark_secret(keys, sec)}
 
     @api.route("POST", "/v1/apps/{name}/env/reveal", role="developer")
     async def reveal_env(p: Peer, q: dict[str, str], _b: Any) -> Any:
@@ -595,7 +614,8 @@ def register(api: Any, state: Any) -> None:
         env = await h("app.env.get", {"app": a["name"]})
         db.add_event("action", "warn", f"Env qiymatlari ko'rildi: {a['name']}", f"{len(env)} ta kalit",
                      check_id=f"app:{a['name']}", actor=p.user)
-        return {"env": [{"key": k, "value": v} for k, v in env.items()]}
+        sec = secrets_of(a)
+        return {"env": [{"key": k, "value": None if k in sec else v, "secret": k in sec} for k, v in env.items()]}
 
     # ---- GitHub webhook (push → deploy) ----
 

@@ -1,4 +1,5 @@
 /** Every service and project on the server, whoever created it. */
+import Select from '../../Select';
 import { useMemo, useState } from 'react';
 import type { App, Group } from '../../api';
 import { useData } from '../../data';
@@ -24,7 +25,7 @@ export default function Services() {
       <Head title="Barcha servislar" sub={`Serverdagi hamma loyiha va servislar, kim yaratganidan qat'i nazar. ${all.length} ta servis${failed ? `, ${failed} tasida xato` : ''}.`} />
       <div className="row w" style={{ gap: 8, marginBottom: 12 }}>
         <div className="inpi" style={{ flex: '1 1 240px' }}><Ic n="search" s={15} /><input className="inp" placeholder="Servis yoki repo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Qidirish" /></div>
-        <select className="inp" style={{ width: 220 }} aria-label="Egasi" value={who} onChange={(e) => setWho(e.target.value)}><option value="all">Hamma egalar ({all.length})</option>{owners.map((o) => <option key={o} value={o}>{o} ({all.filter((a) => owner(a) === o).length})</option>)}</select>
+        <Select className="inp" style={{ width: 220 }} aria-label="Egasi" value={who} onChange={(e) => setWho(e.target.value)}><option value="all">Hamma egalar ({all.length})</option>{owners.map((o) => <option key={o} value={o}>{o} ({all.filter((a) => owner(a) === o).length})</option>)}</Select>
       </div>
       <Err e={apps.error || groups.error} retry={() => { apps.reload(); groups.reload(); }} />
       {!!projects.length && <div className="row w" style={{ gap: 8, marginBottom: 14 }}>{projects.map((g) => <button key={g.id} className="btn" onClick={() => navigate(`/project/${g.id}`)}><Ic n="layers" s={14} />{g.name}<span className="dim sm">@{g.created_login} · {g.envs.reduce((s, e) => s + e.apps.length, 0)} servis</span></button>)}</div>}

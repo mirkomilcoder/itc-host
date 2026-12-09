@@ -133,3 +133,49 @@ def test_user_admin_endpoints_need_admin(monkeypatch):
     with pytest.raises(api_mod.HttpError) as e:
         _get(api, Peer(1001, "ali", ("itc-host-dev",), "developer"), "/v1/users")
     assert e.value.status == 403
+
+
+def _post(api, peer, path, body):
+    import json as _json
+
+    async def go():
+        raw = _json.dumps(body).encode()
+        reader = asyncio.StreamReader()
+        reader.feed_data(f"POST {path} HTTP/1.1\r\nContent-Length: {len(raw)}\r\n\r\n".encode() + raw)
+        reader.feed_eof()
+        return await api._dispatch(peer, reader)
+    return asyncio.run(go())
+
+
+def test_secret_variables_are_never_revealed_again(monkeypatch):
+    from itc_host import api as api_mod, helper
+    from itc_host.auth import Peer
+    env = {"DEBUG": "False"}
+
+    def fake(verb, args, timeout=0):
+        if verb == "app.env.set":
+            for k in list(env):
+                if k not in args["env"] and k not in args["keep"]:
+                    del env[k]
+            env.update(args["env"])
+        if verb in ("app.env.set", "app.env.keys"):
+            return [{"key": k, "length": len(v)} for k, v in sorted(env.items())]
+        if verb == "app.env.get":
+            return dict(env)
+        return {} if verb == "app.stats" else []
+    monkeypatch.setattr(helper, "call", fake)
+    st = _state()
+    st.db.get = lambda k, d=None: d
+    api = api_mod.build_api(st)
+    st.db.conn.execute("INSERT INTO apps (name, repo, branch, created_by) VALUES ('shop', 'https://github.com/a/b', 'main', 'ali')")
+    ali = Peer(1001, "ali", ("itc-host-dev",), "developer")
+    _, r = _post(api, ali, "/v1/apps/shop/env", {"env": {"API_KEY": "s3cr3t"}, "keep": ["DEBUG"], "secret": ["API_KEY"]})
+    assert {e["key"]: e["secret"] for e in r["env"]} == {"API_KEY": True, "DEBUG": False}
+    _, r = _post(api, ali, "/v1/apps/shop/env/reveal", {})
+    vals = {e["key"]: e["value"] for e in r["env"]}
+    assert vals == {"API_KEY": None, "DEBUG": "False"}  # sealed: replace only
+    # an edit that does not mention secrets keeps them; a deleted key drops its mark
+    _post(api, ali, "/v1/apps/shop/env", {"env": {"DEBUG": "True"}, "keep": ["API_KEY"]})
+    assert [e["secret"] for e in _get(api, ali, "/v1/apps/shop")[1]["env"]] == [True, False]
+    _, r = _post(api, ali, "/v1/apps/shop/env", {"env": {}, "keep": ["DEBUG"]})
+    assert r["env"] == [{"key": "DEBUG", "length": 4, "secret": False}]
