@@ -421,3 +421,20 @@
 }
 .pvx .spb .drow{display:flex;grid-template-columns:none;border-top:0}
 .pvx .dcard.act{width:auto;height:auto;padding:12px 14px;border:1px solid color-mix(in srgb,var(--ok) 35%,var(--line));border-radius:10px;transform:none!important}
+
+/* project pages (Observability, Logs, Activity, Settings) render console markup inside the board frame */
+.pvx .cx.cx-in{position:relative;inset:auto;height:auto;min-height:100%;overflow:visible;background:transparent;display:block}
+.cx.cx-in .stat{display:grid;gap:2px;padding:12px 14px;border-radius:8px;background:var(--s1);border:1px solid var(--line)}
+.cx.cx-in .stat .sl{color:var(--tx3);font-size:12.5px}
+.cx.cx-in .stat .sv{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.cx.cx-in .stat .sm{font-size:12px}
+.cx.cx-in .axc{display:grid;grid-template-columns:auto 1fr;column-gap:8px;margin-top:8px}
+.cx.cx-in .axy{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;height:130px;font-size:11px;color:var(--tx3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cx.cx-in .axp{min-width:0}
+.cx.cx-in .axp svg{display:block;width:100%;height:130px;overflow:visible}
+.cx.cx-in .axx{display:flex;justify-content:space-between;font-size:11px;color:var(--tx3);margin-top:4px;font-variant-numeric:tabular-nums}
+.cx.cx-in .lnk{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}
+.cx.cx-in .lnk:hover{color:var(--acc);text-decoration:underline;text-underline-offset:3px}
+.cx.cx-in .flipy{transform:scaleY(-1)}
+/* the classic app's .lg .ac (full-height shell) collides with the activity tone class */
+.cx.cx-in .tev{display:block;min-height:0;flex-wrap:nowrap;background:none;color:inherit}

@@ -29,3 +29,26 @@ def test_events_and_kv(tmp_path):
     db.put("check_states", {"disk": "warn"})
     assert db.events()[0]["title"] == "Disk 90% band"
     assert db.get("check_states") == {"disk": "warn"}
+
+
+def test_app_samples_history_and_prune(tmp_path):
+    import time as _t
+    from itc_host.db import DB
+    d = DB(tmp_path / "s.db")
+    now = int(_t.time())
+    d.add_app_samples(now - 120, {"web": (10.0, 100.0), "bot": (1.0, 20.0)})
+    d.add_app_samples(now - 60, {"web": (30.0, 140.0)})
+    h = d.app_history("web", now - 3600, buckets=1)
+    assert h["cpu"] and abs(h["cpu"][0][1] - 20.0) < 1e-6 and abs(h["mem"][0][1] - 120.0) < 1e-6
+    assert d.app_history("nope", now - 3600)["cpu"] == []
+    d.add_app_samples(now - 30 * 86400, {"web": (5.0, 5.0)})
+    d.prune(keep_days=60)
+    assert d.conn.execute("SELECT COUNT(*) FROM app_samples WHERE ts < ?", (now - 9 * 86400,)).fetchone()[0] == 0
+
+
+def test_parse_docker_stats():
+    from itc_host.paas.api_apps import parse_stats
+    assert parse_stats({"cpu": "12.5%", "mem": "96.3MiB / 256MiB"}) == (12.5, 96.3)
+    assert parse_stats({"cpu": "0.00%", "mem": "1.5GiB / 2GiB"}) == (0.0, 1536.0)
+    assert parse_stats({"cpu": "--", "mem": "512KiB / 1GiB"}) == (None, 0.5)
+    assert parse_stats(None) == (None, None)

@@ -242,6 +242,38 @@ def autodeploy_tick(state: Any) -> list[str]:
 
 
 SERVICES_EVERY_S = 60
+_SIZE = {"b": 1 / 1048576, "kib": 1 / 1024, "kb": 1 / 1000, "mib": 1.0, "mb": 1.0, "gib": 1024.0, "gb": 1000.0}
+
+
+def parse_stats(s: dict[str, Any] | None) -> tuple[float | None, float | None]:
+    """docker stats strings ("12.5%", "96.3MiB / 256MiB") -> (cpu percent, memory MB)."""
+    import re
+    if not s:
+        return None, None
+    cpu = mem = None
+    try:
+        cpu = float(str(s.get("cpu") or "").rstrip("%"))
+    except ValueError:
+        pass
+    m = re.match(r"\s*([\d.]+)\s*([KMG]?i?B)", str(s.get("mem") or ""), re.I)
+    if m:
+        mem = round(float(m.group(1)) * _SIZE.get(m.group(2).lower(), 1.0), 1)
+    return cpu, mem
+
+
+def sample_apps(state: Any) -> None:
+    """One CPU / RAM point per running service per minute, for the project's observability charts."""
+    try:
+        stats = helper.call("app.stats", {}, timeout=40) or {}
+    except Exception:
+        return
+    rows = {}
+    for (name,) in state.db.conn.execute("SELECT name FROM apps").fetchall():
+        cont = _current({"name": name}).get("container")
+        if cont and cont in stats:
+            rows[name] = parse_stats(stats[cont])
+    if rows:
+        state.db.add_app_samples(int(time.time()), rows)
 CRASH_REPEAT_S = 1800  # a crash loop is reported again at most every 30 minutes
 
 
@@ -253,6 +285,7 @@ def services_tick(state: Any) -> None:
     and when it runs again. A stop from the panel is not a problem.
     """
     db = state.db
+    sample_apps(state)
     names = [r[0] for r in db.conn.execute("SELECT name FROM apps").fetchall()]
     try:  # deploys whose job died would show «BUILD» forever and block auto-deploy / webhooks
         helper.call("app.deploy.reap", {}, timeout=60)
@@ -507,6 +540,17 @@ def register(api: Any, state: Any) -> None:
         return await start_deploy(a, p.user, local=local)
 
     # ---- the project's code, edited in the panel (only while auto-deploy from GitHub is off)
+
+    @api.route("GET", "/v1/apps/{name}/metrics")
+    async def app_metrics(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        """CPU (% of a core) and memory (MB) over 15m / 1h / 6h / 24h / 7d, one point a minute at most."""
+        a = get_app(q["name"], p)
+        ranges = {"15m": 900, "1h": 3600, "6h": 6 * 3600, "24h": 86400, "7d": 7 * 86400}
+        rng = q.get("range", "1h")
+        if rng not in ranges:
+            raise HttpError(400, "range: 15m | 1h | 6h | 24h | 7d")
+        since = int(time.time()) - ranges[rng]
+        return {"range": rng, "limit_mb": a.get("mem_mb"), "cpus": a.get("cpus"), **db.app_history(a["name"], since, 15 if rng == "15m" else 120)}
 
     @api.route("GET", "/v1/apps/{name}/files")
     async def files_list(p: Peer, q: dict[str, str], _b: Any) -> Any:

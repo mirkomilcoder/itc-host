@@ -30,6 +30,13 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS app_samples (
+  app    TEXT NOT NULL,
+  ts     INTEGER NOT NULL,        -- unix seconds
+  cpu    REAL,                    -- percent of one core (docker stats)
+  mem    REAL,                    -- MB in use
+  PRIMARY KEY (app, ts)
+);
 """
 
 METRICS = ("cpu", "mem", "disk", "load1", "rx_bps", "tx_bps", "temp")
@@ -68,6 +75,20 @@ class DB:
         ).fetchall()
         return [(int(r["t"]), round(float(r["v"]), 3)) for r in rows]
 
+    # ---- per-service samples (one per minute while the container runs) ----
+    def add_app_samples(self, ts: int, rows: dict[str, tuple[float | None, float | None]]) -> None:
+        self.conn.executemany("INSERT OR REPLACE INTO app_samples (app, ts, cpu, mem) VALUES (?, ?, ?, ?)",
+                              [(app, ts, cpu, mem) for app, (cpu, mem) in rows.items()])
+
+    def app_history(self, app: str, since: int, buckets: int = 120) -> dict[str, list[tuple[int, float]]]:
+        """CPU and memory of one service, averaged into `buckets` equal slices since `since`."""
+        width = max(1, (int(time.time()) - since) // max(1, buckets))
+        rows = self.conn.execute(
+            "SELECT AVG(ts) AS t, AVG(cpu) AS c, AVG(mem) AS m FROM app_samples "
+            "WHERE app = ? AND ts >= ? GROUP BY ts / ? ORDER BY t", (app, since, width)).fetchall()
+        return {"cpu": [(int(r["t"]), round(float(r["c"]), 3)) for r in rows if r["c"] is not None],
+                "mem": [(int(r["t"]), round(float(r["m"]), 1)) for r in rows if r["m"] is not None]}
+
     def latest_sample(self) -> dict[str, Any] | None:
         row = self.conn.execute("SELECT * FROM samples ORDER BY ts DESC LIMIT 1").fetchone()
         return dict(row) if row else None
@@ -75,6 +96,7 @@ class DB:
     def prune(self, keep_days: int) -> None:
         cutoff = int(time.time()) - keep_days * 86400
         self.conn.execute("DELETE FROM samples WHERE ts < ?", (cutoff,))
+        self.conn.execute("DELETE FROM app_samples WHERE ts < ?", (max(cutoff, int(time.time()) - 8 * 86400),))
         # events are small; keep 90 days of timeline
         self.conn.execute("DELETE FROM events WHERE ts < ?", (int(time.time()) - 90 * 86400,))
 
