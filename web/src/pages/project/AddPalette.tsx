@@ -8,11 +8,12 @@ type Item = { id: string; icon: LucideIcon; label: string; about?: string; go?: 
 
 /** Railway's "What would you like to create?": one search box over everything that can go on the board.
  *  ↑/↓ choose, Enter opens, Backspace in an empty box goes back, Esc closes. */
-export default function AddPalette({ env, staff, onClose, onPick }: {
-  env: number; staff: boolean; onClose: () => void; onPick: (k: 'existing' | 'env' | 'db') => void;
+export default function AddPalette({ env, staff, start, onClose, onPick }: {
+  env: number; staff: boolean; start?: 'repo' | 'db'; onClose: () => void; onPick: (k: 'existing' | 'env' | 'db') => void;
 }) {
   const [q, setQ] = useState('');
   const [path, setPath] = useState<Item | null>(null);
+  const opened = useRef(false);
   const [at, setAt] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -47,6 +48,8 @@ export default function AddPalette({ env, staff, onClose, onPick }: {
     const flat = root.flatMap((i) => (i.sub ? i.sub.map((x) => ({ ...x, about: `${i.label} · ${x.label}` })) : [i]));
     return flat.filter((i) => `${i.label} ${i.about || ''}`.toLowerCase().includes(s));
   }, [q, path, root]);
+  // a right click on the board can open straight at "GitHub repository" or "Database"
+  useEffect(() => { if (start && !opened.current) { opened.current = true; setPath(root.find((i) => i.id === start) || null); } }, [start, root]);
   useEffect(() => setAt(0), [q, path]);
   useEffect(() => { input.current?.focus(); }, [path]);
 

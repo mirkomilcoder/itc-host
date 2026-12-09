@@ -126,7 +126,7 @@ function wire(a: [number, number], b: [number, number]): string {
 /** Railway-style board: service and database cards on dots, wired where a database is attached.
  *  Cards are dragged anywhere inside the board and stay there; opening the board shows all of them. */
 export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, selected, onSelect }: {
-  pid: number; envId: number; apps: App[]; dbNames: string[]; onAdd: (() => void) | null;
+  pid: number; envId: number; apps: App[]; dbNames: string[]; onAdd: ((start?: 'repo' | 'db') => void) | null;
   selected: string | null; onSelect: (name: string | null) => void;
 }) {
   const staff = useSession().user.role === 'admin';
@@ -250,7 +250,8 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
   };
 
   function down(e: React.PointerEvent, id: string | null) {
-    if (e.button !== 0) return;
+    // menus live inside the board: grabbing the pointer here would swallow their clicks
+    if (e.button !== 0 || (e.target as HTMLElement).closest('.menu')) return;
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const [ox, oy] = id ? byId[id] : [view.x, view.y];
@@ -323,7 +324,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
     for (const n of nodes) if (n.kind !== 'app' && !used.has(n.id)) rows.push({ n, child: false });
     return (
       <div className="pv-mlist">
-        {onAdd && <button className="btn pv-madd" onClick={onAdd}><Plus size={16} />Qo'shish</button>}
+        {onAdd && <button className="btn pv-madd" onClick={() => onAdd()}><Plus size={16} />Qo'shish</button>}
         {rows.map(({ n, child }) => {
           const on = n.kind === 'app' ? selected === n.id : open === n.id;
           const cls = `pv-mcard${child ? ' child' : ''}${on ? ' sel' : ''}`;
@@ -372,6 +373,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
   function menuAt(e: React.MouseEvent) {
     if ((e.target as HTMLElement).closest('.spanel, .svc-side, .cvc, .cvadd, .cv-mini')) return;
     e.preventDefault();
+    if ((e.target as HTMLElement).closest('.menu')) return;
     const id = (e.target as HTMLElement).closest<HTMLElement>('[data-node]')?.dataset.node;
     const n = nodes.find((x) => x.id === id);
     const cp = (t: string) => { navigator.clipboard?.writeText(t).catch(() => {}); };
@@ -392,7 +394,8 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
     } else if (n) {
       items = [{ h: n.kind === 'db' ? n.db.name : n.file.path }, { l: 'Ochish', i: 'db', fn: () => pick(n.id) }, ...(n.kind === 'db' ? [{ l: 'Nomini nusxalash', i: 'copy', fn: () => cp(n.db.name) }] : [])];
     } else {
-      items = [...(onAdd ? [{ h: "Shu yerga qo'shish" }, { l: "Servis, baza yoki repozitoriy", i: 'plus', fn: onAdd }, '-' as const] : []),
+      items = [...(onAdd ? [{ h: "Shu yerga qo'shish" }, { l: 'GitHub repozitoriy', i: 'github', fn: () => onAdd('repo') },
+        { l: "Ma'lumotlar bazasi", i: 'db', fn: () => onAdd('db') }, { l: 'Boshqa…', i: 'plus', fn: () => onAdd() }, '-' as const] : []),
         { l: 'Avtomatik joylash', i: 'grid', fn: relayout }, { l: "Hammasini ko'rsatish", i: 'fit', fn: () => fit(true) }];
     }
     setCtx({ x: e.clientX, y: e.clientY, items });
@@ -434,7 +437,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
             a.url ? host(a.url) : a.public === 0 ? 'ichki tarmoq' : (frameworkName(frameworkOf(a)) || a.current?.type || a.type || 'servis'), <NodeState a={a} />);
         })}
       </div>
-      {onAdd && <div className="cvadd" onPointerDown={(e) => e.stopPropagation()}><button className="btn" onClick={onAdd}><Ic n="plus" s={15} /> Qo'shish</button></div>}
+      {onAdd && <div className="cvadd" onPointerDown={(e) => e.stopPropagation()}><button className="btn" onClick={() => onAdd()}><Ic n="plus" s={15} /> Qo'shish</button></div>}
       <div className="cvc" onPointerDown={(e) => e.stopPropagation()} role="toolbar" aria-label="Ko'rinish">
         <div className="grp"><button className="ib" aria-label="Avtomatik joylash" title="Avtomatik joylash" onClick={relayout}><Ic n="grid" s={17} /></button></div>
         <div className="grp">
@@ -465,7 +468,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
         <div className="pv-empty" onPointerDown={(e) => e.stopPropagation()}>
           <b>Bu muhit hali bo'sh</b>
           <span>GitHub repozitoriy, baza yoki mavjud servisni qo'shing.</span>
-          {onAdd && <button className="btn btn-primary" onClick={onAdd}><Plus size={16} />Qo'shish</button>}
+          {onAdd && <button className="btn btn-primary" onClick={() => onAdd()}><Plus size={16} />Qo'shish</button>}
         </div>
       )}
       {sidePanels()}

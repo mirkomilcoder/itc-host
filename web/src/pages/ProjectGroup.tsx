@@ -218,6 +218,7 @@ export default function ProjectGroup({ id }: { id: string }) {
   const [view, setView] = useState<View>('canvas');
   const [envId, setEnvId] = useState<number | null>(null);
   const [dialog, setDialog] = useState<null | 'env' | 'existing' | 'db' | 'add'>(null);
+  const [addAt, setAddAt] = useState<'repo' | 'db' | undefined>();
   const [moving, setMoving] = useState<App | null>(null);
   const [svc, setSvcState] = useState<string | null>(svcParam);
   const setSvc = (v: string | null) => {
@@ -260,7 +261,7 @@ export default function ProjectGroup({ id }: { id: string }) {
             : view === 'metrics' ? <ProjectMetrics apps={inEnv} />
             : view === 'logs' ? <ProjectLogs apps={inEnv} />
             : <>
-              <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} dbNames={env.dbs || []} onAdd={p.can_manage ? () => setDialog('add') : null}
+              <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} dbNames={env.dbs || []} onAdd={p.can_manage ? (k) => { setAddAt(k); setDialog('add'); } : null}
                 selected={svcName} onSelect={(n) => (n ? setSvc(n) : svcName && closeSvc())} />
               {/* the service opens over the board from the right; the board keeps its size */}
               {svc && svcName && (
@@ -275,7 +276,7 @@ export default function ProjectGroup({ id }: { id: string }) {
 
       {p && dialog === 'env' && <NameDialog title="Muhit qo'shish" label="Muhit nomi (masalan: Staging)" initial="" action="Qo'shish" onClose={() => setDialog(null)}
         onSave={async (name) => { const r = await post<{ id: number }>(`/api/projects/${p.id}/envs`, { name }); setDialog(null); setEnvId(r.id); reload(); }} />}
-      {env && dialog === 'add' && <AddPalette env={env.id} staff={me.role === 'admin'} onClose={() => setDialog(null)} onPick={setDialog} />}
+      {env && dialog === 'add' && <AddPalette env={env.id} staff={me.role === 'admin'} start={addAt} onClose={() => setDialog(null)} onPick={setDialog} />}
       {env && dialog === 'db' && <MoveDb env={env.id} envName={env.name} here={env.dbs || []} onClose={() => setDialog(null)} onDone={() => { setDialog(null); reload(); }} />}
       {env && dialog === 'existing' && <MoveExisting env={env.id} envName={env.name} apps={movable} onClose={() => setDialog(null)} onDone={() => { setDialog(null); reload(); }} />}
       {moving && <MoveDialog app={moving.name} groups={groups.data?.projects || (p ? [p] : [])} current={env?.id ?? null} onClose={() => setMoving(null)} onMoved={() => { setMoving(null); reload(); }} />}
