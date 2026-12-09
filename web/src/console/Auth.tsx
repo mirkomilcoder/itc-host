@@ -103,9 +103,9 @@ export function HeroLogo({ s = 70 }: { s?: number }) {
     <div className="hlogo">
       <span className="halo" />
       <span className="hero-mark"><MarkHero s={s} /></span>
-      <div className="hword" aria-label="ITC-Host">
+      <div className="hword" aria-label="ITC-HOST">
         {'ITC-'.split('').map((c, i) => <span key={i} style={{ ['--i' as string]: i }}>{c}</span>)}
-        {'Host'.split('').map((c, i) => <span className="g" key={i} style={{ ['--i' as string]: i + 4 }}>{c}</span>)}
+        {'HOST'.split('').map((c, i) => <span className="g" key={i} style={{ ['--i' as string]: i + 4 }}>{c}</span>)}
       </div>
     </div>
   );

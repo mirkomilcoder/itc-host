@@ -26,7 +26,7 @@ export function Mark({ s = 26, anim = false }: { s?: number; anim?: boolean }) {
     </svg>
   );
 }
-export const Word = ({ fs = 17 }: { fs?: number }) => <span className="lgw" style={{ fontSize: fs }}>ITC-<span className="lgg">Host</span></span>;
+export const Word = ({ fs = 17 }: { fs?: number }) => <span className="lgw" style={{ fontSize: fs }}>ITC-<span className="lgg">HOST</span></span>;
 
 export interface Person { login: string; name?: string; avatar?: string }
 const AVC = ['#9aacff', '#7fd8c8', '#f4b183', '#c4a5ff', '#ff9bb0', '#9bd6ff'];
