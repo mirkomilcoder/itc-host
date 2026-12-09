@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import urllib.error
@@ -12,18 +13,24 @@ log = logging.getLogger("itc_host.telegram")
 ICONS = {"crit": "🔴", "warn": "🟡", "ok": "🟢", "info": "ℹ️"}
 
 
+def _e(v: str) -> str:
+    return html.escape(str(v), quote=False)
+
+
 def format_alert(hostname: str, severity: str, title: str, detail: str = "") -> str:
-    # Telegram is a chat, not the panel UI, so status emoji are fine here.
-    text = f"{ICONS.get(severity, '•')} {hostname}: {title}"
+    """HTML (sent with parse_mode=HTML): the title in bold, the detail quoted, the server underneath.
+    Telegram is a chat, not the panel UI, so status emoji are fine here."""
+    text = f"{ICONS.get(severity, '•')} <b>{_e(title)}</b>"
     if detail:
-        text += f"\n{detail}"
+        text += f"\n<blockquote>{_e(detail[:1500])}</blockquote>"
+    text += f"\n🖥 <i>{_e(hostname)}</i>"
     return text[:4000]
 
 
 def send(token: str, chat_id: str, text: str, timeout: float = 10) -> bool:
     if not token or not chat_id:
         return False
-    data = json.dumps({"chat_id": chat_id, "text": text, "disable_web_page_preview": True}).encode()
+    data = json.dumps({"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}).encode()
     req = urllib.request.Request(
         f"https://api.telegram.org/bot{token}/sendMessage",
         data=data,

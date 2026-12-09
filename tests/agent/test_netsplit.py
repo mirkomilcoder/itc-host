@@ -39,6 +39,8 @@ class FakeDocker:
             return ok()
         if a[:2] == ["network", "connect"]:
             net, c = a[-2], a[-1]
+            if self.containers[c].get("mode_gone"):
+                return bad("Error response from daemon: could not find a network matching network mode mirkomil: network mirkomil not found")
             if c in self.nets[net]["members"]:
                 return bad(f"endpoint with name {c} already exists in network {net}")
             self.nets[net]["members"].add(c)
@@ -194,3 +196,25 @@ def test_cleanup_keeps_newest_images_in_use_and_drops_deleted_services():
     out = plan_images(images, in_use, {"shop"}, now)
     assert sorted(out) == sorted(["mirkomil/app-shop:20261130-100000-cccc", "itc-host/app-gone:20261204-100000-ffff",
                                   "node:22-alpine"])
+
+
+def test_split_skips_a_stopped_copy_left_on_the_removed_shared_network(docker, tmp_path):
+    """Seen on a server: a second run, after the first removed "mirkomil", met an old stopped copy
+    whose network mode still names it. Docker refuses to attach it; the migration goes on without it."""
+    (tmp_path / "apps" / "anna").mkdir(parents=True)
+    docker.add("itc-anna-new", {"itc-host.app": "anna"})
+    docker.add("mk-anna-old", {"mirkomil.app": "anna"}, running=False)
+    docker.containers["mk-anna-old"]["mode_gone"] = True
+
+    rep = netsplit.run(log=lambda s: None)
+
+    assert docker.nets["itc-net-anna"]["members"] == {"itc-anna-new", "itc-proxy"}
+    assert rep["apps"] == 1 and rep["skipped"] == 1
+
+
+def test_split_still_fails_when_a_running_container_cannot_join(docker, tmp_path):
+    (tmp_path / "apps" / "anna").mkdir(parents=True)
+    docker.add("itc-anna-new", {"itc-host.app": "anna"})
+    docker.containers["itc-anna-new"]["mode_gone"] = True
+    with pytest.raises(engine.DeployError):
+        netsplit.run(log=lambda s: None)

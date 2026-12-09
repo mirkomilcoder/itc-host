@@ -40,15 +40,31 @@ def _members(network: str) -> list[str]:
     return r.stdout.split() if r.returncode == 0 else []
 
 
+def _running(container: str) -> bool:
+    r = quiet(["docker", "inspect", "-f", "{{.State.Running}}", container])
+    return r.returncode == 0 and r.stdout.strip() == "true"
+
+
 def run(log: Callable[[str], None] = print) -> dict[str, Any]:
-    report: dict[str, Any] = {"apps": 0, "dbs": 0, "left_shared": 0}
+    report: dict[str, Any] = {"apps": 0, "dbs": 0, "left_shared": 0, "skipped": 0}
     # 1) every service: its own network, all its containers (current and kept-for-rollback) in it
     for app, names in sorted(_service_containers().items()):
         net = ensure_app_network(app)
+        joined = 0
         for n in names:
-            connect(net, n)
+            try:
+                connect(net, n)
+                joined += 1
+            except engine.DeployError as e:
+                # a stopped copy kept from an old deploy, created on the shared network that a previous run
+                # already removed: Docker can't attach it, and nothing starts it again (rollback redeploys
+                # from the image), so it is left alone instead of failing the whole migration
+                if _running(n):
+                    raise
+                report["skipped"] += 1
+                log(f"servis {app}: to'xtagan eski konteyner {n} o'tkazib yuborildi ({str(e)[-80:]})")
         report["apps"] += 1
-        log(f"servis {app}: {net} ({len(names)} konteyner)")
+        log(f"servis {app}: {net} ({joined} konteyner)")
     # 2) databases: own internal network + the network of every service it is attached to
     for name in sorted(p.name for p in dbs.DBS.iterdir() if dbs.DB_RE.match(p.name)) if dbs.DBS.exists() else []:
         try:
