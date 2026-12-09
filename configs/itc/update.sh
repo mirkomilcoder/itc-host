@@ -15,6 +15,14 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=
 umask 022
 
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+[[ $EUID -eq 0 ]] || { echo "sudo bilan ishga tushiring: sudo bash $0"; exit 1; }
+# Run from a private copy: step 2 moves /var/lib/itc-host and /opt, where a release may have been unpacked.
+if [[ "${ITC_UPDATE_COPY:-}" != "$src" ]]; then
+  run="$(mktemp -d /run/itc-update.XXXXXX)"
+  (cd "$src" && tar --exclude='./web/node_modules' --exclude='./.git' -cf - .) | tar -xf - -C "$run"
+  ITC_UPDATE_COPY="$run" exec bash "$run/configs/itc/update.sh" "$@"
+fi
+trap 'rm -rf "$src"' EXIT
 VERSION="$(cat "$src/VERSION" 2>/dev/null || echo "dev-$(date +%Y%m%d%H%M)")"
 LOG=/var/log/itc-host-update.log
 OPT=/opt/itc-host
@@ -26,7 +34,6 @@ BK=/var/backups/itc-host
 SYSD=/etc/systemd/system
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
-[[ $EUID -eq 0 ]] || { echo "sudo bilan ishga tushiring: sudo bash $0"; exit 1; }
 mkdir -p "$(dirname "$LOG")"; touch "$LOG"; chmod 0600 "$LOG"
 B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; Y=$'\e[33m'; X=$'\e[0m'
 [[ -t 1 ]] || { B=""; G=""; R=""; Y=""; X=""; }
@@ -63,7 +70,7 @@ if ! python3 -c 'import pytest' 2>/dev/null; then
   DEBIAN_FRONTEND=noninteractive timeout -k 10 300 apt-get install -y -q -o DPkg::Lock::Timeout=120 python3-pytest \
     </dev/null >/dev/null 2>&1 || warn "pytest o'rnatilmadi — oddiy import tekshiruvi ishlatiladi"
 fi
-tdir="$(mktemp -d)"; trap 'rm -rf "$tdir"' EXIT
+tdir="$(mktemp -d)"; trap 'rm -rf "$tdir" "$src"' EXIT
 cp -a "$src/agent" "$src/tests" "$tdir/" 2>/dev/null || cp -a "$src/agent" "$tdir/"
 chown -R "$gwuser" "$tdir"
 bad=0
@@ -109,7 +116,14 @@ ok "zaxira: $bk ($(du -h "$bk" | cut -f1))"
 LEGACY=0
 [[ -e /opt/mirkomil && ! -L /opt/mirkomil ]] && LEGACY=1
 [[ -e /var/lib/mirkomil && ! -L /var/lib/mirkomil ]] && LEGACY=1
-UNDO="$BK/undo-$STAMP"; install -d -m 0700 "$UNDO"
+UNDO="$BK/undo-$STAMP"
+# An earlier run that renamed everything but did not finish: keep using its undo records.
+for d in $(printf '%s\n' "$BK"/undo-* | sort -r); do
+  if [[ -f "$d/migrated" && ! -f "$d/finished" ]]; then
+    UNDO="$d"; warn "oldingi tugallanmagan yangilanish davom ettirilmoqda ($(basename "$d"))"; break
+  fi
+done
+install -d -m 0700 "$UNDO"
 OLD_UNITS=(mirkomil-guardian.service mirkomil-helper.service mirkomil-tunnel.service mirkomil-ts-guard.service mirkomil-ts-guard.timer)
 
 stop_core() {
@@ -119,6 +133,7 @@ stop_core() {
 
 migrate_up() {
   say "2/5 Nomlar: mirkomil → itc-host"
+  touch "$UNDO/migrated"   # first: a run that stops half way is undone or resumed from these records
   for u in "${OLD_UNITS[@]}"; do [[ -f "$SYSD/$u" ]] && cp -a "$SYSD/$u" "$UNDO/"; done
   [[ -d "$SYSD/itc-gateway.service.d" ]] && cp -a "$SYSD/itc-gateway.service.d" "$UNDO/"
   cp -a "$SYSD/itc-gateway.service" "$UNDO/" 2>/dev/null || true
@@ -179,7 +194,6 @@ migrate_up() {
   for u in "${OLD_UNITS[@]}"; do systemctl disable "$u" >/dev/null 2>&1 || true; done
   rm -f "${OLD_UNITS[@]/#/$SYSD/}"
   rm -rf "$SYSD/itc-gateway.service.d/50-dev-socket.conf"
-  touch "$UNDO/migrated"
   ok "nomlar o'zgartirildi (eski yo'llarda moslik havolalari qoldirildi)"
 }
 
@@ -217,7 +231,24 @@ migrate_down() { # exactly the reverse, for a failed first v3 start
   systemctl restart itc-gateway || true
 }
 
+SWAPPED_SRC=0; SWAPPED_WEB=0
+rollback() {
+  trap - ERR; set +e
+  [[ -e "$UNDO/rolled-back-$STAMP" ]] && return 0; touch "$UNDO/rolled-back-$STAMP"
+  warn "hammasi avvalgi holatga qaytarilmoqda"
+  if ((SWAPPED_SRC)); then rm -rf "$OPT/src.failed"; mv "$OPT/src" "$OPT/src.failed"; [[ -d "$OPT/src.prev" ]] && mv "$OPT/src.prev" "$OPT/src"; fi
+  rm -rf "$OPT/src.new"
+  if ((SWAPPED_WEB)); then rm -rf "$WEB"; [[ -d "$WEB.prev" ]] && mv "$WEB.prev" "$WEB"; fi
+  rm -rf "$WEB.new"
+  if [[ -f "$UNDO/migrated" ]]; then migrate_down; touch "$UNDO/finished"
+  else systemctl daemon-reload; systemctl restart itc-helper itc-guardian itc-gateway; fi
+}
+trap '[[ $BASHPID == "$$" ]] || exit 1; printf "%s xx %s xato (qator %s)\n" "$R" "$X" "$LINENO"; rollback; exit 1' ERR
 ((LEGACY)) && migrate_up
+
+
+# downloads that an older updater kept inside state folders (they must not end up owned by the gateway)
+rm -rf "$GWSTATE/releases" "$DATA/releases"
 
 # ---------------------------------------------------------------- 3) install
 
@@ -234,11 +265,11 @@ printf '%s\n' "$VERSION" >"$OPT/src.new/VERSION"
 chown -R root:root "$OPT/src.new"; chmod -R go-w "$OPT/src.new"
 rm -rf "$OPT/src.prev"
 [[ -d "$OPT/src" ]] && mv "$OPT/src" "$OPT/src.prev"
-mv "$OPT/src.new" "$OPT/src"
+mv "$OPT/src.new" "$OPT/src"; SWAPPED_SRC=1
 # panel
 rm -rf "$WEB.new"; install -d -m 0755 "$(dirname "$WEB")"
 cp -a "$src/web/dist" "$WEB.new"; chown -R root:root "$WEB.new"
-rm -rf "$WEB.prev"; [[ -d "$WEB" ]] && mv "$WEB" "$WEB.prev"; mv "$WEB.new" "$WEB"
+rm -rf "$WEB.prev"; [[ -d "$WEB" ]] && mv "$WEB" "$WEB.prev"; mv "$WEB.new" "$WEB"; SWAPPED_WEB=1
 
 # scripts
 inst "$cfg/itc/itc-devenv.sh" /usr/local/sbin/itc-devenv 0755
@@ -310,16 +341,12 @@ if ((healthy)) && [[ -f "$DATA/tunnel/private/tunnel.env" ]] && ! systemctl is-a
 if ((!healthy)); then
   warn "xizmatlar ishga tushmadi — hammasi avvalgi holatga qaytarilmoqda"
   journalctl -u itc-helper -u itc-guardian -u itc-gateway -u itc-tunnel -n 30 --no-pager || true
-  rm -rf "$OPT/src.failed"; mv "$OPT/src" "$OPT/src.failed"; [[ -d "$OPT/src.prev" ]] && mv "$OPT/src.prev" "$OPT/src"
-  rm -rf "$WEB"; [[ -d "$WEB.prev" ]] && mv "$WEB.prev" "$WEB"
-  if [[ -f "$UNDO/migrated" ]]; then
-    migrate_down
-  else
-    systemctl restart itc-helper itc-guardian itc-gateway || true
-  fi
+  rollback
   die "Yangilanish qaytarildi. Log: $LOG"
 fi
 ok "panel, Guardian va helper ishlayapti"
+trap - ERR
+touch "$UNDO/finished"
 
 # ---------------------------------------------------------------- 5) v3 extras (each optional, none can break the above)
 

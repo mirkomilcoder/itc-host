@@ -13,7 +13,7 @@ set -Eeuo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 REPO="${ITC_REPO:-mirkomilcoder/itc-host}"
 ASSET=itc-host.tar.gz
-DIR=/var/lib/itc-host/releases
+DIR=/var/cache/itc-host/releases   # never under a folder the updater renames
 cur="$(cat /opt/itc-host/src/VERSION 2>/dev/null || echo none)"
 
 [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
