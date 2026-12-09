@@ -68,8 +68,8 @@ remove_family() {
     unhook "$ipt" DOCKER-USER "$ifc" "$FWD"
     unhook "$ipt" INPUT "$ifc" "$INP"
   done
-  "$ipt" -w -F "$FWD" 2>/dev/null && "$ipt" -w -X "$FWD" 2>/dev/null || true
-  "$ipt" -w -F "$INP" 2>/dev/null && "$ipt" -w -X "$INP" 2>/dev/null || true
+  if "$ipt" -w -F "$FWD" 2>/dev/null; then "$ipt" -w -X "$FWD" 2>/dev/null || true; fi
+  if "$ipt" -w -F "$INP" 2>/dev/null; then "$ipt" -w -X "$INP" 2>/dev/null || true; fi
 }
 
 [[ $EUID -eq 0 ]] || { echo "itc-firewall: root kerak" >&2; exit 1; }

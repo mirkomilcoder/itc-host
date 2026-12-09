@@ -205,7 +205,9 @@ migrate_down() { # exactly the reverse, for a failed first v3 start
   [[ -d "$UNDO/itc-gateway.service.d" ]] && cp -a "$UNDO/itc-gateway.service.d/." "$SYSD/itc-gateway.service.d/"
   systemctl daemon-reload
   systemctl enable --now mirkomil-helper mirkomil-guardian mirkomil-ts-guard.timer >/dev/null 2>&1 || true
-  [[ -f /var/lib/mirkomil/tunnel/private/tunnel.env ]] && systemctl enable --now mirkomil-tunnel >/dev/null 2>&1 || true
+  if [[ -f /var/lib/mirkomil/tunnel/private/tunnel.env ]]; then
+    systemctl enable --now mirkomil-tunnel >/dev/null 2>&1 || true
+  fi
   systemctl restart itc-gateway || true
 }
 
