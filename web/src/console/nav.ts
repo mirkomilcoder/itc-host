@@ -17,10 +17,9 @@ export function parseRoute(path: string): Route | null {
   let m = clean.match(/^\/profile(?:\/([a-z]+))?$/);
   if (m && m[1] !== 'classic') return { view: 'account', tab: m[1] || 'profile' };
   if (clean === '/notify') return { view: 'account', tab: 'notifications' };
-  m = clean.match(/^\/project\/(\d+)(?:\/([a-z]+))?(?:\/([\w:.-]+))?$/);
-  if (m) return { view: 'project', gid: +m[1], ptab: m[2] || 'canvas', sid: m[3] };
+  // /project/<id> stays with the full project board (pages/ProjectGroup) until the console's own view is built
   return null;
 }
 export const useRoute = () => parseRoute(usePath());
 export const go = (view: View, o: { tab?: string } = {}) => navigate(view === 'account' ? `/profile${o.tab && o.tab !== 'profile' ? '/' + o.tab : ''}` : PATH_OF[view]);
-export const goProject = (gid: number, ptab = 'canvas', sid?: string) => navigate(`/project/${gid}${ptab !== 'canvas' || sid ? '/' + ptab : ''}${sid ? '/' + sid : ''}`);
+export const goProject = (gid: number, _ptab = 'canvas', sid?: string) => navigate(`/project/${gid}${sid ? '?s=' + encodeURIComponent(sid) : ''}`);
