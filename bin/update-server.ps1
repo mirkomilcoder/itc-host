@@ -4,17 +4,27 @@
 #   .\bin\update-server.ps1 -NoInstall stop after the upload (the install step needs the server's sudo password)
 #   .\bin\update-server.ps1 -Push      also push your local main to GitHub once the install worked
 #   .\bin\update-server.ps1 -Server x  another ssh host (default: server)
+#   .\bin\update-server.ps1 -Force     install even when tests fail (otherwise it asks, default No)
+#
+# Tests gate every update: the panel's typecheck runs here, the Python tests run on the server
+# (Linux) before anything there changes. A failure stops the update and asks first.
 #
 # It never force-pushes, never touches Tailscale, and keeps the previous upload as ~/mk-src.prev on the server.
 # The server has no Node, so the panel is built here; update-gw.sh on the server swaps the files in and
 # rolls itself back if a service does not come up.
-param([string]$Server = 'server', [switch]$NoInstall, [switch]$Push)
+param([string]$Server = 'server', [switch]$NoInstall, [switch]$Push, [switch]$Force)
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $repo
 
 function Step($t) { Write-Host "`n==> $t" -ForegroundColor Cyan }
+function AskAnyway([string]$why) {
+  if ($Force) { Write-Host "!!! -Force: $why, baribir davom etilmoqda" -ForegroundColor Yellow; return }
+  Write-Host "`n!!! $why. Serverda hech narsa o'zgartirilmadi." -ForegroundColor Red
+  $a = Read-Host "Baribir o'rnatilsinmi? [y/N]"
+  if ($a -notmatch '^[yYhH]$') { Write-Host "O'rnatilmadi." -ForegroundColor Yellow; exit 2 }
+}
 function Run([string]$what, [scriptblock]$cmd) {
   & $cmd
   if ($LASTEXITCODE -ne 0) { throw "$what muvaffaqiyatsiz (kod $LASTEXITCODE)" }
@@ -41,12 +51,14 @@ $lockChanged = (git diff --name-only $old HEAD -- web/package.json web/package-l
 Push-Location web
 try {
   if (-not (Test-Path node_modules) -or $lockChanged) { Run 'npm ci' { npm ci --no-audit --no-fund } }
-  Run 'npm run build' { npm run build }
+  npm run typecheck
+  if ($LASTEXITCODE -ne 0) { AskAnyway 'Panel typecheck xatolar topdi' }
+  Run 'vite build' { npx vite build }
 } finally { Pop-Location }
 
 Step 'Serverga yuklash'
 $tmp = Join-Path $env:TEMP 'itc-src.tgz'
-Run 'tar' { & "$env:SystemRoot\System32\tar.exe" --exclude=__pycache__ -czf $tmp agent configs web/dist paas/templates }  # Windows tar: Git's tar chokes on C:\ paths
+Run 'tar' { & "$env:SystemRoot\System32\tar.exe" --exclude=__pycache__ -czf $tmp agent configs web/dist paas/templates tests/agent }  # Windows tar: Git's tar chokes on C:\ paths
 Run 'scp' { scp -q $tmp "${Server}:/tmp/itc-src.tgz" }
 Remove-Item $tmp -Force
 $swap = 'set -e; rm -rf ~/mk-src.new; mkdir ~/mk-src.new; tar -xzf /tmp/itc-src.tgz -C ~/mk-src.new; rm -f /tmp/itc-src.tgz; ' +
@@ -59,7 +71,10 @@ if ($NoInstall) {
 }
 
 Step "Serverda o'rnatish (sudo parolini so'raydi)"
-Run "o'rnatish" { ssh -t $Server 'sudo bash ~/mk-src/configs/itc/update-gw.sh' }
+$envForce = if ($Force) { 'env ITC_FORCE=1 ' } else { '' }
+ssh -t $Server "sudo ${envForce}bash ~/mk-src/configs/itc/update-gw.sh"
+if ($LASTEXITCODE -eq 2) { Write-Host "`nO'rnatilmadi: testlar o'tmadi (server eski versiyada ishlayapti)." -ForegroundColor Yellow; exit 2 }
+if ($LASTEXITCODE -ne 0) { throw "o'rnatish muvaffaqiyatsiz (kod $LASTEXITCODE)" }
 
 if ($Push) {
   Step 'GitHub ga push'

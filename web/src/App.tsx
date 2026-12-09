@@ -104,7 +104,7 @@ const GUIDE = 'https://github.com/mirkomilcoder/itc-host/blob/main/docs/QOLLANMA
 const NO_ACCESS = <div className="empty"><b>Bu bo'limga ruxsatingiz yo'q</b><span>Kerak bo'lsa super admindan huquq so'rang.</span><Link to="/admin">Boshqaruvga</Link></div>;
 
 function route(path: string, admin: boolean, can: (need: Need) => boolean): ReactNode {
-  if (path === '/profile') return <Profile />;
+  if (path === '/profile' || path === '/profile/classic') return <Profile />;
   if (admin && !can(needOf(path))) return NO_ACCESS;
   if (path.startsWith('/projects/')) return <Project path={path.slice(10)} />;
   if (path.startsWith('/project/')) return <ProjectGroup id={path.slice(9).replace(/\D/g, '')} />;
@@ -248,7 +248,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
 
   // "Nimani joylaymiz?" is a focused full-page step, like the design: no sidebar, a breadcrumb and a way out
   // a project is its own full-screen board (Project.dc.html): its own header and rail, no sidebar
-  if (path.startsWith('/project/') || path === '/profile') {
+  if (path.startsWith('/project/') || path === '/profile' || path === '/profile/classic') {
     return <Suspense fallback={<PageFallback />}><PageBoundary>{route(path, admin, can)}</PageBoundary></Suspense>;
   }
   if (path === '/new') {

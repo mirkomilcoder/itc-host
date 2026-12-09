@@ -15,7 +15,7 @@ export function parseRoute(path: string): Route | null {
   const clean = path.replace(/\/+$/, '') || '/';
   if (DASH[clean]) return { view: DASH[clean] };
   let m = clean.match(/^\/profile(?:\/([a-z]+))?$/);
-  if (m) return { view: 'account', tab: m[1] || 'profile' };
+  if (m && m[1] !== 'classic') return { view: 'account', tab: m[1] || 'profile' };
   if (clean === '/notify') return { view: 'account', tab: 'notifications' };
   m = clean.match(/^\/project\/(\d+)(?:\/([a-z]+))?(?:\/([\w:.-]+))?$/);
   if (m) return { view: 'project', gid: +m[1], ptab: m[2] || 'canvas', sid: m[3] };

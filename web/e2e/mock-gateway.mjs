@@ -82,7 +82,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/me/mcp-tokens' && req.method === 'GET') return json(res, 200, { tokens, scopes: ['read', 'deploy', 'write'], days: [7, 30, 90], url: 'https://panel.itc-host.uz/api/v1/mcp' });
     if (p === '/api/me/mcp-tokens' && req.method === 'POST') { const t = { id: tokens.length + 1, name: doc.name, hint: 'zz99', scope: doc.scope, created_at: NOW(), expires_at: NOW() + (doc.days || 30) * D, last_used: null, last_ip: null }; tokens.push(t); return json(res, 200, { token: 'itc_mcp_mocktoken0000', id: t.id }); }
     if (p.match(/^\/api\/me\/mcp-tokens\/\d+\/revoke$/)) { tokens = tokens.filter((t) => t.id !== +p.split('/')[4]); return json(res, 200, { ok: true }); }
-    if (p === '/api/me/notify') return json(res, 200, { prefs: { deploy_ok: true, deploy_fail: true, crash: true }, global: {} });
+    if (p === '/api/me/notify') return json(res, 200, { prefs: { deploys: true, failures_only: false, alerts: true, logins: true, cron: true }, global: {} });
     if (p === '/api/me/telegram') return json(res, 200, { linked: false });
     if (p === '/api/me/prefs') { if (req.method === 'POST') prefs = { ...prefs, ...doc }; return json(res, 200, { prefs }); }
     if (p === '/api/presence') return json(res, 200, { online: [] });

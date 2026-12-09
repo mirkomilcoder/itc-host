@@ -10,6 +10,35 @@ gwuser="$(systemctl show -p User --value itc-gateway)"
 [[ -n "$gwuser" && "$gwuser" != root ]] || { echo "gateway foydalanuvchisi topilmadi"; exit 1; }
 [[ -f "$src/agent/mirkomil/gateway/bot.py" && -f "$src/web/dist/index.html" && -f "$src/configs/itc/itc-devenv.sh" && -f "$src/configs/itc/itc-appshell.sh" ]] || { echo "manba topilmadi: $src"; exit 1; }
 
+# 0) tests: the new code must pass them before anything on the server changes.
+#    Failing tests stop the update and ask; no answer (or no terminal) means "no". ITC_FORCE=1 skips the question.
+ask_anyway() {
+  local a=""
+  [[ "${ITC_FORCE:-0}" == 1 ]] && { echo "!!! ITC_FORCE=1: xatolarga qaramay o'rnatilmoqda"; return 0; }
+  if [[ -t 0 ]]; then read -r -p "!!! $1. Hech narsa o'zgartirilmadi. Baribir o'rnatilsinmi? [y/N] " a; fi
+  [[ "$a" =~ ^[yYhH]$ ]] || { echo ">>> O'rnatilmadi. Server eski versiyada ishlashda davom etyapti."; exit 2; }
+}
+if [[ -d "$src/tests/agent" ]]; then
+  python3 -c 'import pytest' 2>/dev/null || DEBIAN_FRONTEND=noninteractive timeout 300 apt-get install -y -q python3-pytest >/dev/null 2>&1 || true
+  tdir="$(mktemp -d)"; cp -a "$src/agent" "$src/tests" "$tdir/"; chown -R "$gwuser" "$tdir"
+  if python3 -c 'import pytest' 2>/dev/null; then
+    echo ">>> Testlar ishga tushirilmoqda..."
+    if (cd "$tdir" && runuser -u "$gwuser" -- env PYTHONPATH="$tdir/agent" PYTHONDONTWRITEBYTECODE=1 timeout 900 python3 -m pytest -q -p no:cacheprovider tests/agent) >"$tdir/log" 2>&1; then
+      echo ">>> Testlar o'tdi: $(tail -1 "$tdir/log")"
+    else
+      tail -40 "$tdir/log"; rm -rf "$tdir"; ask_anyway "Testlarda xato bor"
+    fi
+  else
+    # no pytest (offline): at least every module must compile and the entry points must import
+    if (cd "$tdir" && runuser -u "$gwuser" -- env PYTHONPATH="$tdir/agent" python3 -c 'import compileall,sys; sys.exit(0 if compileall.compile_dir("agent", quiet=1, legacy=False, workers=0) else 1); ' && runuser -u "$gwuser" -- env PYTHONPATH="$tdir/agent" python3 -c 'import mirkomil.gateway.app') >"$tdir/log" 2>&1; then
+      echo ">>> pytest yo'q: kod kompilyatsiya va import tekshiruvidan o'tdi"
+    else
+      tail -40 "$tdir/log"; rm -rf "$tdir"; ask_anyway "Kod import bo'lmayapti"
+    fi
+  fi
+  rm -rf "$tdir"
+fi
+
 # 1) developer environments: one root script + exactly one sudoers rule for the gateway user
 install -m 0755 -o root -g root "$src/configs/itc/itc-devenv.sh" /usr/local/sbin/itc-devenv
 install -m 0755 -o root -g root "$src/configs/itc/itc-appshell.sh" /usr/local/sbin/itc-appshell
@@ -29,6 +58,11 @@ printf '# Managed by mirkomil-server — ITC-HOST developer environments\n%s ALL
 chmod 0440 "$rule"
 if visudo -cf "$rule" >/dev/null 2>&1; then install -m 0440 -o root -g root "$rule" /etc/sudoers.d/itc-gateway; fi
 rm -f "$rule"
+
+# 1b) PAM service for the owner's web terminal: the gateway checks its own user's Linux password
+#     (pam_unix through the setuid unix_chkpwd helper; no root, nothing stored)
+printf '# Managed by mirkomil-server — ITC-HOST web terminal password check\nauth    required pam_unix.so\naccount required pam_unix.so\n' >/etc/pam.d/itc-terminal
+chmod 0644 /etc/pam.d/itc-terminal
 
 # 2) a real certificate when Tailscale HTTPS certificates are enabled (only fetches a cert, changes no setting)
 host="$(tailscale status --json | jq -r '.Self.DNSName // empty' | sed 's/\.$//')"

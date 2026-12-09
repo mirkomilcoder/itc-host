@@ -119,6 +119,9 @@ module_run() {
   fi
   rm -f "$tmp"
 
+  # owner's web terminal: pam_unix password check for the gateway's own user
+  printf '# Managed by mirkomil-server — ITC-HOST web terminal password check\nauth    required pam_unix.so\naccount required pam_unix.so\n' >/etc/pam.d/itc-terminal
+  chmod 0644 /etc/pam.d/itc-terminal
   local before; before="$(cat /etc/systemd/system/itc-gateway.service 2>/dev/null || true)"
   install_template "$MK_SRC/configs/systemd/itc-gateway.service.tmpl" /etc/systemd/system/itc-gateway.service
   [[ "$before" == "$(cat /etc/systemd/system/itc-gateway.service)" ]] || units_changed=1

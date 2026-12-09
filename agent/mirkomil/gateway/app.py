@@ -38,6 +38,7 @@ from .terminal import run_terminal
 from . import tokens as tokmod
 from .tokens import Tokens
 from .uiprefs import UiPrefs
+from .pamauth import TermTickets, check_password
 
 log = logging.getLogger("itc.gateway")
 
@@ -69,6 +70,8 @@ K_LIMIT = web.AppKey("limit", RateLimiter)
 K_MCP_LIMIT = web.AppKey("mcp_limit", RateLimiter)
 K_TOKENS = web.AppKey("tokens", Tokens)
 K_UIPREFS = web.AppKey("uiprefs", UiPrefs)
+K_TERM_TICKETS = web.AppKey("term_tickets", TermTickets)
+K_TERM_LIMIT = web.AppKey("term_limit", RateLimiter)
 K_AGENT = web.AppKey("agent", ClientSession)
 K_HTTP = web.AppKey("http", ClientSession)
 # per-request session (RequestKey exists in aiohttp >= 3.12; plain str key before that)
@@ -267,10 +270,10 @@ async def security(req: web.Request, handler):
                 raise web.HTTPForbidden(text='{"error":"developer_portal"}', content_type="application/json")
             if role == "developer" and site.page == "admin":
                 raise web.HTTPForbidden(text='{"error":"admin_portal"}', content_type="application/json")
-        if role == "admin" and level != "owner" and (path.startswith("/api/fs/") or path == "/api/terminal"):
+        if role == "admin" and level != "owner" and (path.startswith("/api/fs/") or path in ("/api/terminal", "/api/terminal/unlock")):
             # a root shell or the server's files would open every service's env file: the server owner only
             raise web.HTTPForbidden(text='{"error":"owner_only"}', content_type="application/json")
-        if site.public and (path.startswith(TAILNET_ONLY) or (path == "/api/terminal" and role == "admin")):
+        if site.public and (path.startswith(TAILNET_ONLY) or (path in ("/api/terminal", "/api/terminal/unlock") and role == "admin")):
             raise web.HTTPForbidden(text='{"error":"tailscale_only"}', content_type="application/json")
         req[K_SESS] = sess
         req[K_ROLE] = role
@@ -2286,11 +2289,36 @@ async def api_terminal(req: web.Request) -> web.WebSocketResponse:
         if not me or not Path(DEVENV).exists():
             raise jerr(web.HTTPServiceUnavailable, "devenv")
         argv = ["sudo", "-n", DEVENV, "shell", str(s.gh_id), str(int(me["cpu_pct"])), str(int(me["mem_mb"]))]
+    elif not req.app[K_TERM_TICKETS].take(req.query.get("ticket", ""), _term_key(s)):
+        # the server's own shell: the Linux password again on every open (POST /api/terminal/unlock)
+        raise jerr(web.HTTPForbidden, "password")
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=65536)
     await ws.prepare(req)
     audit(req, "terminal.open", "dev" + str(s.gh_id) if argv else "owner")
     await run_terminal(ws, s.login, argv)
     return ws
+
+
+def _term_key(s: Session) -> str:
+    return f"{s.gh_id}:{s.csrf}"
+
+
+async def api_terminal_unlock(req: web.Request) -> web.Response:
+    """Owner's shell: check the server (Linux) password, hand back a one-time ticket for the WebSocket.
+    5 tries per 15 minutes per person; every try is in the audit log; the password is never logged."""
+    s: Session = req[K_SESS]
+    if req[K_ROLE] != "admin":
+        raise jerr(web.HTTPForbidden, "admin")
+    if not req.app[K_TERM_LIMIT].allow(str(s.gh_id)):
+        audit(req, "terminal.unlock", "owner", "rate", ok=False)
+        return web.json_response({"error": "rate"}, status=429, headers={"Retry-After": "900"})
+    pw = (await _json(req)).get("password")
+    ok = isinstance(pw, str) and await asyncio.get_running_loop().run_in_executor(None, check_password, pw)
+    pw = None
+    audit(req, "terminal.unlock", "owner", ok=bool(ok))
+    if not ok:
+        raise jerr(web.HTTPForbidden, "password")
+    return web.json_response({"ticket": req.app[K_TERM_TICKETS].issue(_term_key(s))}, headers={"Cache-Control": "no-store"})
 
 
 async def api_app_terminal(req: web.Request) -> web.WebSocketResponse:
@@ -2379,6 +2407,8 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_BOT].admins_changed = admins_changed
     app[K_STATES] = OAuthStates()
     app[K_LIMIT] = RateLimiter(limit=20, window=60)
+    app[K_TERM_TICKETS] = TermTickets()
+    app[K_TERM_LIMIT] = RateLimiter(limit=5, window=900)
 
     async def on_start(a: web.Application) -> None:
         a[K_AGENT] = ClientSession(connector=UnixConnector(path=cfg.agent_socket), timeout=ClientTimeout(total=60))
@@ -2477,6 +2507,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/fs/list", api_fs_list)
     r.add_get("/api/fs/read", api_fs_read)
     r.add_get("/api/terminal", api_terminal)
+    r.add_post("/api/terminal/unlock", api_terminal_unlock)
     r.add_get("/api/apps/{name:[a-z][a-z0-9-]{2,31}}/terminal", api_app_terminal)
     r.add_get("/", static_files)
     r.add_get("/{path:.+}", static_files)

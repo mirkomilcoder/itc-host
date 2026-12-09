@@ -60,6 +60,7 @@ export function Sidebar({ view }: { view: View }) {
 
 let logoutFn: () => void = () => undefined;
 export const setLogout = (f: () => void) => { logoutFn = f; };
+export const logout = () => logoutFn();
 export function accountMenu(el: Element, login: string) {
   const staff = false as boolean;
   void staff;
