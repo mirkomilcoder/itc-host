@@ -212,9 +212,32 @@ def test_split_skips_a_stopped_copy_left_on_the_removed_shared_network(docker, t
     assert rep["apps"] == 1 and rep["skipped"] == 1
 
 
-def test_split_still_fails_when_a_running_container_cannot_join(docker, tmp_path):
-    (tmp_path / "apps" / "anna").mkdir(parents=True)
-    docker.add("itc-anna-new", {"itc-host.app": "anna"})
-    docker.containers["itc-anna-new"]["mode_gone"] = True
+def test_split_asks_for_a_redeploy_when_a_running_container_is_stuck_on_the_removed_network(docker, tmp_path):
+    """Seen on the server with v3.0.10: the live container itself still names "mirkomil". The rest is
+    migrated; the service is reported for a redeploy (a new container on its own network)."""
+    for app in ("anna", "shop"):
+        (tmp_path / "apps" / app).mkdir(parents=True)
+    docker.add("mk-anna-live", {"mirkomil.app": "anna"}, nets=())
+    docker.containers["mk-anna-live"]["mode_gone"] = True
+    docker.add("itc-shop-1", {"itc-host.app": "shop"})
+
+    rep = netsplit.run(log=lambda s: None)
+
+    assert rep["redeploy"] == ["anna"]
+    assert docker.nets["itc-net-shop"]["members"] == {"itc-shop-1", "itc-proxy"}
+
+
+def test_split_still_fails_on_other_errors_for_a_running_container(docker, tmp_path, monkeypatch):
+    (tmp_path / "apps" / "shop").mkdir(parents=True)
+    docker.add("itc-shop-1", {"itc-host.app": "shop"})
+    real = docker.__call__
+
+    def broken(argv, timeout=60):
+        if argv[1:3] == ["network", "connect"] and argv[-1] == "itc-shop-1":
+            import subprocess
+            return subprocess.CompletedProcess(argv, 1, "", "Error response from daemon: something else")
+        return real(argv, timeout)
+    for mod in (engine, netsplit):
+        monkeypatch.setattr(mod, "quiet", broken)
     with pytest.raises(engine.DeployError):
         netsplit.run(log=lambda s: None)

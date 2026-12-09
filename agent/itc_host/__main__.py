@@ -32,7 +32,12 @@ def main() -> int:
     if cmd == "netsplit":
         # v3 migration (root): one Docker network per service
         from .paas.netsplit import run
-        print(json.dumps(run(), ensure_ascii=False))
+        rep = run()
+        print(json.dumps(rep, ensure_ascii=False))
+        if rep.get("redeploy"):
+            # everything else is done; these services need a new container (one click in the panel)
+            print("Panelda qayta deploy qiling: " + ", ".join(sorted(set(rep["redeploy"]))), file=sys.stderr)
+            return 3
         return 0
     if cmd == "cleanup":
         # daily (itc-cleanup.timer, root): old images, build cache, journal, apt cache

@@ -357,8 +357,11 @@ else warn "konteyner firewall o'rnatilmadi: sudo itc-firewall apply"; fi
 if systemctl enable --now itc-cleanup.timer >/dev/null 2>&1; then ok "kundalik tozalash: har kuni 04:30"
 else warn "tozalash taymeri yoqilmadi"; fi
 systemctl restart systemd-journald 2>/dev/null || true
-if out="$(cd /tmp && PYTHONPATH="$OPT/src/agent" timeout -k 10 600 python3 -m itc_host netsplit </dev/null 2>&1)"; then
-  ok "har servis o'z Docker tarmog'ida: $(tail -1 <<<"$out")"
+out="$(cd /tmp && PYTHONPATH="$OPT/src/agent" timeout -k 10 600 python3 -m itc_host netsplit </dev/null 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ]; then
+  ok "har servis o'z Docker tarmog'ida"
+elif [ "$rc" -eq 3 ]; then
+  warn "$(tail -1 <<<"$out") — eski konteyner tarmoqsiz qolgan, yangisi o'z tarmog'ida yaratiladi"
 else
   warn "Docker tarmoqlarini ajratib bo'lmadi (servislar avvalgidek ishlayapti): $(tail -3 <<<"$out")"
 fi
