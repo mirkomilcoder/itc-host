@@ -21,7 +21,7 @@ const TABS: [string, string, string, string][] = [
 function Profile() {
   const u = useSession().user;
   return <>
-    <div className="scard"><div className="row w" style={{ gap: 16 }}><span className="bigav sm"><Av u={u} sz={64} /></span><div style={{ flex: 1 }}><b>Your avatar</b><p className="mut sm">It comes from your GitHub account, so it matches everywhere you work.</p></div><a className="btn" href="https://github.com/settings/profile" target="_blank" rel="noopener noreferrer"><Ic n="github" s={15} /> Change on GitHub</a></div></div>
+    <div className="scard"><div className="row w" style={{ gap: 16 }}><span className="bigav sm"><Av u={u} sz={52} /></span><div style={{ flex: 1 }}><b>Your avatar</b><p className="mut sm">It comes from your GitHub account, so it matches everywhere you work.</p></div><a className="btn" href="https://github.com/settings/profile" target="_blank" rel="noopener noreferrer"><Ic n="github" s={15} /> Change on GitHub</a></div></div>
     <div className="scard"><div className="g2"><div className="fld"><label>Display name</label><div className="inp ro">{u.name || u.login}</div><span className="hint">From GitHub.</span></div><div className="fld"><label>Username</label><div className="inp ro"><Ic n="lock" s={14} /> {u.login}</div><span className="hint">Same as your GitHub login. Can't be changed here.</span></div></div>
       <div className="fld" style={{ marginTop: 14 }}><label>Role</label><div className="inp ro">{u.role === 'admin' ? 'Administrator' : 'Developer'}</div></div></div>
     <div className="scard danger"><div className="row w" style={{ gap: 16 }}><span className="snic" style={{ background: 'var(--errs)', color: 'var(--err)' }}><Ic n="logout" s={18} /></span><div style={{ flex: 1 }}><b>Sign out</b><p className="mut sm">Ends the session on this device.</p></div><button className="btn danger" onClick={() => logout()}>Sign out</button></div></div>
@@ -147,7 +147,7 @@ export default function Account() {
   return (
     <div className="acx">
       <header className="achero">
-        <span className="bigav"><Av u={u} sz={84} /></span>
+        <span className="bigav"><Av u={u} sz={60} /></span>
         <div className="achi">
           <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}><h1>{u.name || u.login}</h1>
             <span className={`tag ${u.role === 'admin' ? 'ac' : ''}`}><Ic n={u.role === 'admin' ? 'shield' : 'term'} s={12} /> {u.owner ? t('Owner') : u.role === 'admin' ? t('Administrator') : t('Developer')}</span></div>
