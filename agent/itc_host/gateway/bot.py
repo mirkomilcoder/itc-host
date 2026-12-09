@@ -197,6 +197,66 @@ def app_state(a: dict) -> str:
     return "stopped"
 
 
+DIGEST_AT = 4  # more notes than this for one chat in one pass become a single summary
+
+
+class Note:
+    """One Telegram notice made from a panel event."""
+
+    __slots__ = ("level", "pref", "head", "app", "detail")
+
+    def __init__(self, level: str, pref: str, head: str, app: str = "", detail: str = ""):
+        self.level, self.pref, self.head, self.app, self.detail = level, pref, head, app, detail
+
+    def html(self) -> str:
+        text = f"{SEV_ICON.get(self.level, '•')} <b>{e(self.head)}</b>"
+        if self.app:
+            text += f"\n📁 <code>{e(self.app)}</code>"
+        if self.detail:
+            text += f"\n<blockquote>{e(self.detail[:500])}</blockquote>"
+        return text
+
+    def line(self) -> str:
+        return f"{SEV_ICON.get(self.level, '•')} {e(self.head)}" + (f" — <code>{e(self.app)}</code>" if self.app else "")
+
+
+# panel events worth a message, by title prefix: (level, preference, headline). Everything else (someone's own
+# action in the panel, audit entries, a deploy starting) stays in the panel: it is noise in a chat.
+APP_NOTES: list[tuple[str, str, str, str]] = [
+    ("Servis ishlamay qoldi:", "crit", "alerts", "Servis ishlamay qoldi"),
+    ("Deploy xato bilan tugadi:", "crit", "deploys", "Deploy xato bilan tugadi"),
+    ("Servis xato bilan to'xtadi va qayta ishga tushdi:", "warn", "alerts", "Servis yiqildi va qayta ishga tushdi"),
+    ("Servis yana ishlayapti:", "ok", "alerts", "Servis yana ishlayapti"),
+    ("Deploy tugadi:", "ok", "deploys", "Deploy muvaffaqiyatli tugadi"),
+]
+
+
+def classify(ev: dict) -> Note | None:
+    title, detail, sev = str(ev.get("title") or ""), str(ev.get("detail") or ""), ev.get("severity", "info")
+    cid = str(ev.get("check_id") or "")
+    if cid.startswith("app:"):
+        for prefix, level, pref, head in APP_NOTES:
+            if title.startswith(prefix):
+                return Note(level, pref, head, cid[4:], detail)
+        return None
+    kind = ev.get("kind")
+    if kind == "problem" and sev in ("warn", "crit"):
+        return Note(sev, "alerts", title, detail=detail)
+    if kind == "recovered":
+        return Note("ok", "alerts", title)
+    if kind == "action" and ev.get("actor") == "guardian" and sev in ("warn", "crit"):
+        return Note(sev, "alerts", title, detail=detail)  # self-healing failed or needs a person
+    return None
+
+
+def digest(notes: list[Note]) -> str:
+    bad = sum(1 for x in notes if x.level == "crit")
+    head = f"🔴 <b>{bad} ta jiddiy hodisa</b> va yana {len(notes) - bad} ta" if bad else f"<b>{len(notes)} ta yangi hodisa</b>"
+    lines = [x.line() for x in sorted(notes, key=lambda x: {"crit": 0, "warn": 1}.get(x.level, 2))[:12]]
+    more = f"\n… va yana {len(notes) - 12} ta — panelda" if len(notes) > 12 else ""
+    return head + "\n\n" + "\n".join(lines) + more
+
+
 class Links:
     """chat ↔ panel user, in the gateway's people.db."""
 
@@ -713,30 +773,31 @@ class Bot:
             return
         n = self.notify_conf()
         links = self.links.all()
+        admins = {g for g in links if self.role_of(g) == "admin"}
+        out: dict[int, list[Note]] = {}
         for ev in new:
-            app = (ev.get("check_id") or "")[4:] if str(ev.get("check_id") or "").startswith("app:") else ""
-            sev = ev.get("severity", "info")
-            is_alert = sev in ("warn", "crit")
-            if (app and not n["deploys"] and not is_alert) or (is_alert and not n["alerts"]):
+            note = classify(ev)
+            if not note or not n[note.pref]:
                 continue
-            if not app and not is_alert:
-                continue  # routine admin actions stay in the panel
-            who = {g for g in links if self.role_of(g) == "admin"}
-            if app:
-                who |= {g for g in links if self.people.role_in(app, g) is not None and self.role_of(g)}
-            to: set[int] = set()
+            if note.app:
+                # developers hear only about their own services; admins about services they are in,
+                # plus any service that went down (the server owner has to know)
+                who = {g for g in links if self.role_of(g) and self.people.role_in(note.app, g) is not None}
+                if note.level == "crit" and note.pref == "alerts":
+                    who |= admins
+            else:
+                who = set(admins)  # server health is for admins only
             for g in who:
                 p = self.links.prefs(g)
-                if (is_alert and not p["alerts"]) or (app and not is_alert and (not p["deploys"] or (p["failures_only"] and sev == "info"))):
+                if not p[note.pref] or (note.pref == "deploys" and p["failures_only"] and note.level in ("ok", "info")):
                     continue
-                to.add(links[g])
-            text = f"{SEV_ICON.get(sev, '•')} <b>{e(ev.get('title', ''))}</b>"
-            if ev.get("detail"):
-                text += f"\n{e(str(ev['detail'])[:600])}"
-            if app:
-                text += f"\n📁 {e(app)}"
-            for chat in to:
-                await self.send(chat, text, [[{"text": f"📜 {app} logi", "callback_data": f"l:{app}"[:64]}]] if app else None)
+                out.setdefault(links[g], []).append(note)
+        for chat, notes in out.items():
+            if len(notes) > DIGEST_AT:  # a burst (e.g. after an outage): one message, not a flood
+                await self.send(chat, digest(notes), self._menu())
+                continue
+            for note in notes:
+                await self.send(chat, note.html(), [[{"text": "📜 Loglar", "callback_data": f"l:{note.app}"[:64]}]] if note.app else None)
         self.conf["last_event"] = new[-1]["id"]
         self._save()
 

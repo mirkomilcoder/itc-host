@@ -98,17 +98,19 @@ def test_alerts_go_to_admins_and_project_members(tmp_path):
         await b._forward_events()
         assert b.sent == []  # first run starts from now
         b.events = {"events": [
-            {"id": 6, "severity": "warn", "title": "Disk 90%", "check_id": "disk"},
-            {"id": 7, "severity": "crit", "title": "Deploy xato", "check_id": "app:shop", "detail": "<script>"},
-            {"id": 8, "severity": "info", "title": "Yangi ilova", "check_id": "app:secret"},
-            {"id": 9, "severity": "info", "title": "Admin action"},
+            {"id": 6, "kind": "problem", "severity": "warn", "title": "Disk 90%", "check_id": "disk"},
+            {"id": 7, "kind": "action", "severity": "warn", "title": "Deploy xato bilan tugadi: shop", "check_id": "app:shop", "detail": "<script>"},
+            {"id": 8, "kind": "action", "severity": "crit", "title": "Servis ishlamay qoldi: secret", "check_id": "app:secret"},
+            {"id": 9, "kind": "action", "severity": "info", "title": "Admin action"},
         ]}
         await b._forward_events()
         to = {}
         for chat, text in b.sent:
             to.setdefault(chat, []).append(text)
         assert any("Disk 90%" in t for t in to[1]) and not any("Disk 90%" in t for t in to.get(2, []))
-        assert any("Deploy xato" in t and "&lt;script&gt;" in t for t in to[2])  # member of shop, escaped
+        assert any("Deploy xato" in t and "&lt;script&gt;" in t and t.startswith("🔴") for t in to[2])  # member of shop, escaped
+        assert not any("Deploy xato" in t for t in to[1])  # admin is not in "shop": a failed deploy is the developer's
+        assert any("ishlamay qoldi" in t and "secret" in t for t in to[1])  # a service down reaches the admin
         assert not any("secret" in t for t in to.get(2, []))  # not a member of "secret"
         assert not any("Admin action" in t for ts in to.values() for t in ts)
         assert b.conf["last_event"] == 9
@@ -222,3 +224,57 @@ def test_mini_app_menu_button(tmp_path):
         assert len(b.calls) == n  # set once, not on every poll
         assert any("web_app" in btn for row in b._menu() for btn in row)
     asyncio.run(go())
+
+
+def test_panel_actions_and_audit_do_not_reach_telegram(tmp_path):
+    async def go():
+        b = FakeBot(tmp_path)
+        b.links.link(OWNER, 1, "boss")
+        b.links.link(DEV, 2, "dev")
+        b.conf["last_event"] = 0
+        b.events = {"events": [
+            {"id": 1, "kind": "action", "severity": "warn", "title": "Env qiymatlari ko'rildi: shop", "check_id": "app:shop"},
+            {"id": 2, "kind": "action", "severity": "info", "title": "Fayl tahrirlandi: shop/app.py", "check_id": "app:shop"},
+            {"id": 3, "kind": "action", "severity": "info", "title": "Webhook: deploy boshlandi: shop", "check_id": "app:shop"},
+            {"id": 4, "kind": "action", "severity": "warn", "title": "Rol o'zgardi: dev1 → admin", "actor": "boss"},
+            {"id": 5, "kind": "info", "severity": "info", "title": "Guardian ishga tushdi"},
+        ]}
+        await b._forward_events()
+        assert b.sent == []
+    asyncio.run(go())
+
+
+def test_a_burst_becomes_one_summary_with_critical_first(tmp_path):
+    async def go():
+        b = FakeBot(tmp_path)
+        b.links.link(DEV, 2, "dev")
+        b.conf["last_event"] = 0
+        evs = [{"id": i, "kind": "action", "severity": "info", "title": "Deploy tugadi: shop", "check_id": "app:shop"} for i in range(1, 6)]
+        evs.append({"id": 6, "kind": "action", "severity": "crit", "title": "Servis ishlamay qoldi: shop", "check_id": "app:shop"})
+        b.events = {"events": evs}
+        await b._forward_events()
+        assert len(b.sent) == 1
+        text = b.sent[0][1]
+        assert text.startswith("🔴 <b>1 ta jiddiy hodisa</b>") and text.index("ishlamay") < text.index("muvaffaqiyatli")
+    asyncio.run(go())
+
+
+def test_failures_only_skips_successful_deploys(tmp_path):
+    async def go():
+        b = FakeBot(tmp_path)
+        b.links.link(DEV, 2, "dev")
+        b.links.set_prefs(DEV, {"failures_only": True})
+        b.conf["last_event"] = 0
+        b.events = {"events": [
+            {"id": 1, "kind": "action", "severity": "info", "title": "Deploy tugadi: shop", "check_id": "app:shop"},
+            {"id": 2, "kind": "action", "severity": "warn", "title": "Deploy xato bilan tugadi: shop", "check_id": "app:shop"},
+        ]}
+        await b._forward_events()
+        assert len(b.sent) == 1 and "xato" in b.sent[0][1]
+    asyncio.run(go())
+
+
+def test_guardian_alert_is_html_and_escaped():
+    from itc_host.telegram import format_alert
+    t = format_alert("srv", "crit", "Disk <90%>", "a & b")
+    assert t.startswith("🔴 <b>Disk &lt;90%&gt;</b>") and "<blockquote>a &amp; b</blockquote>" in t and "<i>srv</i>" in t
