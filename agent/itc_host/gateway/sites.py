@@ -72,6 +72,15 @@ class Sites:
         u = urlsplit(origin)
         return self.hosts.get(u.netloc) if u.scheme == "https" and not u.port else None
 
+    def origin_for(self, role: str) -> str:
+        """Where this role's own panel is: a public domain that serves it, else the Tailscale name."""
+        fits = ("admin", "panel") if role == "admin" else ("developer", "panel")
+        for want in fits:
+            for h, p in self.hosts.items():
+                if p == want:
+                    return "https://" + h
+        return self.own
+
     @property
     def login_origin(self) -> str:
         """Where GitHub sends users back: one OAuth App serves every domain (the others hand off)."""

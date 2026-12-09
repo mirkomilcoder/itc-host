@@ -28,7 +28,7 @@ button.svc-status:hover { border-color: var(--line-2); }
 .icon-btn.sm.danger:hover { color: var(--bad-text); border-color: var(--bad-line); }
 .icon-btn:disabled { opacity: .45; cursor: default; }
 .input-sm { height: 38px; font-size: 14.5px; padding: 0 12px; }
-select.input-sm { width: auto; }
+.xsel.input-sm { width: auto; }
 .seg-sm button { height: 30px; padding: 0 12px; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; }
 .notice-info { background: var(--info-bg); border: 1px solid var(--line-2); color: var(--text-2); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

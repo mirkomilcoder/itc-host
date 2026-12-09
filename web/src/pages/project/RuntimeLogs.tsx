@@ -1,3 +1,4 @@
+import Select from '../../Select';
 import { useMemo, useState } from 'react';
 import { FileText } from 'lucide-react';
 import { useData } from '../../data';
@@ -30,9 +31,9 @@ export default function RuntimeLogs({ c, embedded }: { c: ProjectCtx; embedded?:
       <LogViewer lines={parsed} loading={!logs.data && !logs.error} live={{ paused, toggle: () => setPaused((p) => !p) }}
         filename={`${c.name}-runtime.log`} empty="Konteyner hali hech narsa yozmagan"
         extra={(
-          <select className="input input-sm" aria-label="Qatorlar soni" value={lines} onChange={(e) => setLines(Number(e.target.value))}>
+          <Select className="input input-sm" aria-label="Qatorlar soni" value={lines} onChange={(e) => setLines(Number(e.target.value))}>
             {SIZES.map((n) => <option key={n} value={n}>Oxirgi {n}</option>)}
-          </select>
+          </Select>
         )} />
     </>
   );

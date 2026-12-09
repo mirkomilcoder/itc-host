@@ -1,3 +1,4 @@
+import Select from '../../Select';
 import { useState } from 'react';
 import { ApiError, get, post, type Database } from '../../api';
 import { useData } from '../../data';
@@ -34,7 +35,7 @@ function newDb(reload: () => void) {
     title: 'New database',
     render: () => <div style={{ display: 'grid', gap: 14 }}>
       <div className="fld"><label htmlFor="dn">Name</label><input id="dn" className="inp" autoFocus placeholder="shop-db" onChange={(e) => { name = e.target.value; }} /></div>
-      <div className="fld"><label htmlFor="dk">Engine</label><select id="dk" className="inp" onChange={(e) => { kind = e.target.value; }}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div></div>,
+      <div className="fld"><label htmlFor="dk">Engine</label><Select id="dk" className="inp" onChange={(e) => { kind = e.target.value; }}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></div></div>,
     foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>Cancel</button><button className="btn pri" onClick={async () => {
       try { await post('/api/me/databases', { name: name.trim(), kind }); close(); reload(); toast(`Created **${name.trim()}**`, 'ok'); } catch (e) { toast(e instanceof ApiError ? e.message : 'Could not create', 'err'); }
     }}>Create database</button></>,

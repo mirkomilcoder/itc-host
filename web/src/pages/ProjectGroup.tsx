@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Activity, AlertTriangle, BarChart3, Bell, Copy, FileText, Gauge, Layers, Moon, Pencil, Plus, Settings, Sun, Trash2, Workflow } from 'lucide-react';
 import { post, type App, type Database, type Group } from '../api';
@@ -243,7 +244,7 @@ export default function ProjectGroup({ id }: { id: string }) {
           <span className="focus-sep">/</span><b className="truncate">{p?.name || '…'}</b>
           <span className="focus-sep">/</span>
           {p && p.envs.length > 1
-            ? <select className="pv-env" aria-label="Muhit" value={env?.id} onChange={(e) => setEnvId(Number(e.target.value))}>{p.envs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+            ? <Select className="pv-env" aria-label="Muhit" value={env?.id} onChange={(e) => setEnvId(Number(e.target.value))}>{p.envs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</Select>
             : <span className="pv-env">{env?.name || '…'}</span>}
         </div>
         <div className="pv-tools">

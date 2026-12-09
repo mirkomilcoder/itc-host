@@ -56,7 +56,9 @@ def test_public_domain_origin_and_owner_tools(tmp_path):
             assert r.status == 403 and (await r.json())["error"] == "tailscale_only"
         r = await c.get("/api/terminal", cookies=ck, headers={"Host": PUB, "Origin": "https://" + PUB})
         assert r.status == 403  # owner's shell never through the internet
-        # owners don't use the developer portal
+        # owners don't use the developer portal; the session there says where their panel is
+        r = await c.get("/api/session", cookies=ck, headers={"Host": DEVP})
+        assert r.status == 200 and (await r.json())["user"]["site"]["home"] == "https://" + PUB
         r = await c.get("/api/admin/users", cookies=ck, headers={"Host": DEVP})
         assert r.status == 403 and (await r.json())["error"] == "developer_portal"
         r = await c.post("/auth/logout", cookies=ck, headers={"Host": PUB, "Origin": "https://" + PUB, gw.CSRF_HEADER: csrf})
@@ -76,6 +78,8 @@ def test_admin_only_domain_keeps_developers_out(tmp_path):
         assert r.status == 200 and (await r.json())["user"]["site"]["page"] == "admin"
         r = await c.get("/api/v1/apps", cookies={gw.COOKIE: tok}, headers={"Host": adm})
         assert r.status == 403 and (await r.json())["error"] == "admin_portal"
+        r = await c.get("/api/session", cookies={gw.COOKIE: tok}, headers={"Host": adm})
+        assert (await r.json())["user"]["site"]["home"] == ORIGIN  # no developer domain: the Tailscale name
         tok, _ = login(app)  # the owner is fine there
         r = await c.get("/api/admin/users", cookies={gw.COOKIE: tok}, headers={"Host": adm})
         assert r.status != 403

@@ -225,3 +225,25 @@ export function Splash({ name, avatar, login, ready, onDone }: { name: string; a
     </div>
   );
 }
+
+/** Signed in on the other kind of domain (an admin on the developer portal, or the reverse): every API there is
+ *  refused, so instead of a broken panel say plainly where this person's own panel is. */
+export function WrongPortal({ admin, home, onLogout }: { admin: boolean; home: string; onLogout: () => void }) {
+  const host = home.replace(/^https:\/\//, '');
+  return (
+    <div className="auth2">
+      <BgCanvas />
+      <span className="orb o1" /><span className="orb o2" /><span className="orb o3" />
+      <div className="vign" />
+      <div className="acard">
+        <div className="logo"><HeroLogo s={64} /></div>
+        <h1 className="ttl" style={{ fontSize: 19 }}>{admin ? 'Bu dasturchilar portali' : 'Bu admin portali'}</h1>
+        <p className="sub" style={{ fontSize: 15, marginTop: 8 }}>{admin ? 'Admin panel boshqa manzilda ochiladi:' : 'Sizning panelingiz boshqa manzilda:'} <b className="mono">{host}</b></p>
+        <div className="acts" style={{ display: 'grid', gap: 12 }}>
+          <a className="btn pri gh2" href={home + '/' + (admin ? 'admin' : '')}><Ic n={admin ? 'shield' : 'grid'} s={19} /> {admin ? 'Admin paneliga o‘tish' : 'Panelga o‘tish'}</a>
+          <button className="btn ghost" onClick={onLogout}><Ic n="logout" s={17} /> Chiqish</button>
+        </div>
+      </div>
+    </div>
+  );
+}

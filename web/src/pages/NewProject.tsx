@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useState } from 'react';
 import { Github } from 'lucide-react';
 import { post, type App } from '../api';
@@ -68,9 +69,9 @@ export default function NewProject({ onClose, onCreated }: { onClose: () => void
           </div>
           <div className="field">
             <label htmlFor="np-type">Turi</label>
-            <select id="np-type" className="input" value={type} onChange={(e) => setType(e.target.value)}>
+            <Select id="np-type" className="input" value={type} onChange={(e) => setType(e.target.value)}>
               {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
+            </Select>
           </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>

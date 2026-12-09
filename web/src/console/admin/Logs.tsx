@@ -1,3 +1,4 @@
+import Select from '../../Select';
 import { useMemo, useState } from 'react';
 import type { LogRow } from '../../api';
 import { stamp, useData } from '../../data';
@@ -33,7 +34,7 @@ export default function Logs() {
       </Head>
       <div className="row w" style={{ gap: 10, marginBottom: 12 }}>
         <Seg label="Daraja" opts={[['', 'Barchasi'], ['info', 'Info'], ['warn', 'Ogohlantirish'], ['error', 'Xato']]} val={level} onChange={setLevel} />
-        <select className="inp" style={{ width: 220 }} aria-label="Manba" value={unit} onChange={(e) => setUnit(e.target.value)}>{SOURCES.map(([k, l]) => <option key={k || 'all'} value={k}>{l}</option>)}</select>
+        <Select className="inp" style={{ width: 220 }} aria-label="Manba" value={unit} onChange={(e) => setUnit(e.target.value)}>{SOURCES.map(([k, l]) => <option key={k || 'all'} value={k}>{l}</option>)}</Select>
         <form className="inpi" style={{ flex: '1 1 240px' }} onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }}>
           <Ic n="search" s={15} /><input className="inp" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} placeholder="Matn bo'yicha qidirish va Enter…" aria-label="Qidirish" />
         </form>

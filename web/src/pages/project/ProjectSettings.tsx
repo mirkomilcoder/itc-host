@@ -1,3 +1,4 @@
+import Select from '../../Select';
 import { useEffect, useRef, useState } from 'react';
 import {
   AlarmClock, Box, Copy, Cpu, GitBranch, Github, Globe, HardDrive, Info, KeyRound, RefreshCw, Save, Search, Square, Trash2, TriangleAlert, Variable, Webhook, type LucideIcon,
@@ -236,12 +237,12 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
 
         <div id="s-build"><Block title="Build">
           <Row label="Freymvork" help={a.current?.type ? <>Oxirgi deployda aniqlangan: <span className="mono">{a.current.type}</span></> : 'requirements.txt, package.json, index.html yoki Dockerfile bo\'yicha aniqlanadi.'}>
-            <select className="input input-sm" aria-label="Freymvork" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <Select className="input input-sm" aria-label="Freymvork" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select>
           </Row>
           <Row label="Node versiyasi" help={<>Avtomatik: <span className="mono">.nvmrc</span>, <span className="mono">package.json → engines.node</span> yoki <span className="mono">render.yaml</span> bo'yicha, bo'lmasa 22 (LTS). Repoda Dockerfile bo'lsa, o'sha ishlatiladi.</>}>
-            <select className="input input-sm" aria-label="Node versiyasi" value={f.node_version} onChange={(e) => setF({ ...f, node_version: e.target.value })}>
+            <Select className="input input-sm" aria-label="Node versiyasi" value={f.node_version} onChange={(e) => setF({ ...f, node_version: e.target.value })}>
               <option value="">Avtomatik (loyihadan)</option>{NODE_VERSIONS.map((v) => <option key={v} value={v}>Node {v}</option>)}
-            </select>
+            </Select>
           </Row>
         </Block></div>
 
@@ -250,10 +251,10 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
             <NumInput className="input input-sm mono" label="Port" min={0} max={65535} value={f.port} onChange={(n) => setF({ ...f, port: n })} style={{ maxWidth: 140 }} />
           </Row>
           <Row label="Sayt sifatida ochish" help={siteLocked ? 'Veb-freymvorklar har doim sayt sifatida ochiladi.' : "Bot va workerlar uchun «Yo'q» — tashqi manzil berilmaydi, sog'liq tekshiruvi HTTP so'ramaydi."}>
-            <select className="input input-sm" aria-label="Sayt sifatida ochish" disabled={siteLocked} value={f.public === null ? 'auto' : f.public ? 'yes' : 'no'}
+            <Select className="input input-sm" aria-label="Sayt sifatida ochish" disabled={siteLocked} value={f.public === null ? 'auto' : f.public ? 'yes' : 'no'}
               onChange={(e) => setF({ ...f, public: e.target.value === 'auto' ? null : e.target.value === 'yes' ? 1 : 0 })}>
               <option value="auto">Avtomatik (turiga qarab)</option><option value="yes">Ha — subdomen bilan</option><option value="no">Yo'q — ichki servis</option>
-            </select>
+            </Select>
           </Row>
           <Row label="Health tekshiruv yo'li" help={<>Yangi versiya shu manzilda 2xx/3xx javob bermaguncha trafik unga o'tmaydi (120 soniyagacha kutiladi). Bo'sh — <span className="mono">/</span> dagi istalgan javob yetarli.</>}>
             <input className="input input-sm mono" aria-invalid={!HEALTH_OK.test(f.health_path)} aria-label="Health tekshiruv yo'li" placeholder="/health" value={f.health_path}

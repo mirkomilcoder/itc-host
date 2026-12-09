@@ -7,7 +7,7 @@ import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo
 import { useBusy, useData } from './data';
 import { startPresence, stopPresence } from './presence';
 import { Link, Logo, navigate, PageBoundary, setThemePref, Skel, usePath, useTheme, type ThemePref } from './ui';
-import { AuthScreen } from './console/Auth';
+import { AuthScreen, WrongPortal } from './console/Auth';
 import ConsoleApp from './console/ConsoleApp';
 const AdminApp = lazy(() => import('./console/admin/AdminApp'));
 import { parseRoute } from './console/nav';
@@ -349,6 +349,7 @@ export default function App() {
       if (s) {
         setCsrf(s.csrf);
         try { if (s.user.avatar) localStorage.setItem('itc_avatar', s.user.avatar); } catch { /* private mode */ }
+        if (s.user.site?.home) hideSplash();
       } else hideSplash();
       setSession(s);
     }).catch(() => { hideSplash(); setSession(null); });
@@ -363,6 +364,8 @@ export default function App() {
   const logout = async () => {
     try { await post('/auth/logout'); } finally { setSession(null); history.replaceState(null, '', '/'); }
   };
+  const cxCls = `cx ${theme === 'light' ? 'light' : ''} ${ui !== 'default' ? 'ui-' + ui : ''}`;
+  if (session.user.site?.home) return <div className={cxCls}><WrongPortal admin={session.user.role === 'admin'} home={session.user.site.home} onLogout={logout} /></div>;
   // redesigned pages render in the console; everything else (admin tools, terminal, service pages) keeps the classic shell
   const classic = !parseRoute(path);
   const adminArea = session.user.role === 'admin' && isAdminPath(path);

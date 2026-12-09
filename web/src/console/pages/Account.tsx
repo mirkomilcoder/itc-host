@@ -1,4 +1,5 @@
 /** Account settings: Profile · Appearance · Notifications · Devices · API tokens · MCP · GitHub · Workspace. */
+import Select from '../../Select';
 import { useState, type ReactNode } from 'react';
 import { post } from '../../api';
 import { ago, useData } from '../../data';
@@ -85,8 +86,8 @@ function newToken(t: Toks, reload: () => void) {
     title: 'New API token',
     render: () => <div style={{ display: 'grid', gap: 14 }}>
       <div className="fld"><label htmlFor="tn">Name</label><input id="tn" className="inp" autoFocus maxLength={40} placeholder="Laptop · Cursor" onChange={(e) => { f.name = e.target.value; }} /></div>
-      <div className="fld"><label htmlFor="ts">Access</label><select id="ts" className="inp" onChange={(e) => { f.scope = e.target.value; }}>{t.scopes.map((s) => <option key={s} value={s}>{SCOPE[s] || s}</option>)}</select></div>
-      <div className="fld"><label htmlFor="td">Expires after</label><select id="td" className="inp" defaultValue={f.days} onChange={(e) => { f.days = +e.target.value; }}>{t.days.map((d) => <option key={d} value={d}>{d} days</option>)}</select></div></div>,
+      <div className="fld"><label htmlFor="ts">Access</label><Select id="ts" className="inp" onChange={(e) => { f.scope = e.target.value; }}>{t.scopes.map((s) => <option key={s} value={s}>{SCOPE[s] || s}</option>)}</Select></div>
+      <div className="fld"><label htmlFor="td">Expires after</label><Select id="td" className="inp" defaultValue={f.days} onChange={(e) => { f.days = +e.target.value; }}>{t.days.map((d) => <option key={d} value={d}>{d} days</option>)}</Select></div></div>,
     foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>Cancel</button><button className="btn pri" onClick={async () => {
       try {
         const r = await post<{ token: string }>('/api/me/mcp-tokens', f); close(); reload();

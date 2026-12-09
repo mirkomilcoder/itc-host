@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useState } from 'react';
 import { Bot, Database, FileCode2, Globe, KeyRound, LockKeyhole, type LucideIcon } from 'lucide-react';
 import { post, type App, type Group } from '../api';
@@ -104,10 +105,10 @@ export function MoveDialog({ app, groups, current, onClose, onMoved }: { app: st
     </>}>
       <div className="field">
         <label htmlFor="mv-env">Loyiha va muhit</label>
-        <select id="mv-env" className="input" value={env} onChange={(e) => setEnv(e.target.value)}>
+        <Select id="mv-env" className="input" value={env} onChange={(e) => setEnv(e.target.value)}>
           <option value="">— Loyihasiz (guruhlanmagan) —</option>
           {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-        </select>
+        </Select>
         <span className="hint">Servis o'zi o'zgarmaydi: manzili, konteyneri va sozlamalari joyida qoladi.</span>
       </div>
       {err && <div className="notice notice-bad" role="alert">{err}</div>}

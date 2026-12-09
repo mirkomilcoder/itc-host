@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useState } from 'react';
 import { Check, Copy, Database as DbIcon, Eye, EyeOff, FileText, Link2, Lock, Play, Table2, Trash2 } from 'lucide-react';
 import { get, post, type App, type Database } from '../api';
@@ -150,10 +151,10 @@ export function DbAttach({ db, onDone }: { db: Database; onDone: () => void }) {
       <div className="svp-card-h">Servisga ulash</div>
       <div className="db-console-body">
         <div className="db-attach">
-          <select className="input" aria-label="Servis" value={app} onChange={(e) => setApp(e.target.value)}>
+          <Select className="input" aria-label="Servis" value={app} onChange={(e) => setApp(e.target.value)}>
             <option value="">{apps.data ? (mine.length ? '— servisni tanlang —' : "ulanmagan servis yo'q") : 'yuklanmoqda…'}</option>
             {mine.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
-          </select>
+          </Select>
           <button className="btn btn-sm" disabled={busy || !app} onClick={go}><Link2 size={14} />{busy ? 'Ulanmoqda…' : 'Ulash'}</button>
         </div>
         {msg && <div className={`notice ${msg[0] ? 'notice-ok' : 'notice-bad'}`} role="status">{msg[1]}</div>}

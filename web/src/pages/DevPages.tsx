@@ -1,3 +1,4 @@
+import Select from '../Select';
 import { useEffect, useState } from 'react';
 import {
   BookOpen, Box, Cpu, FileText, GitBranch, GitCommitHorizontal, HardDrive, History, KeyRound, MemoryStick, Pause, Pencil, Play, Rocket,
@@ -143,9 +144,9 @@ export function DevLogs() {
   return (
     <>
       <PageHead icon={FileText} title="Loglar" sub="Loyiha konteyneridan jonli loglar (oxirgi 400 qator).">
-        {list.length > 0 && <select className="input" style={{ width: 220 }} aria-label="Loyiha" value={name} onChange={(e) => setPick(e.target.value)}>
+        {list.length > 0 && <Select className="input" style={{ width: 220 }} aria-label="Loyiha" value={name} onChange={(e) => setPick(e.target.value)}>
           {list.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
-        </select>}
+        </Select>}
         <button className="btn" onClick={() => setPaused((p) => !p)}>{paused ? <><Play size={17} />Davom etish</> : <><Pause size={17} />To'xtatish</>}</button>
       </PageHead>
       {!apps.data ? <Card><SkelRows n={6} h={18} /></Card> : list.length === 0 ? <Card><Empty icon={FileText} title="Loyiha yo'q" /></Card> : (

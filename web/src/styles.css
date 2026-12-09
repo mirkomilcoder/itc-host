@@ -267,7 +267,7 @@ pre.code { margin: 0; padding: 16px 18px; font-family: var(--mono); font-size: 1
   .page-head .ph-icon { width: 42px; height: 42px; }
   .overlay { align-items: flex-end; padding: 0; }
   .dialog { max-width: none; border-radius: 22px 22px 0 0; padding: 22px 18px max(22px, env(safe-area-inset-bottom)); max-height: 92dvh; animation: sheet .28s cubic-bezier(.2, .8, .2, 1); }
-  .input, .search input, select.input { font-size: 16px; } /* iOS: no zoom on focus */
+  .input, .search input, .xsel.input { font-size: 16px; } /* iOS: no zoom on focus */
   .term-wrap { height: calc(100dvh - 210px); min-height: 300px; padding: 6px; }
 }
 @keyframes sheet { from { transform: translateY(40px); opacity: .4; } to { transform: none; opacity: 1; } }
@@ -618,7 +618,7 @@ pre.code { margin: 0; padding: 16px 18px; font-family: var(--mono); font-size: 1
 .pv-crumbs { display: flex; align-items: center; gap: 12px; font-size: 14px; min-width: 0; }
 .pv-crumbs b { font-weight: 600; }
 .pv-env { height: 30px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: var(--nav-on); color: var(--text); font: 500 14px var(--font); display: inline-flex; align-items: center; }
-select.pv-env { cursor: pointer; }
+.xsel.pv-env { cursor: pointer; }
 .pv-tools { display: flex; gap: 8px; align-items: center; }
 .pv-av { width: 32px; height: 32px; border-radius: 50%; border: 0; padding: 0; overflow: hidden; background: var(--accent-soft); color: var(--accent-text); display: grid; place-items: center; font: 700 13px var(--font); cursor: pointer; }
 .pv-av img { width: 100%; height: 100%; object-fit: cover; }
@@ -714,3 +714,4 @@ select.pv-env { cursor: pointer; }
 .memtable-name.dim { color: var(--dim); }
 .memtable-sw { display: inline-block; width: 9px; height: 9px; border-radius: 3px; background: var(--c); }
 .memtable-off { grid-column: span 3; color: var(--dim); }
+.xsel.input[aria-expanded="true"] { border-color: var(--accent-2); }
