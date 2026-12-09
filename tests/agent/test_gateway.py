@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from mirkomil.gateway.config import load, read_env_file
-from mirkomil.gateway.guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
-from mirkomil.gateway.sessions import SessionStore
+from itc_host.gateway.config import load, read_env_file
+from itc_host.gateway.guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
+from itc_host.gateway.sessions import SessionStore
 
 
 class Clock:
@@ -116,7 +116,7 @@ def test_config_not_ready_without_allowlist(tmp_path):
 
 
 def test_sessions_can_be_ended_one_by_one_or_all_but_mine(tmp_path):
-    from mirkomil.gateway.sessions import SessionStore
+    from itc_host.gateway.sessions import SessionStore
     st = SessionStore(tmp_path / "s.db", idle=3600, max_age=86400)
     mine = st.create(1, "boss", "", "", "1.1.1.1", "ff")
     theirs = st.create(2, "dev", "", "", "2.2.2.2", "chrome")

@@ -1,0 +1,15 @@
+# Managed by ITC-HOST — edits are overwritten by the updater.
+# Old images, build cache, journal and apt cache (agent/itc_host/paas/cleanup.py). Lowest priority.
+[Unit]
+Description=ITC-HOST disk cleanup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=PYTHONPATH=/opt/itc-host/src/agent PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m itc_host cleanup
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+TimeoutStartSec=2h

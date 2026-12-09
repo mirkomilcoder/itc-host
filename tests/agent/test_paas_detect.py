@@ -1,6 +1,6 @@
 import pytest
 
-from mirkomil.paas.detect import DetectError, detect
+from itc_host.paas.detect import DetectError, detect
 
 
 def make(tmp_path, files: dict[str, str]):
@@ -76,7 +76,7 @@ def test_module_names_cannot_inject_into_templates(tmp_path):
 
 
 def test_site_policy_web_frameworks_always_public_bots_opt_in():
-    from mirkomil.paas.detect import is_public, site_mode
+    from itc_host.paas.detect import is_public, site_mode
     for kind in ("django", "fastapi", "flask", "static"):
         assert site_mode(kind) == "required"
         assert is_public(kind, False) is True  # can't be switched off
@@ -89,7 +89,7 @@ def test_site_policy_web_frameworks_always_public_bots_opt_in():
 
 
 def test_spec_public_flag_is_normalised():
-    from mirkomil.paas.engine import validate_spec
+    from itc_host.paas.engine import validate_spec
     base = {"app": "kino-bot", "repo": "https://github.com/a/b", "deploy_id": "20261127-101010-abcd"}
     assert validate_spec(base)["public"] is None
     assert validate_spec({**base, "public": 1})["public"] is True
@@ -97,7 +97,7 @@ def test_spec_public_flag_is_normalised():
 
 
 def test_node_version_follows_the_project(tmp_path):
-    from mirkomil.paas.detect import _majors_ok, node_version
+    from itc_host.paas.detect import _majors_ok, node_version
     assert _majors_ok("24.x") == [24] and _majors_ok(">=18 <21") == [18, 20] and _majors_ok("^20 || ^22") == [20, 22]
     assert _majors_ok("v20.11.1") == [20] and _majors_ok("lts/*") == [18, 20, 22, 24]
     make(tmp_path, {"package.json": '{"engines": {"node": "24.x"}, "scripts": {"start": "node index.js"}}'})
@@ -132,7 +132,7 @@ def test_vite_frontend_is_built_into_a_site(tmp_path):
 
 
 def test_render_blueprint_picks_folder_build_and_start(tmp_path):
-    from mirkomil.paas.detect import find_root
+    from itc_host.paas.detect import find_root
     make(tmp_path, {
         "render.yaml": "services:\n  - type: web\n    name: api\n    rootDir: backend\n"
                        "    buildCommand: npm install --include=dev && npm run build\n    startCommand: npm run start:prod\n"
@@ -149,7 +149,7 @@ def test_render_blueprint_picks_folder_build_and_start(tmp_path):
 
 
 def test_monorepo_without_blueprint_names_its_folders(tmp_path):
-    from mirkomil.paas.detect import find_root
+    from itc_host.paas.detect import find_root
     make(tmp_path, {"api/package.json": '{"scripts": {"start": "node i.js"}}',
                     "web/package.json": '{"scripts": {"build": "vite build"}, "devDependencies": {"vite": "6"}}'})
     with pytest.raises(DetectError, match="api/, web/"):

@@ -4,8 +4,8 @@ import asyncio
 import json
 import stat
 
-from mirkomil.gateway.bot import Bot, Links, bar, chart_html, chart_png, spark, widget_fits
-from mirkomil.gateway.people import People
+from itc_host.gateway.bot import Bot, Links, bar, chart_html, chart_png, spark, widget_fits
+from itc_host.gateway.people import People
 
 OWNER, DEV, OTHER = 42, 77, 99
 APPS = {"apps": [{"name": "shop", "type": "django", "stats": {"cpu": "1%"}, "last_deploy": {"state": "success", "started": 1}},

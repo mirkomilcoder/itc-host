@@ -22,7 +22,7 @@ Foydalanish: sudo install.sh [parametrlar]
   --repair          Saqlangan sozlamalar bilan hammasini qayta tekshirish va tuzatish
   --update          Paketlarni yangilash + --repair
   --only 10,20      Faqat ko'rsatilgan modullarni ishga tushirish
-  --uninstall       Mirkomil komponentlarini olib tashlash (ma'lumotlar saqlanadi)
+  --uninstall       ITC-HOST komponentlarini olib tashlash (ma'lumotlar saqlanadi)
   -h, --help        Shu yordam
 EOF
 }
@@ -50,7 +50,7 @@ require_root "$@"
 mkdir -p "$(dirname "$MK_LOG")" "$MK_STATE" "$MK_BACKUP_DIR"
 touch "$MK_LOG"; chmod 0600 "$MK_LOG"
 chmod 0700 "$MK_BACKUP_DIR"
-_log_file "===== mirkomil installer $MK_VERSION action=$ACTION args: only=$ONLY config=$CONFIG_ARG ====="
+_log_file "===== itc-host installer $MK_VERSION action=$ACTION args: only=$ONLY config=$CONFIG_ARG ====="
 
 CURRENT_MODULE=""
 on_exit() {

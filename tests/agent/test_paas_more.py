@@ -3,9 +3,9 @@ import sqlite3
 
 import pytest
 
-from mirkomil.paas import api_apps
-from mirkomil.paas.engine import REPO_RE, SSH_HOST_RE, DeployError, git_env
-from mirkomil.paas.dbs import DB_RE, KINDS
+from itc_host.paas import api_apps
+from itc_host.paas.engine import REPO_RE, SSH_HOST_RE, DeployError, git_env
+from itc_host.paas.dbs import DB_RE, KINDS
 
 
 def test_private_repo_urls_accepted_only_for_known_hosts():
@@ -24,14 +24,14 @@ def test_option_injection_in_owner_is_blocked():
 
 
 def test_private_repo_without_key_gives_clear_error(tmp_path, monkeypatch):
-    from mirkomil.paas import engine
+    from itc_host.paas import engine
     monkeypatch.setattr(engine, "APPS", tmp_path)
     with pytest.raises(DeployError, match="deploy kalit"):
         git_env("shop", "git@github.com:acme/shop.git")
 
 
 def test_public_repo_env_has_no_ssh_command(tmp_path, monkeypatch):
-    from mirkomil.paas import engine
+    from itc_host.paas import engine
     monkeypatch.setattr(engine, "APPS", tmp_path)
     env = git_env("shop", "https://github.com/acme/shop")
     assert env["GIT_TERMINAL_PROMPT"] == "0" and "GIT_SSH_COMMAND" not in env
@@ -39,13 +39,13 @@ def test_public_repo_env_has_no_ssh_command(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("extra,branch,rollback", [
     ({"branch": "dev"}, "dev", False),
-    ({"branch": "main", "image": "mirkomil/app-shop:20261126-120000-ab12"}, "main", True),
+    ({"branch": "main", "image": "itc-host/app-shop:20261126-120000-ab12"}, "main", True),
 ])
 def test_job_status_records_branch_and_rollback(tmp_path, monkeypatch, extra, branch, rollback):
     # the deployments screen reads these two fields from status.json
-    from mirkomil.paas import engine
+    from itc_host.paas import engine
     monkeypatch.setattr(engine, "APPS", tmp_path)
-    monkeypatch.setattr(engine, "_mirkomil_gid", lambda: 0)
+    monkeypatch.setattr(engine, "_itc_host_gid", lambda: 0)
     engine.Job({"app": "shop", "deploy_id": "20261126-120000-ab12", "by": "ali", **extra})
     st = json.loads((tmp_path / "shop" / "deploys" / "20261126-120000-ab12" / "status.json").read_text())
     assert st["branch"] == branch and st["rollback"] is rollback and st["state"] == "running"
@@ -120,7 +120,7 @@ def test_autodeploy_skips_while_a_deploy_is_running(tmp_path, monkeypatch):
 
 
 def test_connection_urls(tmp_path, monkeypatch):
-    from mirkomil.paas import dbs
+    from itc_host.paas import dbs
     monkeypatch.setattr(dbs, "DBS", tmp_path)
     for name, kind in (("shop-db", "postgres"), ("cache", "redis")):
         d = tmp_path / name / "private"
@@ -133,7 +133,7 @@ def test_connection_urls(tmp_path, monkeypatch):
 
 
 def test_clone_errors_explain_what_to_do():
-    from mirkomil.paas.engine import clone_error
+    from itc_host.paas.engine import clone_error
     msg = clone_error("fatal: could not read Username for 'https://github.com': terminal prompts disabled",
                       "https://github.com/mirkomilcoder/Kino-bot", "main")
     assert "yopiq" in msg and "git@github.com:mirkomilcoder/Kino-bot.git" in msg

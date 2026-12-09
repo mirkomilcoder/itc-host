@@ -44,23 +44,20 @@ security_ufw() {
   run ufw allow in on tailscale0 comment 'Tailscale'
   # direct (peer-to-peer) Tailscale connections; without it traffic goes through slow relays
   run ufw allow 41641/udp comment 'Tailscale direct'
-  if [[ "$MK_LAN_CIDR" != none ]]; then
-    run ufw allow from "$MK_LAN_CIDR" to any port 9090 proto tcp comment 'Cockpit (LAN)'
-  fi
   run ufw --force enable
 
   after="$(ufw status verbose)"
   if [[ "$before" != "$after" ]]; then changed "ufw qoidalari yangilandi"; fi
-  ok "Firewall yoqilgan: kiruvchi taqiqlangan; ruxsat: SSH ($port), tailscale0${MK_LAN_CIDR:+, panel LAN ($MK_LAN_CIDR)}"
+  ok "Firewall yoqilgan: kiruvchi taqiqlangan; ruxsat: SSH ($port), tailscale0"
   info "Eslatma: Docker o'z portlarini ufw'dan chetlab ochadi — shuning uchun ilovalar faqat 127.0.0.1 ga bog'lanadi."
 }
 
 security_fail2ban() {
   apt_install fail2ban
-  local before; before="$(cat /etc/fail2ban/jail.d/50-mirkomil.local 2>/dev/null || true)"
-  install_file "$MK_SRC/configs/fail2ban/50-mirkomil.local" /etc/fail2ban/jail.d/50-mirkomil.local
+  local before; before="$(cat /etc/fail2ban/jail.d/50-itc-host.local 2>/dev/null || true)"
+  install_file "$MK_SRC/configs/fail2ban/50-itc-host.local" /etc/fail2ban/jail.d/50-itc-host.local
   run fail2ban-client -t
-  if [[ "$before" != "$(cat /etc/fail2ban/jail.d/50-mirkomil.local)" ]] || ! systemctl is-active -q fail2ban; then
+  if [[ "$before" != "$(cat /etc/fail2ban/jail.d/50-itc-host.local)" ]] || ! systemctl is-active -q fail2ban; then
     run systemctl enable fail2ban
     run systemctl restart fail2ban
   fi
@@ -79,7 +76,7 @@ ssh_key_login_verified() {
 }
 
 security_ssh() {
-  local want="yes" conf=/etc/ssh/sshd_config.d/00-mirkomil.conf before
+  local want="yes" conf=/etc/ssh/sshd_config.d/00-itc-host.conf before
   case "$MK_SSH_PASSWORD_AUTH" in
     keep) want=yes ;;
     disable | auto)
@@ -90,13 +87,13 @@ security_ssh() {
       else
         want=yes
         warn "SSH parol bilan kirish HOZIRCHA yoqiq qoldirildi: '$MK_ADMIN_USER' SSH kaliti bilan kirgani topilmadi."
-        warn "Kompyuteringizda: ssh-copy-id $MK_ADMIN_USER@<server>, keyin kalit bilan kiring va 'sudo mirkomil repair' ni ishga tushiring."
+        warn "Kompyuteringizda: ssh-copy-id $MK_ADMIN_USER@<server>, keyin kalit bilan kiring va 'sudo itc-host repair' ni ishga tushiring."
       fi
       ;;
   esac
 
   before="$(cat "$conf" 2>/dev/null || true)"
-  MK_SSH_PASSWORD_AUTH_VALUE="$want" install_template "$MK_SRC/configs/ssh/00-mirkomil.conf.tmpl" "$conf"
+  MK_SSH_PASSWORD_AUTH_VALUE="$want" install_template "$MK_SRC/configs/ssh/00-itc-host.conf.tmpl" "$conf"
   if [[ "$before" != "$(cat "$conf")" ]]; then
     if ! sshd -t >>"$MK_LOG" 2>&1; then
       # roll back: never leave sshd with a broken config

@@ -1,4 +1,4 @@
-# Mirkomil PaaS — static site served by Caddy (generated; add your own Dockerfile to override)
+# ITC-HOST PaaS — static site served by Caddy (generated; add your own Dockerfile to override)
 FROM caddy:2.10.2-alpine
 COPY {{STATIC_DIR}} /srv
 USER 10001

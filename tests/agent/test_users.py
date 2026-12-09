@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from mirkomil import users
-from mirkomil.users import UserError
+from itc_host import users
+from itc_host.users import UserError
 
 @pytest.fixture
 def fake(tmp_path, monkeypatch):
@@ -22,7 +22,7 @@ def test_create_uses_fixed_argv_and_forces_password_change(fake):
     res = users.create("ali", "developer", "Ali Valiyev")
     argv = [c[0] for c in fake]
     assert argv[0] == ["useradd", "--create-home", "--shell", "/bin/bash", "--comment", "Ali Valiyev",
-                       "--groups", "mirkomil-dev", "--", "ali"]
+                       "--groups", "itc-host-dev", "--", "ali"]
     assert argv[1] == ["chpasswd"] and fake[1][1] == f"ali:{res['password']}\n"
     assert argv[2] == ["chage", "-d", "0", "--", "ali"]
     assert "sudo" not in json.dumps(argv)
@@ -104,8 +104,8 @@ def _get(api, peer, path):
 
 
 def test_developers_and_viewers_only_see_their_apps(monkeypatch):
-    from mirkomil import api as api_mod, helper
-    from mirkomil.auth import Peer
+    from itc_host import api as api_mod, helper
+    from itc_host.auth import Peer
     monkeypatch.setattr(helper, "call", lambda verb, args, timeout=0: {} if verb == "app.stats" else [])
     st = _state()
     api = api_mod.build_api(st)
@@ -113,9 +113,9 @@ def test_developers_and_viewers_only_see_their_apps(monkeypatch):
     for name, by in (("shop", "ali"), ("blog", "vali"), ("crm", "boss")):
         c.execute("INSERT INTO apps (name, repo, branch, created_by) VALUES (?, 'https://github.com/a/b', 'main', ?)", (name, by))
     c.execute("INSERT INTO app_members (app, user) VALUES ('crm', 'ali')")
-    ali = Peer(1001, "ali", ("mirkomil-dev",), "developer")
-    viewer = Peer(1002, "zara", ("mirkomil-viewer",), "viewer")
-    admin = Peer(1000, "boss", ("mirkomil-admin",), "admin")
+    ali = Peer(1001, "ali", ("itc-host-dev",), "developer")
+    viewer = Peer(1002, "zara", ("itc-host-viewer",), "viewer")
+    admin = Peer(1000, "boss", ("itc-host-admin",), "admin")
     names = lambda peer: [a["name"] for a in _get(api, peer, "/v1/apps")[1]["apps"]]  # noqa: E731
     assert names(ali) == ["crm", "shop"]
     assert names(viewer) == []
@@ -126,10 +126,10 @@ def test_developers_and_viewers_only_see_their_apps(monkeypatch):
 
 
 def test_user_admin_endpoints_need_admin(monkeypatch):
-    from mirkomil import api as api_mod, helper
-    from mirkomil.auth import Peer
+    from itc_host import api as api_mod, helper
+    from itc_host.auth import Peer
     monkeypatch.setattr(helper, "call", lambda *a, **k: [])
     api = api_mod.build_api(_state())
     with pytest.raises(api_mod.HttpError) as e:
-        _get(api, Peer(1001, "ali", ("mirkomil-dev",), "developer"), "/v1/users")
+        _get(api, Peer(1001, "ali", ("itc-host-dev",), "developer"), "/v1/users")
     assert e.value.status == 403

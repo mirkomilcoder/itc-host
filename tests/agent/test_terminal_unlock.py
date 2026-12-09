@@ -6,8 +6,8 @@ import pytest
 pytest.importorskip("aiohttp")
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from mirkomil.gateway import app as gw  # noqa: E402
-from mirkomil.gateway import pamauth  # noqa: E402
+from itc_host.gateway import app as gw  # noqa: E402
+from itc_host.gateway import pamauth  # noqa: E402
 from test_gateway_http import ORIGIN, login, make_cfg  # noqa: E402
 
 WS = {"Upgrade": "websocket", "Connection": "Upgrade", "Origin": ORIGIN, "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="}

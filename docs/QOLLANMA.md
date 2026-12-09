@@ -233,10 +233,10 @@ o'zingiz tanlaysiz va istalgan vaqtda o'chirasiz. O'zgaruvchilar qiymati MCP orq
 Server darajasidagi buyruqlar (SSH):
 
 ```bash
-mirkomil status          # qisqa holat
-mirkomil doctor          # tekshiruvlar + tuzatish bo'yicha maslahat
-sudo mirkomil repair     # sozlamalarni qayta tekshirish va tuzatish
-sudo mirkomil update     # yangi versiyani o'rnatish
+itc-host status          # qisqa holat
+itc-host doctor          # tekshiruvlar + tuzatish bo'yicha maslahat
+sudo itc-host repair     # sozlamalarni qayta tekshirish va tuzatish
+sudo itc-host update     # yangi versiyani o'rnatish
 ```
 
 O'rnatish, domen ulash va Guardian (avtomatik tuzatish) haqida — [README](../README.md),

@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-# Managed by mirkomil-server — edits are overwritten by install.sh
+# Managed by ITC-HOST — edits are overwritten by the installer and the updater.
 """itc — manage your ITC-HOST services from your own terminal.
 
 Talks to the panel gateway over its local socket. The gateway knows who you are from the
@@ -13,7 +13,7 @@ import socket
 import sys
 from urllib.parse import quote
 
-SOCK = os.environ.get("ITC_SOCKET", "/run/itc-host/dev.sock")
+SOCK = os.environ.get("ITC_SOCKET", "/run/itc-gateway/dev.sock")
 PLANS = {"mikro": (128, 0.1), "kichik": (256, 0.25), "standart": (512, 0.5), "orta": (1024, 1.0), "katta": (2048, 2.0)}
 B, D, G, R, Y, M, X = "\033[1m", "\033[2m", "\033[32m", "\033[31m", "\033[33m", "\033[35m", "\033[0m"
 if not sys.stdout.isatty():

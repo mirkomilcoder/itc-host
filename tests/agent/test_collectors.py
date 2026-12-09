@@ -1,4 +1,4 @@
-from mirkomil import collectors as c
+from itc_host import collectors as c
 
 STAT_1 = "cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 0 0 1 0 0 0 0 0 0\n"
 STAT_2 = "cpu  200 0 100 1100 100 0 0 0 0 0\n"

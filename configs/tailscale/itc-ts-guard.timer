@@ -1,0 +1,11 @@
+# Managed by ITC-HOST — edits are overwritten by the installer and the updater.
+[Unit]
+Description=Check Tailscale every 2 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

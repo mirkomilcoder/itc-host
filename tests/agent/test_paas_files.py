@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from mirkomil.paas import engine, files
+from itc_host.paas import engine, files
 
 
 @pytest.fixture

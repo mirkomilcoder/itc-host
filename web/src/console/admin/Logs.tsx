@@ -6,9 +6,9 @@ import { VList } from '../VList';
 import { Blank, Err, Head } from './ui';
 
 const SOURCES: [string, string][] = [
-  ['', 'Barcha manbalar'], ['mirkomil-guardian.service', 'Guardian'], ['itc-gateway.service', 'Panel (gateway)'], ['mirkomil-helper.service', 'Helper'],
-  ['tailscaled.service', 'Tailscale'], ['mirkomil-ts-guard.service', "Tailscale qo'riqchisi"], ['ssh.service', 'SSH'],
-  ['fail2ban.service', 'fail2ban'], ['docker.service', 'Docker'], ['mirkomil-tunnel.service', 'Cloudflare Tunnel'],
+  ['', 'Barcha manbalar'], ['itc-guardian.service', 'Guardian'], ['itc-gateway.service', 'Panel (gateway)'], ['itc-helper.service', 'Helper'],
+  ['tailscaled.service', 'Tailscale'], ['itc-ts-guard.service', "Tailscale qo'riqchisi"], ['ssh.service', 'SSH'],
+  ['fail2ban.service', 'fail2ban'], ['docker.service', 'Docker'], ['itc-tunnel.service', 'Cloudflare Tunnel'],
 ];
 const lv = (p: number): [string, string] => (p <= 3 ? ['ERROR', 'e'] : p === 4 ? ['WARN', 'w'] : ['INFO', 'i']);
 

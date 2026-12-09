@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "description": "ITC-HOST web panel (served by the ITC-HOST gateway)",
+  "author": "Mirkomil (https://github.com/mirkomilcoder)",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -20,9 +20,8 @@ module_run() {
   fi
 
   printf '\n%sPanel:%s\n' "$C_BOLD" "$C_RESET"
-  [[ -n "$lan_ip" && "$MK_LAN_CIDR" != none ]] && printf '  Lokal tarmoq:  https://%s:9090\n' "$lan_ip"
-  [[ -n "$ts_ip" ]] && printf '  Tailscale:     https://%s:9090\n' "$ts_ip"
-  printf '  Login: Linux foydalanuvchi "%s" va uning paroli\n' "$MK_ADMIN_USER"
+  [[ -n "$ts_ip" ]] && printf '  Tailscale:     https://%s:8443\n' "$ts_ip"
+  printf '  Kirish: GitHub orqali (egalar ro‘yxati: /etc/itc-host/gateway.env)\n'
 
   printf '\n%sSSH:%s\n' "$C_BOLD" "$C_RESET"
   [[ -n "$ts_ip" ]] && printf '  ssh %s@%s   (Tailscale orqali, istalgan joydan)\n' "$MK_ADMIN_USER" "$ts_ip"
@@ -36,9 +35,9 @@ module_run() {
   fi
   printf '  %d. BIOS: "Restore on AC power loss" = On (tok kelganda server o‘zi yoqiladi)\n' $((++n))
   if [[ "$pw" != no ]]; then
-    printf '  %d. SSH kalitini qo‘shing (ssh-copy-id), kalit bilan kiring, so‘ng: sudo mirkomil repair\n' $((++n))
+    printf '  %d. SSH kalitini qo‘shing (ssh-copy-id), kalit bilan kiring, so‘ng: sudo itc-host repair\n' $((++n))
   fi
 
-  printf '\nHolatni tekshirish: %smirkomil doctor%s    Log: %s\n\n' "$C_BOLD" "$C_RESET" "$MK_LOG"
+  printf '\nHolatni tekshirish: %sitc-host doctor%s    Log: %s\n\n' "$C_BOLD" "$C_RESET" "$MK_LOG"
   return 0
 }

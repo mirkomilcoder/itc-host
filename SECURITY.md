@@ -2,15 +2,17 @@
 
 ## What this project is allowed to do
 
-Mirkomil Server runs on a machine you own and administers it. The design goal is that **each part has
+ITC-HOST Server runs on a machine you own and administers it. The design goal is that **each part has
 only the access it needs**, and that the web UI cannot become a remote shell.
 
 | Component | Runs as | Can do | Cannot do |
 |---|---|---|---|
 | `install.sh` / installer | root (you run it with sudo) | install packages, write the managed config files listed in `installer/uninstall.sh` | run anything from the network except signed apt repos and the release tarball |
-| Mirkomil Panel (Cockpit plugin) | the logged-in Linux user, in the browser | call actions in `panel/src/api/actions.ts` (fixed argv, validated params); privileged ones only with Cockpit "Administrative access" | run arbitrary commands, use a shell, load remote code (Cockpit's CSP blocks it) |
-| `mirkomil-guardian` | system user `mirkomil` (no login, no sudo), heavy systemd sandboxing | read system state, store history in `/var/lib/mirkomil/guardian`, send Telegram messages, ask the helper for fixed verbs | write outside its state dir and `/run/mirkomil`, gain privileges (`NoNewPrivileges`, empty capability set) |
-| `mirkomil-helper` | root | the verbs in `agent/mirkomil/helper.py` (`VERBS`), each with validated arguments | anything else; it only accepts requests from uid 0 and the `mirkomil` user (`SO_PEERCRED`) |
+| `itc-gateway` (web console + API) | the server's gateway user, port 8443 TLS | GitHub-authenticated sessions; role-checked API calls; fixed helper verbs | run arbitrary commands; the web terminal needs the server password (PAM) on every opening and a one-time ticket |
+| developer shell (`itc-devenv`) | the developer's own `dev<id>` Linux user, as a transient systemd service | work in their own home and apps | reach localhost, LAN, Tailscale or container IPs (`IPAddressDeny`); see `/etc/itc-host`, platform data, Docker, logs (`InaccessiblePaths`); see other processes (`ProtectProc=invisible`) |
+| app containers | Docker, one network per app (`itc-net-<app>`) | talk to the proxy and their attached databases | reach other apps, the host, LAN or Tailscale (`itc-firewall`: `ITC-CONTAINERS` / `ITC-CONTAINERS-IN`) |
+| `itc-guardian` | system user `itc-host` (no login, no sudo), heavy systemd sandboxing | read system state, store history in `/var/lib/itc-host/guardian`, send Telegram messages, ask the helper for fixed verbs | write outside its state dir and `/run/itc-host`, gain privileges (`NoNewPrivileges`, empty capability set) |
+| `itc-helper` | root | the verbs in `agent/itc_host/helper.py` (`VERBS`), each with validated arguments | anything else; it only accepts requests from uid 0 and the `itc-host` user and the gateway user (`SO_PEERCRED`) |
 
 ## Threat model
 
@@ -23,33 +25,35 @@ only the access it needs**, and that the web UI cannot become a remote shell.
   validated as normalised and absolute and passed after `--`/`-t`/`-T`; `/` and top-level system
   folders can never be deleted, moved or chmod-ed; moves and copies never overwrite
   (`--update=none-fail`); archives are unpacked without `..`/absolute members and without
-  overwriting. Contents travel over Cockpit file channels (uploads in chunks with flow control,
-  written atomically; edits refuse to overwrite a file changed meanwhile). "Admin rejimi" needs
-  Cockpit administrative access, runs the same actions as root and logs each one. File content
+  overwriting. Contents travel over the gateway API (uploads in chunks with flow control,
+  written atomically; edits refuse to overwrite a file changed meanwhile). Admin actions are
+  role-checked by the gateway, run through the root helper and logged. File content
   is shown only as plain text or as an image — never rendered as HTML.
 * A non-admin panel user trying to change Guardian rules → enforced in Guardian by kernel-verified
-  uid → Linux groups (`mirkomil-admin`/`sudo`, `mirkomil-dev`, `mirkomil-viewer`), not by the UI.
-* Internet-facing attacks → no ports are opened: Cockpit is reachable from the LAN subnet you choose
-  and via Tailscale only. Public access goes through an outbound-only Cloudflare Tunnel:
+  uid → Linux groups (`itc-host-admin`/`sudo`, `itc-host-dev`, `itc-host-viewer`), not by the UI.
+* Internet-facing attacks → no ports are opened: the console (8443) is reachable via Tailscale only. Public access goes through an outbound-only Cloudflare Tunnel:
   `panel.<domain>` is protected by Cloudflare Access (allow-listed emails, 7-day session) **and**
   cloudflared validates the Access JWT itself (`originRequest.access.required`), so a misconfigured
-  Access app or a direct hit on the tunnel cannot skip it; Cockpit's own login still follows.
+  Access app or a direct hit on the tunnel cannot skip it; GitHub sign-in still follows.
   Apps are served through the Caddy router bound to 127.0.0.1 only; databases and Docker are never
   routed. cloudflared runs as a DynamicUser with an empty capability set (exposure score 1.7).
 * Cloudflare API token → typed once in the panel, passed to the root helper over the local socket,
-  stored in `/var/lib/mirkomil/tunnel/private/api_token` (`root`, `0600`), never logged or returned.
+  stored in `/var/lib/itc-host/tunnel/private/api_token` (`root`, `0600`), never logged or returned.
   Use a token scoped to the listed permissions and the one zone. Only DNS records created by
-  Mirkomil (comment `mirkomil`) are ever modified or deleted.
+  ITC-HOST (comment `itc-host`, or the legacy `mirkomil`) are ever modified or deleted.
 * Panel users → each one is a normal Linux account with exactly one role group
-  (`mirkomil-admin` / `mirkomil-dev` / `mirkomil-viewer`); the panel never grants `sudo` or
+  (`itc-host-admin` / `itc-host-dev` / `itc-host-viewer`); the panel never grants `sudo` or
   root-equivalent groups (`docker`, `lxd`, `disk`, `shadow`) and can't change the server owner
   (members of `sudo`) or the caller's own account. New users get a random one-time password, shown
   once on the invite card and never stored or logged, and must set their own at first login.
   Developers and viewers see only the apps they created or were assigned (enforced by Guardian;
   others get 404). Own password changes run `passwd` in a pty as the user, so PAM verifies the
   current password; the passwords are written only to that pty.
-* Admin mode → by default Cockpit asks for the Linux password every time admin mode is switched
-  on; "Admin rejimini eslab qolish" (opt-in) lets Cockpit re-enable it at login with the login password.
+* Web terminal → super-admin only; every opening asks for the server password, checked by PAM, and
+  trades it for a one-time, short-lived ticket. The password is never stored or logged.
+* Updates → `itc-update` downloads a GitHub release, checks its SHA-256, runs the tests and refuses to
+  install on failure unless confirmed; it backs up first and rolls back automatically when health checks
+  fail. It never touches Tailscale, sshd or ufw settings.
 * GitHub webhooks → a listener inside Guardian bound to 127.0.0.1:8099 only, reachable from the
   internet solely through the Cloudflare Tunnel host `hooks.<domain>`. It accepts nothing but
   `POST /github/<app>` (body ≤ 5 MB); each app has its own random secret and the
@@ -70,12 +74,12 @@ only the access it needs**, and that the web UI cannot become a remote shell.
 
 * Anyone who already has root (or `docker` group membership, which is root-equivalent) on the server.
   The installer never adds users to the `docker` group.
-* The activity log uses `logger -t mirkomil-panel`; **any local user can write lines with that tag**,
+* The activity log uses `logger -t itc-host-panel`; **any local user can write lines with that tag**,
   so it is an audit trail of normal use, not tamper-proof evidence.
 * App secrets (later milestone) are protected by file permissions (`root`, `0600`), not encryption
   at rest — an encryption key stored on the same disk would add no real protection.
 * Deploying an app builds its Dockerfile as root inside Docker; only deploy code you trust.
-* A service's persistent disk is a Docker named volume (`mk-vol-<app>`), never a host path: the mount
+* A service's persistent disk is a Docker named volume (`itc-vol-<app>`, legacy `mk-vol-<app>`), never a host path: the mount
   folder is validated (absolute, no `..`, never `/etc`, `/usr`, `/proc`, `/run` …, never over the code
   folder) and passed as a `--mount` argument, not a shell. Only the volume's top folder is given to the
   image's user, by our pinned Caddy image with `CHOWN` as its only capability and no network. Disk size
@@ -86,8 +90,8 @@ only the access it needs**, and that the web UI cannot become a remote shell.
 
 ## Secrets
 
-* `/etc/mirkomil/secrets.env` — root only (`0600`).
-* `/etc/mirkomil/guardian.env` — Telegram token only, `root:mirkomil 0640`.
+* `/etc/itc-host/secrets.env` — root only (`0600`).
+* `/etc/itc-host/guardian.env` — Telegram token only, `root:itc-host 0640`.
 * Secrets are never passed on a logged command line and never stored in browser localStorage.
   Server secret files are never shown in the UI. An app's own env values are shown (masked until
   revealed) only to developers/admins with access to that app, fetched when the Env tab is opened,
@@ -97,4 +101,4 @@ only the access it needs**, and that the web UI cannot become a remote shell.
 
 Please open a **private security advisory** on GitHub
 (Security → Advisories → "Report a vulnerability") instead of a public issue. Include steps to
-reproduce and the version (`mirkomil version`). We aim to answer within 7 days.
+reproduce and the version (`itc-host version`). We aim to answer within 7 days.

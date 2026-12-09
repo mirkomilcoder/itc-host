@@ -1,5 +1,5 @@
-from mirkomil.config import valid_brand, valid_domain
-from mirkomil.helper import handle_request
+from itc_host.config import valid_brand, valid_domain
+from itc_host.helper import handle_request
 
 
 def test_brand_rules_match_installer():

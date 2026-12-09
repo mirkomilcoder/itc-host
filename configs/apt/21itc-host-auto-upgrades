@@ -1,0 +1,4 @@
+// Managed by ITC-HOST — edits are overwritten by the installer and the updater.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";

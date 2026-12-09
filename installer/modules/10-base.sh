@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # 10 — Base system: hostname, timezone, updates, base packages, no sleep,
-#      journald limits, sysctl hardening, the `mirkomil` CLI.
+#      journald limits, sysctl hardening, the `itc-host` CLI.
 # shellcheck disable=SC2034  # read by installer/main.sh
 MODULE_TITLE="Asosiy tizim"
 
@@ -43,8 +43,8 @@ module_run() {
   ok "Asosiy paketlar o'rnatilgan"
 
   # Automatic security updates. Reboots are left to Guardian's maintenance window.
-  install_file "$cfg/apt/52mirkomil-unattended-upgrades" /etc/apt/apt.conf.d/52mirkomil-unattended-upgrades
-  install_file "$cfg/apt/21mirkomil-auto-upgrades" /etc/apt/apt.conf.d/21mirkomil-auto-upgrades
+  install_file "$cfg/apt/52itc-host-unattended-upgrades" /etc/apt/apt.conf.d/52itc-host-unattended-upgrades
+  install_file "$cfg/apt/21itc-host-auto-upgrades" /etc/apt/apt.conf.d/21itc-host-auto-upgrades
   run systemctl enable --now unattended-upgrades.service
   ok "Xavfsizlik yangilanishlari avtomatik"
 
@@ -55,34 +55,34 @@ module_run() {
       run systemctl mask "$t"; changed "$t o'chirildi"
     fi
   done
-  local before; before="$(cat /etc/systemd/logind.conf.d/50-mirkomil.conf 2>/dev/null || true)"
-  install_file "$cfg/systemd/logind-50-mirkomil.conf" /etc/systemd/logind.conf.d/50-mirkomil.conf
-  if [[ "$before" != "$(cat /etc/systemd/logind.conf.d/50-mirkomil.conf)" ]]; then
+  local before; before="$(cat /etc/systemd/logind.conf.d/50-itc-host.conf 2>/dev/null || true)"
+  install_file "$cfg/systemd/logind-50-itc-host.conf" /etc/systemd/logind.conf.d/50-itc-host.conf
+  if [[ "$before" != "$(cat /etc/systemd/logind.conf.d/50-itc-host.conf)" ]]; then
     # SIGHUP reloads logind config without ending user sessions.
     run systemctl kill -s HUP systemd-logind
   fi
   ok "Uyqu rejimi o'chirilgan"
 
-  before="$(cat /etc/systemd/journald.conf.d/50-mirkomil.conf 2>/dev/null || true)"
-  install_file "$cfg/systemd/journald-50-mirkomil.conf" /etc/systemd/journald.conf.d/50-mirkomil.conf
+  before="$(cat /etc/systemd/journald.conf.d/50-itc-host.conf 2>/dev/null || true)"
+  install_file "$cfg/systemd/journald-50-itc-host.conf" /etc/systemd/journald.conf.d/50-itc-host.conf
   mkdir -p /var/log/journal
-  if [[ "$before" != "$(cat /etc/systemd/journald.conf.d/50-mirkomil.conf)" ]]; then
+  if [[ "$before" != "$(cat /etc/systemd/journald.conf.d/50-itc-host.conf)" ]]; then
     run systemctl restart systemd-journald
   fi
   ok "Jurnal: doimiy, hajmi cheklangan"
 
-  before="$(cat /etc/sysctl.d/90-mirkomil.conf 2>/dev/null || true)"
-  install_file "$cfg/sysctl/90-mirkomil.conf" /etc/sysctl.d/90-mirkomil.conf
-  if [[ "$before" != "$(cat /etc/sysctl.d/90-mirkomil.conf)" ]]; then
-    run sysctl -p /etc/sysctl.d/90-mirkomil.conf
+  before="$(cat /etc/sysctl.d/90-itc-host.conf 2>/dev/null || true)"
+  install_file "$cfg/sysctl/90-itc-host.conf" /etc/sysctl.d/90-itc-host.conf
+  if [[ "$before" != "$(cat /etc/sysctl.d/90-itc-host.conf)" ]]; then
+    run sysctl -p /etc/sysctl.d/90-itc-host.conf
   fi
   ok "Yadro (sysctl) sozlamalari"
 
   # CLI
-  install_file "$MK_SRC/bin/mirkomil" /usr/local/bin/mirkomil 0755
+  install_file "$MK_SRC/bin/itc-host" /usr/local/bin/itc-host 0755
   mkdir -p "$MK_OPT"
   if [[ "$(readlink -f "$MK_OPT/src" 2>/dev/null)" != "$MK_SRC" && "$MK_SRC" != "$MK_OPT/src" ]]; then
     ln -sfn "$MK_SRC" "$MK_OPT/src"
   fi
-  ok "'mirkomil' buyrug'i o'rnatildi"
+  ok "'itc-host' buyrug'i o'rnatildi"
 }

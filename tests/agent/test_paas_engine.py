@@ -1,6 +1,6 @@
 import pytest
 
-from mirkomil.paas.engine import DeployError, render_caddyfile, validate_spec, new_deploy_id, ENV_KEY_RE
+from itc_host.paas.engine import DeployError, render_caddyfile, validate_spec, new_deploy_id, ENV_KEY_RE
 
 BASE = {"app": "shop", "repo": "https://github.com/acme/shop", "branch": "main", "deploy_id": "20261126-120000-ab12",
         "domain": "itc-host.uz", "mem_mb": 512, "cpus": 1}
@@ -24,7 +24,7 @@ def test_bad_spec_rejected(field, value):
 
 
 def test_rollback_image_must_be_ours():
-    assert validate_spec({**BASE, "repo": "", "image": "mirkomil/app-shop:20261126-120000-ab12"})["image"]
+    assert validate_spec({**BASE, "repo": "", "image": "itc-host/app-shop:20261126-120000-ab12"})["image"]
     with pytest.raises(DeployError):
         validate_spec({**BASE, "image": "evil/root:latest"})
 
@@ -49,7 +49,7 @@ def test_env_keys():
 
 
 def test_pick_port_prefers_app_ports_over_admin_ports():
-    from mirkomil.paas.engine import pick_port
+    from itc_host.paas.engine import pick_port
     assert pick_port([80, 443, 2019, 8000]) == 8000   # caddy base image + our EXPOSE
     assert pick_port([443, 2019, 80]) == 80
     assert pick_port([3000]) == 3000

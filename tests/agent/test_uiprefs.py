@@ -4,10 +4,10 @@ import sqlite3
 
 import pytest
 
-from mirkomil.gateway.uiprefs import DEFAULTS, UiPrefs, clean
+from itc_host.gateway.uiprefs import DEFAULTS, UiPrefs, clean
 
 aiohttp = pytest.importorskip("aiohttp")
-from mirkomil.gateway import app as gw  # noqa: E402
+from itc_host.gateway import app as gw  # noqa: E402
 from test_gateway_http import ORIGIN, login, run  # noqa: E402
 
 

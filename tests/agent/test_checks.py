@@ -1,5 +1,5 @@
-from mirkomil.checks import evaluate, health_score, worst
-from mirkomil.config import Thresholds
+from itc_host.checks import evaluate, health_score, worst
+from itc_host.config import Thresholds
 
 TH = Thresholds()
 

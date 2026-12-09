@@ -10,13 +10,13 @@ MODULE_TITLE="Tarmoq: Tailscale"
 # the tailnet connection is lost.
 tailscale_guard() {
   local cfg="$MK_SRC/configs/tailscale"
-  install_file "$cfg/tailscaled-50-mirkomil.conf" /etc/systemd/system/tailscaled.service.d/50-mirkomil.conf
-  install_file "$cfg/mirkomil-ts-guard.sh" /usr/local/sbin/mirkomil-ts-guard 0755
-  install_file "$cfg/mirkomil-ts-guard.service" /etc/systemd/system/mirkomil-ts-guard.service
-  install_file "$cfg/mirkomil-ts-guard.timer" /etc/systemd/system/mirkomil-ts-guard.timer
+  install_file "$cfg/tailscaled-50-itc-host.conf" /etc/systemd/system/tailscaled.service.d/50-itc-host.conf
+  install_file "$cfg/itc-ts-guard.sh" /usr/local/sbin/itc-ts-guard 0755
+  install_file "$cfg/itc-ts-guard.service" /etc/systemd/system/itc-ts-guard.service
+  install_file "$cfg/itc-ts-guard.timer" /etc/systemd/system/itc-ts-guard.timer
   # daemon-reload only: the new Restart= policy applies without restarting tailscaled
   run systemctl daemon-reload
-  run systemctl enable --now mirkomil-ts-guard.timer
+  run systemctl enable --now itc-ts-guard.timer
   ok "Tailscale qo'riqchisi: uzilsa o'zi qayta ulanadi (har 2 daqiqada tekshiradi)"
 }
 

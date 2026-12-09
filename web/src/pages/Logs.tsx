@@ -6,9 +6,9 @@ import { Card, Empty, ErrorBox, PageHead, SkelRows } from '../ui';
 
 const LEVELS: [string, string][] = [['', 'Barchasi'], ['info', 'Info'], ['warn', 'Ogohlantirish'], ['error', 'Xato']];
 const SOURCES: [string, string][] = [
-  ['', 'Barcha manbalar'], ['mirkomil-guardian.service', 'Guardian'], ['itc-gateway.service', 'Panel (gateway)'],
-  ['tailscaled.service', 'Tailscale'], ['mirkomil-ts-guard.service', 'Tailscale qo\'riqchisi'], ['ssh.service', 'SSH'],
-  ['fail2ban.service', 'fail2ban'], ['docker.service', 'Docker'], ['mirkomil-tunnel.service', 'Cloudflare Tunnel'],
+  ['', 'Barcha manbalar'], ['itc-guardian.service', 'Guardian'], ['itc-gateway.service', 'Panel (gateway)'],
+  ['tailscaled.service', 'Tailscale'], ['itc-ts-guard.service', 'Tailscale qo\'riqchisi'], ['ssh.service', 'SSH'],
+  ['fail2ban.service', 'fail2ban'], ['docker.service', 'Docker'], ['itc-tunnel.service', 'Cloudflare Tunnel'],
 ];
 
 function lv(pri: number): [string, string, string] {

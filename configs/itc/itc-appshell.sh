@@ -1,5 +1,5 @@
 #!/bin/bash
-# Managed by mirkomil-server — edits are overwritten by install.sh
+# Managed by ITC-HOST — edits are overwritten by the installer and the updater.
 # ITC-HOST project terminal: a shell INSIDE the project's running container (like Railway/Render
 # "Shell"): migrations, npm/pip, reading files — the project's own environment, nothing of the host.
 # Runs as root through one sudoers rule for the panel gateway's user; the gateway decides WHO may
@@ -13,7 +13,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 die() { echo "itc-appshell: $*" >&2; exit 2; }
 app="${1:-}"
 [[ "$app" =~ ^[a-z][a-z0-9-]{2,31}$ ]] || die "bad app name"
-cur="/var/lib/mirkomil/apps/$app/current.json"
+cur="/var/lib/itc-host/apps/$app/current.json"
 if [[ ! -f "$cur" ]]; then
   printf '\r\n  Loyiha hali ishga tushmagan — avval muvaffaqiyatli Deploy qiling.\r\n\r\n'
   sleep 2; exit 3

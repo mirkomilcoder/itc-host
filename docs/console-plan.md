@@ -8,8 +8,8 @@ Branch: `feat/console-redesign`. Design source of truth: `design/itc-host-consol
 | Layer | Stack | Notes |
 |---|---|---|
 | Web panel `web/` | React 18 + TypeScript + Vite 6, hand-rolled path router (`ui.tsx`), SWR-style `useData` (`data.ts`), plain CSS | ~10.6k lines; 40 lazy-loaded pages; initial JS **66.6 KB gzip** before this work |
-| Gateway `agent/mirkomil/gateway` | Python 3.13 + aiohttp | GitHub OAuth, sessions + CSRF, `/api/projects` (groups + environments), `/api/me/*` (usage, activity, cron, databases, members, MCP tokens, GitHub link, sessions, notify), `/api/v1/*` proxied to the Guardian agent, terminal WebSocket |
-| Agent `agent/mirkomil` | Python stdlib + PaaS engine | `/v1/apps` (deploy, rollback, env, logs, settings, webhook), `/v1/databases`, `/v1/status`, Cloudflare tunnel/domains |
+| Gateway `agent/itc_host/gateway` | Python 3.13 + aiohttp | GitHub OAuth, sessions + CSRF, `/api/projects` (groups + environments), `/api/me/*` (usage, activity, cron, databases, members, MCP tokens, GitHub link, sessions, notify), `/api/v1/*` proxied to the Guardian agent, terminal WebSocket |
+| Agent `agent/itc_host` | Python stdlib + PaaS engine | `/v1/apps` (deploy, rollback, env, logs, settings, webhook), `/v1/databases`, `/v1/status`, Cloudflare tunnel/domains |
 | Tests | pytest (agent + gateway HTTP), bats (installer), panel vitest | CI: `.github/workflows/ci.yml` |
 
 The product is **not** Railway-shaped one-to-one: there is no multi-workspace model (a person owns one space; "People" = members added per service),
