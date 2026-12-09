@@ -56,7 +56,13 @@ ask_anyway() {
 }
 
 say "0/5 Testlar"
-python3 -c 'import pytest' 2>/dev/null || DEBIAN_FRONTEND=noninteractive timeout 300 apt-get install -y -q python3-pytest >/dev/null 2>&1 || true
+# Commands under `timeout` run in a background process group: anything that touches the terminal is
+# stopped by the kernel (SIGTTOU/SIGTTIN) and never finishes. Keep stdin off the tty and kill hard on timeout.
+if ! python3 -c 'import pytest' 2>/dev/null; then
+  say "pytest o'rnatilmoqda (ko'pi bilan 5 daqiqa)"
+  DEBIAN_FRONTEND=noninteractive timeout -k 10 300 apt-get install -y -q -o DPkg::Lock::Timeout=120 python3-pytest \
+    </dev/null >/dev/null 2>&1 || warn "pytest o'rnatilmadi — oddiy import tekshiruvi ishlatiladi"
+fi
 tdir="$(mktemp -d)"; trap 'rm -rf "$tdir"' EXIT
 cp -a "$src/agent" "$src/tests" "$tdir/" 2>/dev/null || cp -a "$src/agent" "$tdir/"
 chown -R "$gwuser" "$tdir"
@@ -65,7 +71,7 @@ for f in "$src"/configs/itc/*.sh "$src"/configs/tailscale/*.sh "$src"/bin/itc-ho
 ((bad)) && ask_anyway "Skriptlarda sintaksis xatosi bor"
 if python3 -c 'import pytest' 2>/dev/null && [[ -d "$tdir/tests/agent" ]]; then
   if (cd "$tdir" && runuser -u "$gwuser" -- env PYTHONPATH="$tdir/agent" PYTHONDONTWRITEBYTECODE=1 \
-        timeout 900 python3 -m pytest -q -p no:cacheprovider tests/agent) >"$tdir/log" 2>&1; then
+        timeout -k 10 900 python3 -m pytest -q -p no:cacheprovider tests/agent) </dev/null >"$tdir/log" 2>&1; then
     ok "testlar o'tdi: $(tail -1 "$tdir/log")"
   else
     tail -40 "$tdir/log"; ask_anyway "Testlarda xato bor"
@@ -324,7 +330,7 @@ else warn "konteyner firewall o'rnatilmadi: sudo itc-firewall apply"; fi
 if systemctl enable --now itc-cleanup.timer >/dev/null 2>&1; then ok "kundalik tozalash: har kuni 04:30"
 else warn "tozalash taymeri yoqilmadi"; fi
 systemctl restart systemd-journald 2>/dev/null || true
-if out="$(cd /tmp && PYTHONPATH="$OPT/src/agent" timeout 600 python3 -m itc_host netsplit 2>&1)"; then
+if out="$(cd /tmp && PYTHONPATH="$OPT/src/agent" timeout -k 10 600 python3 -m itc_host netsplit </dev/null 2>&1)"; then
   ok "har servis o'z Docker tarmog'ida: $(tail -1 <<<"$out")"
 else
   warn "Docker tarmoqlarini ajratib bo'lmadi (servislar avvalgidek ishlayapti): $(tail -3 <<<"$out")"
