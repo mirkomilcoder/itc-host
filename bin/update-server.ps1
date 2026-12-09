@@ -1,68 +1,87 @@
-# ITC-HOST: one command from your PC -> latest GitHub -> built -> uploaded -> installed on the server.
+# ITC-HOST: update the server from your PC with one command (or double-click update-server.cmd).
 #
-#   .\bin\update-server.ps1            pull origin/main, build, upload, install (asks the sudo password once)
-#   .\bin\update-server.ps1 -NoInstall stop after the upload (the install step needs the server's sudo password)
-#   .\bin\update-server.ps1 -Push      also push your local main to GitHub once the install worked
-#   .\bin\update-server.ps1 -Server x  another ssh host (default: server)
+#   .\bin\update-server.ps1              the server downloads the latest GitHub release and installs it
+#                                        (sudo itc-host update: checksum, tests, backup, health checks, rollback)
+#   .\bin\update-server.ps1 -Check       only say whether a newer release exists
+#   .\bin\update-server.ps1 -Local       install THIS checkout instead (builds the panel here, uploads it)
+#   .\bin\update-server.ps1 -Local -Push also push your branch to GitHub once the install worked
+#   .\bin\update-server.ps1 -Server x    another ssh host (default: server — your Tailscale ssh alias)
+#   .\bin\update-server.ps1 -Force       install even when tests fail (otherwise it asks, default No)
 #
-# It never force-pushes, never touches Tailscale, and keeps the previous upload as ~/mk-src.prev on the server.
-# The server has no Node, so the panel is built here; update-gw.sh on the server swaps the files in and
-# rolls itself back if a service does not come up.
-param([string]$Server = 'server', [switch]$NoInstall, [switch]$Push)
+# Tests gate every update: with -Local the panel's typecheck runs here; the Python tests always run on the
+# server before anything there changes. It never force-pushes and never touches Tailscale, ssh or ufw.
+param([string]$Server = 'server', [switch]$Local, [switch]$Check, [switch]$Push, [switch]$Force)
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $repo
+$raw = 'https://raw.githubusercontent.com/mirkomilcoder/itc-host/main/configs/itc/itc-update.sh'
 
 function Step($t) { Write-Host "`n==> $t" -ForegroundColor Cyan }
+function AskAnyway([string]$why) {
+  if ($Force) { Write-Host "!!! -Force: $why, baribir davom etilmoqda" -ForegroundColor Yellow; return }
+  Write-Host "`n!!! $why. Serverda hech narsa o'zgartirilmadi." -ForegroundColor Red
+  $a = Read-Host "Baribir o'rnatilsinmi? [y/N]"
+  if ($a -notmatch '^[yYhH]$') { Write-Host "O'rnatilmadi." -ForegroundColor Yellow; exit 2 }
+}
 function Run([string]$what, [scriptblock]$cmd) {
   & $cmd
   if ($LASTEXITCODE -ne 0) { throw "$what muvaffaqiyatsiz (kod $LASTEXITCODE)" }
 }
-
-Step 'GitHub dan yangiliklar'
-if (git status --porcelain --untracked-files=no) { throw "Lokal o'zgarishlar commit qilinmagan. Avval commit yoki stash qiling." }
-$branch = (git branch --show-current)
-if ($branch -ne 'main') { throw "main branchda emassiz ($branch). 'git checkout main' qiling." }
-Run 'git fetch' { git fetch origin }
-$old = (git rev-parse HEAD)
-$new = @(git log --format='  %h %an: %s' HEAD..origin/main)
-if ($new.Count -eq 0) { Write-Host '  GitHub da yangi narsa yo`q' } else { $new; Write-Host "  Jami: $($new.Count) ta yangi commit" }
-if ($new.Count -gt 0) {
-  git merge --no-edit origin/main
-  if ($LASTEXITCODE -ne 0) {
-    git merge --abort
-    throw "Birlashtirib bo'lmadi (konflikt). Hech narsa o'zgarmadi; konfliktni qo'lda hal qiling."
-  }
+function Done([int]$code) {
+  if ($code -eq 2) { Write-Host "`nO'rnatilmadi: testlar o'tmadi (server eski versiyada ishlayapti)." -ForegroundColor Yellow; exit 2 }
+  if ($code -ne 0) { throw "o'rnatish muvaffaqiyatsiz (kod $code)" }
 }
+$envForce = if ($Force) { 'env ITC_FORCE=1 ' } else { '' }
 
-Step 'Panelni build qilish'
-$lockChanged = (git diff --name-only $old HEAD -- web/package.json web/package-lock.json)
-Push-Location web
-try {
-  if (-not (Test-Path node_modules) -or $lockChanged) { Run 'npm ci' { npm ci --no-audit --no-fund } }
-  Run 'npm run build' { npm run build }
-} finally { Pop-Location }
-
-Step 'Serverga yuklash'
-$tmp = Join-Path $env:TEMP 'itc-src.tgz'
-Run 'tar' { & "$env:SystemRoot\System32\tar.exe" --exclude=__pycache__ -czf $tmp agent configs web/dist paas/templates }  # Windows tar: Git's tar chokes on C:\ paths
-Run 'scp' { scp -q $tmp "${Server}:/tmp/itc-src.tgz" }
-Remove-Item $tmp -Force
-$swap = 'set -e; rm -rf ~/mk-src.new; mkdir ~/mk-src.new; tar -xzf /tmp/itc-src.tgz -C ~/mk-src.new; rm -f /tmp/itc-src.tgz; ' +
-        'rm -rf ~/mk-src.prev; mv ~/mk-src ~/mk-src.prev; mv ~/mk-src.new ~/mk-src; echo ~/mk-src yangilandi, eskisi ~/mk-src.prev da'  # no double quotes or parentheses: Windows PowerShell 5.1 mangles them in native args
-Run 'ssh (almashtirish)' { ssh $Server $swap }
-
-if ($NoInstall) {
-  Write-Host "`nYuklandi. O'rnatish uchun:  ssh -t $Server `"sudo bash ~/mk-src/configs/itc/update-gw.sh`"" -ForegroundColor Yellow
+if (-not $Local) {
+  # no double quotes or parentheses below: Windows PowerShell 5.1 mangles them in native arguments
+  $flag = if ($Check) { '--check' } else { '' }
+  $cmd = "if test -x /usr/local/sbin/itc-update; then sudo ${envForce}/usr/local/sbin/itc-update $flag; " +
+         "else curl -fsSL $raw -o /tmp/itc-update.sh && sudo ${envForce}bash /tmp/itc-update.sh $flag; fi"
+  Step "Serverda: GitHub relizidan yangilash (sudo parolini so'raydi)"
+  ssh -t $Server $cmd
+  if ($Check -and $LASTEXITCODE -eq 10) { exit 0 }
+  Done $LASTEXITCODE
+  Write-Host "`nTayyor." -ForegroundColor Green
   return
 }
 
+Step 'Lokal nusxa'
+if (git status --porcelain --untracked-files=no) { throw "Lokal o'zgarishlar commit qilinmagan. Avval commit yoki stash qiling." }
+$branch = (git branch --show-current)
+$sha = (git rev-parse --short HEAD)
+Write-Host "  $branch @ $sha"
+
+Step 'Panelni build qilish'
+Push-Location web
+try {
+  if (-not (Test-Path node_modules)) { Run 'npm ci' { npm ci --no-audit --no-fund } }
+  npm run typecheck
+  if ($LASTEXITCODE -ne 0) { AskAnyway 'Panel typecheck xatolar topdi' }
+  Run 'vite build' { npx vite build }
+} finally { Pop-Location }
+
+Step 'Serverga yuklash'
+$tar = Join-Path $env:TEMP 'itc-host.tar'
+if (Test-Path $tar) { Remove-Item $tar -Force }
+Run 'git archive' { git archive --format=tar --prefix=itc-host/ -o $tar HEAD }
+Set-Content -NoNewline -Encoding ascii VERSION "dev-$sha"
+try {
+  # Windows tar (bsdtar): append the built panel and VERSION under itc-host/
+  Run 'tar' { & "$env:SystemRoot\System32\tar.exe" -r -f $tar -s ',^,itc-host/,' web/dist VERSION }
+} finally { Remove-Item VERSION -Force }
+Run 'scp' { scp -q $tar "${Server}:/tmp/itc-host.tar" }
+Remove-Item $tar -Force
+
 Step "Serverda o'rnatish (sudo parolini so'raydi)"
-Run "o'rnatish" { ssh -t $Server 'sudo bash ~/mk-src/configs/itc/update-gw.sh' }
+$cmd = 'set -e; rm -rf ~/itc-host-upload; mkdir -m 700 ~/itc-host-upload; tar -xf /tmp/itc-host.tar -C ~/itc-host-upload; rm -f /tmp/itc-host.tar; ' +
+       "rc=0; sudo ${envForce}bash ~/itc-host-upload/itc-host/configs/itc/update.sh || rc=`$?; rm -rf ~/itc-host-upload; exit `$rc"
+ssh -t $Server $cmd
+Done $LASTEXITCODE
 
 if ($Push) {
   Step 'GitHub ga push'
-  Run 'git push' { git push origin main }
+  Run 'git push' { git push origin $branch }
 }
-Write-Host "`nTayyor: server yangilandi." -ForegroundColor Green
+Write-Host "`nTayyor: server yangilandi ($branch @ $sha)." -ForegroundColor Green

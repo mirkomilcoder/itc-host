@@ -1,0 +1,9 @@
+# Managed by ITC-HOST — edits are overwritten by the installer and the updater.
+[Unit]
+Description=ITC-HOST Tailscale guard (keeps the tailnet connection alive)
+After=tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/itc-ts-guard
+TimeoutStartSec=180

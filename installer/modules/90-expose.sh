@@ -13,19 +13,19 @@ module_run() {
   apt_install cloudflared
   ok "cloudflared $(cloudflared --version 2>/dev/null | awk '!d {print $3; d=1}')"
 
-  install -d -m 0750 -o root -g mirkomil /var/lib/mirkomil/tunnel
-  install -d -m 0700 -o root -g root /var/lib/mirkomil/tunnel/private
+  install -d -m 0750 -o root -g itc-host /var/lib/itc-host/tunnel
+  install -d -m 0700 -o root -g root /var/lib/itc-host/tunnel/private
 
-  local unit=/etc/systemd/system/mirkomil-tunnel.service before
+  local unit=/etc/systemd/system/itc-tunnel.service before
   before="$(cat "$unit" 2>/dev/null || true)"
-  install_file "$MK_SRC/configs/systemd/mirkomil-tunnel.service" "$unit"
+  install_file "$MK_SRC/configs/systemd/itc-tunnel.service" "$unit"
   run systemctl daemon-reload
   # Enabled always; ConditionPathExists keeps it idle until the panel writes the token.
-  run systemctl enable mirkomil-tunnel.service
-  if [[ -f /var/lib/mirkomil/tunnel/private/tunnel.env ]]; then
-    if [[ "$before" != "$(cat "$unit")" ]]; then run systemctl restart mirkomil-tunnel.service
-    else run systemctl start mirkomil-tunnel.service; fi
-    ok "Tunnel sozlangan: $(systemctl is-active mirkomil-tunnel.service 2>/dev/null || true)"
+  run systemctl enable itc-tunnel.service
+  if [[ -f /var/lib/itc-host/tunnel/private/tunnel.env ]]; then
+    if [[ "$before" != "$(cat "$unit")" ]]; then run systemctl restart itc-tunnel.service
+    else run systemctl start itc-tunnel.service; fi
+    ok "Tunnel sozlangan: $(systemctl is-active itc-tunnel.service 2>/dev/null || true)"
   else
     ok "Tunnel hali sozlanmagan — panel → Domenlar & SSL bo'limida Cloudflare tokenini kiriting"
   fi

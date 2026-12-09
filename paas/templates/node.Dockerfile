@@ -1,4 +1,4 @@
-# Mirkomil PaaS — Node.js (generated; add your own Dockerfile to override)
+# ITC-HOST PaaS — Node.js (generated; add your own Dockerfile to override)
 # Node {{NODE}}: from the setting, .nvmrc, package.json engines.node or render.yaml (default: LTS)
 FROM node:{{NODE}}-bookworm-slim
 # glibc image (not alpine): prebuilt native modules (prisma, bcrypt, sharp …) just work

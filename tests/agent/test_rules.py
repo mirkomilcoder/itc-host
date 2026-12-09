@@ -1,5 +1,5 @@
-from mirkomil.checks import CheckResult
-from mirkomil.rules import RuleEngine
+from itc_host.checks import CheckResult
+from itc_host.rules import RuleEngine
 
 
 class Store(dict):

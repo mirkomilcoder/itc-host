@@ -1,0 +1,27 @@
+# Managed by ITC-HOST — edits are overwritten by the installer and the updater.
+# The only ITC-HOST component running as root. It accepts a fixed list of
+# validated verbs from the "itc-host" user on /run/itc-host/helper.sock.
+[Unit]
+Description=ITC-HOST root helper (whitelisted privileged actions)
+After=local-fs.target
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=/opt/itc-host/src/agent PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m itc_host helper
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

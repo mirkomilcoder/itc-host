@@ -1,14 +1,14 @@
 import json
 
-from mirkomil.auth import Peer, role_for
-from mirkomil.helper import handle_request
+from itc_host.auth import Peer, role_for
+from itc_host.helper import handle_request
 
 
 def test_roles_from_groups():
     assert role_for(0, ()) == "admin"
     assert role_for(1000, ("sudo",)) == "admin"
-    assert role_for(1001, ("mirkomil-dev",)) == "developer"
-    assert role_for(1002, ("mirkomil-viewer",)) == "viewer"
+    assert role_for(1001, ("itc-host-dev",)) == "developer"
+    assert role_for(1002, ("itc-host-viewer",)) == "viewer"
     assert role_for(1003, ("users",)) == "none"
 
 
@@ -32,7 +32,7 @@ def test_helper_rejects_unknown_verb_and_bad_args():
 
 
 def test_helper_always_answers_even_on_unexpected_errors(monkeypatch):
-    from mirkomil import helper
+    from itc_host import helper
 
     def boom(_args):
         raise RuntimeError("disk on fire")

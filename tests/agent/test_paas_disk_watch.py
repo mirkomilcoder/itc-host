@@ -7,10 +7,10 @@ import sqlite3
 
 import pytest
 
-from mirkomil.api import HttpError
-from mirkomil.paas import api_apps, hooks, watch
-from mirkomil.paas.detect import DetectError, find_root
-from mirkomil.paas.engine import DeployError, git_vars, valid_volume, validate_spec
+from itc_host.api import HttpError
+from itc_host.paas import api_apps, hooks, watch
+from itc_host.paas.detect import DetectError, find_root
+from itc_host.paas.engine import DeployError, git_vars, valid_volume, validate_spec
 
 BASE = {"app": "shop", "repo": "https://github.com/acme/shop", "branch": "main", "deploy_id": "20261202-120000-ab12",
         "domain": "itc-host.uz", "mem_mb": 512, "cpus": 1}

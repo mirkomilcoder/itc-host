@@ -1,11 +1,11 @@
 name: Release
 
-# Every push to main (and every v* tag pushed by hand) → tests, builds the panels, packs the repo +
-# panel/dist + web/dist into mirkomil-server.tar.gz (+ .sha256) and publishes a GitHub release.
-# install.sh and `mirkomil update` download "releases/latest/download/mirkomil-server.tar.gz".
+# Every push to main (and every v* tag pushed by hand) → tests, builds the web panel, packs the repo +
+# web/dist into itc-host.tar.gz (+ .sha256) and publishes a GitHub release.
+# install.sh and `itc-host update` download "releases/latest/download/itc-host.tar.gz".
 #
 # Versions on main bump the patch number of the latest tag automatically (v0.2.0 → v0.2.1 …).
-# A bigger step: push a tag yourself (git tag v0.3.0 && git push origin v0.3.0).
+# A bigger step: write it in .github/next-version (v3.0.0) — or push a tag yourself.
 # No release for one push: put [skip release] in the commit message. Docs-only pushes make no release.
 on:
   push:
@@ -33,30 +33,30 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            panel/package-lock.json
-            web/package-lock.json
+          cache-dependency-path: web/package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
       - name: Lint + test installer
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q shellcheck bats
-          shellcheck -x install.sh bin/mirkomil installer/main.sh installer/uninstall.sh installer/lib/*.sh installer/modules/*.sh
+          shellcheck -x install.sh bin/itc-host installer/main.sh installer/uninstall.sh installer/lib/*.sh installer/modules/*.sh configs/itc/*.sh configs/tailscale/*.sh
           bats tests/bats
       - name: Test agent
         run: pip install pytest==8.3.4 aiohttp==3.11.11 && PYTHONPATH=agent python -m pytest -q tests/agent
-      - name: Build panel
-        working-directory: panel
-        run: npm ci && npm run build
       - name: Build ITC-HOST web panel
         working-directory: web
-        run: npm ci && npm run build
+        run: npm ci && npm run typecheck && npm run build
       - name: Version
         id: ver
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # a big step is announced in .github/next-version (e.g. v3.0.0): used once, while that tag doesn't exist
+          next=$(tr -d ' \n' < .github/next-version 2>/dev/null || true)
+          if [[ "$next" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && ! git rev-parse -q --verify "refs/tags/$next" >/dev/null; then
+            echo "tag=$next" >> "$GITHUB_OUTPUT"; exit 0
           fi
           last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
           last=${last:-v0.0.0}
@@ -69,18 +69,17 @@ jobs:
         if: steps.ver.outputs.skip != '1'
         run: |
           echo "${{ steps.ver.outputs.tag }}" > VERSION
-          mkdir -p out/mirkomil-server
-          git archive HEAD | tar -x -C out/mirkomil-server
-          cp VERSION out/mirkomil-server/VERSION
-          cp -a panel/dist out/mirkomil-server/panel/dist
-          cp -a web/dist out/mirkomil-server/web/dist
-          tar -C out -czf mirkomil-server.tar.gz mirkomil-server
-          sha256sum mirkomil-server.tar.gz > mirkomil-server.tar.gz.sha256
+          mkdir -p out/itc-host
+          git archive HEAD | tar -x -C out/itc-host
+          cp VERSION out/itc-host/VERSION
+          cp -a web/dist out/itc-host/web/dist
+          tar -C out -czf itc-host.tar.gz itc-host
+          sha256sum itc-host.tar.gz > itc-host.tar.gz.sha256
       - name: Publish release
         if: steps.ver.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.ver.outputs.tag }}
         run: |
-          gh release create "$TAG" mirkomil-server.tar.gz mirkomil-server.tar.gz.sha256 \
+          gh release create "$TAG" itc-host.tar.gz itc-host.tar.gz.sha256 \
             --target "$GITHUB_SHA" --title "ITC-HOST $TAG" --generate-notes --latest

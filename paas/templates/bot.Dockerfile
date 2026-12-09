@@ -1,4 +1,4 @@
-# Mirkomil PaaS — Python bot / worker, e.g. aiogram (generated; add your own Dockerfile to override)
+# ITC-HOST PaaS — Python bot / worker, e.g. aiogram (generated; add your own Dockerfile to override)
 # A webhook bot listens on $PORT (published as a site); a polling bot needs no port.
 FROM python:{{PY}}-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1

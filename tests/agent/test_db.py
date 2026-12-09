@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from mirkomil.db import DB
+from itc_host.db import DB
 
 
 def test_samples_history_and_prune(tmp_path):

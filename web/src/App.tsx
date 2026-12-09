@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Activity, AlarmClock, ArrowLeftRight, Bell, BellRing, BookOpen, Boxes, Bot, ChevronsUpDown, Database, FileText, FolderKanban, FolderOpen, Gauge, Globe, History, LayoutGrid, Lock,
   LogOut, Menu, Monitor, Moon, Plus, Rocket, ScrollText, Server, Settings, ShieldCheck, SquareTerminal, Sun, UserCog, UserRound, Users, type LucideIcon,
@@ -7,7 +7,13 @@ import { onSessionLost, post, probeSession, setCsrf, type Perm, type SessionInfo
 import { useBusy, useData } from './data';
 import { startPresence, stopPresence } from './presence';
 import { Link, Logo, navigate, PageBoundary, setThemePref, Skel, usePath, useTheme, type ThemePref } from './ui';
-import Login from './pages/Login';
+import { AuthScreen } from './console/Auth';
+import ConsoleApp from './console/ConsoleApp';
+const AdminApp = lazy(() => import('./console/admin/AdminApp'));
+import { parseRoute } from './console/nav';
+import { usePrefs } from './console/store';
+import { SessionCtx, useSession } from './session';
+export { useSession };
 import { inMiniApp, MiniAppError, miniAppInit, miniAppSignIn } from './miniapp';
 
 const Home_ = lazy(() => import('./pages/Home'));
@@ -42,7 +48,6 @@ const DevTeam = lazy(() => import('./pages/DevPanel').then((m) => ({ default: m.
 const AdminOverview = lazy(() => import('./pages/AdminPanel').then((m) => ({ default: m.AdminOverview })));
 const AdminSecurity = lazy(() => import('./pages/AdminPanel').then((m) => ({ default: m.AdminSecurity })));
 
-export const SessionCtx = createContext<SessionInfo | null>(null);
 
 /** Fade out the HTML loading screen (index.html) once the first real content is on screen. */
 function hideSplash() {
@@ -50,7 +55,6 @@ function hideSplash() {
   if (!el || el.classList.contains('gone')) return;
   setTimeout(() => { el.classList.add('gone'); setTimeout(() => el.remove(), 400); }, 0);
 }
-export const useSession = () => useContext(SessionCtx)!;
 
 type NavItem = [string, string, LucideIcon];
 /** What a staff page needs: a permission, or 'super' = owner and super admins only. */
@@ -101,7 +105,7 @@ const GUIDE = 'https://github.com/mirkomilcoder/itc-host/blob/main/docs/QOLLANMA
 const NO_ACCESS = <div className="empty"><b>Bu bo'limga ruxsatingiz yo'q</b><span>Kerak bo'lsa super admindan huquq so'rang.</span><Link to="/admin">Boshqaruvga</Link></div>;
 
 function route(path: string, admin: boolean, can: (need: Need) => boolean): ReactNode {
-  if (path === '/profile') return <Profile />;
+  if (path === '/profile' || path === '/profile/classic') return <Profile />;
   if (admin && !can(needOf(path))) return NO_ACCESS;
   if (path.startsWith('/projects/')) return <Project path={path.slice(10)} />;
   if (path.startsWith('/project/')) return <ProjectGroup id={path.slice(9).replace(/\D/g, '')} />;
@@ -245,7 +249,7 @@ function Shell({ session, onLogout }: { session: SessionInfo; onLogout: () => vo
 
   // "Nimani joylaymiz?" is a focused full-page step, like the design: no sidebar, a breadcrumb and a way out
   // a project is its own full-screen board (Project.dc.html): its own header and rail, no sidebar
-  if (path.startsWith('/project/') || path === '/profile') {
+  if (path.startsWith('/project/') || path === '/profile' || path === '/profile/classic') {
     return <Suspense fallback={<PageFallback />}><PageBoundary>{route(path, admin, can)}</PageBoundary></Suspense>;
   }
   if (path === '/new') {
@@ -351,11 +355,21 @@ export default function App() {
     onSessionLost(() => setSession(null));
   }, []);
 
+  const path = usePath();
+  const { theme, ui } = usePrefs();
   if (tgErr) return <MiniAppError code={tgErr} />;
   if (session === undefined) return null; // the HTML loading screen is still showing
-  if (!session) return <Login />;
+  if (!session) return <div className={`cx ${theme === 'light' ? 'light' : ''} ${ui !== 'default' ? 'ui-' + ui : ''}`}><AuthScreen /></div>;
   const logout = async () => {
     try { await post('/auth/logout'); } finally { setSession(null); history.replaceState(null, '', '/'); }
   };
-  return <SessionCtx.Provider value={session}><Shell session={session} onLogout={logout} /></SessionCtx.Provider>;
+  // redesigned pages render in the console; everything else (admin tools, terminal, service pages) keeps the classic shell
+  const classic = !parseRoute(path);
+  const adminArea = session.user.role === 'admin' && isAdminPath(path);
+  return (
+    <SessionCtx.Provider value={session}>
+      {adminArea ? <Suspense fallback={null}><AdminApp onLogout={logout} /></Suspense>
+        : classic ? <div className="lg" data-theme={theme}><Shell session={session} onLogout={logout} /></div> : <ConsoleApp onLogout={logout} />}
+    </SessionCtx.Provider>
+  );
 }

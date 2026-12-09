@@ -96,7 +96,7 @@ function NewServiceForm({ kind }: { kind: Kind }) {
   const lim = useSession().user.limits;
   const maxMem = lim?.mem_mb ?? 16384, maxCpu = lim ? lim.cpu_pct / 100 : 16;
   const fits = (p: Plan) => p.mem <= maxMem && p.cpu <= maxCpu + 1e-9;
-  const [repo, setRepo] = useState('');
+  const [repo, setRepo] = useState(() => qs.get('repo') || '');
   const [src, setSrc] = useState<'github' | 'url'>('github');
   const [picked, setPicked] = useState<Repo | null>(null);
   const [name, setName] = useState('');

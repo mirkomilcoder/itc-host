@@ -7,8 +7,8 @@ import time
 
 import pytest
 
-from mirkomil import helper
-from mirkomil.paas import api_apps, engine
+from itc_host import helper
+from itc_host.paas import api_apps, engine
 
 SPEC = {"app": "shop", "repo": "https://github.com/acme/shop", "branch": "main", "deploy_id": "20261208-150000-ab12",
         "by": "ali"}
@@ -69,7 +69,7 @@ def test_cancel_verb_signals_a_live_job(apps, monkeypatch):
     monkeypatch.setattr(helper.subprocess, "run", lambda argv, **k: subprocess.CompletedProcess(argv, 0, "active\n", ""))
     monkeypatch.setattr(helper, "_run", lambda argv, timeout=60: ran.append(argv) or "")
     assert helper.v_app_deploy_cancel({"app": "shop", "deploy_id": SPEC["deploy_id"], "by": "ali"}) == {"state": "cancelling"}
-    assert ran == [["systemctl", "kill", "--kill-whom=main", "--signal=SIGTERM", "mk-deploy-shop-ab12.service"]]
+    assert ran == [["systemctl", "kill", "--kill-whom=main", "--signal=SIGTERM", "itc-deploy-shop-ab12.service"]]
     assert json.loads((d / "cancel.json").read_text())["by"] == "ali"
 
 
@@ -96,7 +96,7 @@ def test_reaper_closes_only_dead_jobs(apps, monkeypatch):
     live = _status(apps, "20261208-150000-1111", "running")
     fresh = _status(apps, "20261208-150500-2222", "running", started=int(time.time()))
     done = _status(apps, "20261208-130000-0000", "success")
-    monkeypatch.setattr(helper, "_active_deploy_units", lambda: {"mk-deploy-shop-1111.service"})
+    monkeypatch.setattr(helper, "_active_deploy_units", lambda: {"itc-deploy-shop-1111.service"})
     assert helper.reap_stale_deploys() == ["shop/20261208-140000-dead"]
     state = lambda d: json.loads((d / "status.json").read_text())["state"]  # noqa: E731
     assert (state(dead), state(live), state(fresh), state(done)) == ("failed", "running", "running", "success")
@@ -150,7 +150,7 @@ def test_no_restart_while_a_deploy_swaps_containers(apps, monkeypatch):
     (apps / "shop" / "current.json").write_text(json.dumps({"container": "mk-shop-old"}))
     ran = []
     monkeypatch.setattr(helper, "_run", lambda argv, timeout=60: ran.append(argv) or "")
-    monkeypatch.setattr(helper, "_active_deploy_units", lambda: {"mk-deploy-shop-ab12.service"})
+    monkeypatch.setattr(helper, "_active_deploy_units", lambda: {"itc-deploy-shop-ab12.service"})
     with pytest.raises(helper.VerbError, match="almashtirmoqda"):
         helper.v_app_control({"app": "shop", "op": "restart"})
     helper.v_app_control({"app": "shop", "op": "stop"})  # stopping is always allowed
@@ -161,13 +161,13 @@ def test_no_restart_while_a_deploy_swaps_containers(apps, monkeypatch):
 
 def test_delete_stops_a_running_deploy_first(apps, monkeypatch):
     calls = []
-    monkeypatch.setattr(helper, "_active_deploy_units", lambda: {"mk-deploy-shop-ab12.service", "mk-deploy-shop-x-cd34.service"})
+    monkeypatch.setattr(helper, "_active_deploy_units", lambda: {"itc-deploy-shop-ab12.service", "itc-deploy-shop-x-cd34.service"})
     monkeypatch.setattr(helper.subprocess, "run", lambda argv, **k: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
     monkeypatch.setattr(engine, "app_containers", lambda app: [])
     monkeypatch.setattr(engine, "load_routes", lambda: {})
     monkeypatch.setattr(helper, "sync_tunnel_quietly", lambda: "off")
-    import mirkomil.cloudflare as cf
+    import itc_host.cloudflare as cf
     monkeypatch.setattr(cf, "forget_app", lambda app: None)
     assert helper.v_app_delete({"app": "shop"}) == "deleted"
-    assert ["systemctl", "stop", "mk-deploy-shop-ab12.service"] in calls
-    assert ["systemctl", "stop", "mk-deploy-shop-x-cd34.service"] not in calls  # another service «shop-x»
+    assert ["systemctl", "stop", "itc-deploy-shop-ab12.service"] in calls
+    assert ["systemctl", "stop", "itc-deploy-shop-x-cd34.service"] not in calls  # another service «shop-x»

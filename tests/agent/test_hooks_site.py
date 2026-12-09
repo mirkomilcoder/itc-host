@@ -5,8 +5,8 @@ import sqlite3
 
 import pytest
 
-from mirkomil.paas import api_apps, hooks
-from mirkomil.paas.detect import DetectError, detect, is_public
+from itc_host.paas import api_apps, hooks
+from itc_host.paas.detect import DetectError, detect, is_public
 
 
 # ---------------------------------------------------------------- "is it a site?" from the code
@@ -176,7 +176,7 @@ def test_signature_check_is_constant_time_and_strict():
 
 
 def test_tunnel_routes_hooks_host():
-    from mirkomil.cloudflare import build_ingress, hosts_of
+    from itc_host.cloudflare import build_ingress, hosts_of
     ing = build_ingress("d.uz", {}, "t.cloudflareaccess.com", "AUD", None)
     hook = next(r for r in ing if r.get("hostname") == "hooks.d.uz")
     assert hook["service"] == "http://localhost:8099" and "access" not in json.dumps(hook)
@@ -202,7 +202,7 @@ def test_push_right_after_another_is_queued_not_failed(env, monkeypatch):
 # ---------------------------------------------------------------- subfolders, Procfile, start.sh, Python version
 
 def test_project_in_a_subfolder_is_found(tmp_path):
-    from mirkomil.paas.detect import find_root
+    from itc_host.paas.detect import find_root
     _repo(tmp_path, {"README.md": "hi", "bot/requirements.txt": "aiogram==3.*\n", "bot/main.py": "dp.start_polling(bot)\n"})
     assert find_root(tmp_path) == ("bot", "loyiha «bot/» papkasida topildi")
     root_ok = _repo(tmp_path / "flat", {"requirements.txt": "flask\n", "app.py": "app = Flask(__name__)\n"})
@@ -210,7 +210,7 @@ def test_project_in_a_subfolder_is_found(tmp_path):
 
 
 def test_two_candidate_subfolders_are_not_guessed(tmp_path):
-    from mirkomil.paas.detect import find_root
+    from itc_host.paas.detect import find_root
     _repo(tmp_path, {"a/requirements.txt": "flask\n", "b/package.json": "{}"})
     with pytest.raises(DetectError, match="«Papka»"):
         find_root(tmp_path)
@@ -233,7 +233,7 @@ def test_start_sh_when_no_procfile(tmp_path):
 
 
 def test_with_commands_runs_web_first_and_all_processes():
-    from mirkomil.paas.engine import with_commands
+    from itc_host.paas.engine import with_commands
     df = "FROM x\nCMD [\"python\", \"main.py\"]\n"
     one = with_commands(df, {"worker": "python main.py"}, "bash")
     assert one.endswith('CMD ["bash", "-c", "exec python main.py"]\n') and one.count("CMD") == 1
@@ -242,7 +242,7 @@ def test_with_commands_runs_web_first_and_all_processes():
 
 
 def test_python_version_and_root_dir_validation(tmp_path):
-    from mirkomil.paas.detect import python_version, valid_root_dir
+    from itc_host.paas.detect import python_version, valid_root_dir
     assert python_version(_repo(tmp_path / "a", {".python-version": "3.12.4\n"})) == "3.12"
     assert python_version(_repo(tmp_path / "b", {"runtime.txt": "python-2.7\n"})) == "3.13"
     for ok in ("", "bot", "apps/web", "my_app.v2"):

@@ -1,0 +1,18 @@
+# Managed by ITC-HOST — edits are overwritten by the updater.
+# Container firewall (/usr/local/sbin/itc-firewall): containers reach the internet and their own
+# network only — not this server, the LAN or the Tailscale network. Before Docker starts at boot,
+# and again after every Docker (re)start (drop-in docker.service.d/50-itc-firewall.conf).
+[Unit]
+Description=ITC-HOST container firewall
+After=ufw.service
+Before=docker.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/itc-firewall apply
+ExecStop=/usr/local/sbin/itc-firewall remove
+
+[Install]
+WantedBy=multi-user.target

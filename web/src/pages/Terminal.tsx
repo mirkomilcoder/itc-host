@@ -4,6 +4,7 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { useSession } from '../App';
+import { ApiError, post } from '../api';
 import { PageHead } from '../ui';
 
 type Conn = 'connecting' | 'open' | 'closed';
@@ -60,20 +61,46 @@ export function ConnChip({ conn }: { conn: Conn }) {
   );
 }
 
+/** The server's own shell asks for the server (Linux) password on every open; the ticket works once. */
+function Unlock({ onTicket }: { onTicket: (t: string) => void }) {
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function go(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pw || busy) return;
+    setBusy(true); setErr('');
+    try { const r = await post<{ ticket: string }>('/api/terminal/unlock', { password: pw }); setPw(''); onTicket(r.ticket); }
+    catch (x) { setPw(''); setErr(x instanceof ApiError && x.status === 429 ? "Juda ko'p urinish. 15 daqiqadan keyin qayta urinib ko'ring." : "Parol noto'g'ri."); }
+    finally { setBusy(false); }
+  }
+  return (
+    <form className="card card-pad term-lock" onSubmit={go} style={{ maxWidth: 420, margin: '40px auto', display: 'grid', gap: 12 }}>
+      <b style={{ fontSize: 17 }}>Server paroli</b>
+      <span className="muted" style={{ fontSize: 13.5 }}>Terminal har safar ochilganda serverdagi foydalanuvchingiz paroli so'raladi. Parol saqlanmaydi.</span>
+      <input className="input" type="password" autoComplete="current-password" autoFocus aria-label="Server paroli" value={pw} maxLength={512} onChange={(e) => setPw(e.target.value)} />
+      {err && <span role="alert" style={{ color: 'var(--err)', fontSize: 13.5 }}>{err}</span>}
+      <button className="btn btn-primary" disabled={!pw || busy}>{busy ? 'Tekshirilmoqda…' : 'Ochish'}</button>
+    </form>
+  );
+}
+
 export default function Terminal() {
   const admin = useSession().user.role === 'admin';
-  return (
-    <TerminalView path="/api/terminal" toolbar={(conn, restart) => (
-      <>
-        <PageHead icon={SquareTerminal} title="Terminal" sub={admin ? "Serverdagi o'z foydalanuvchingiz nomidan shell. sudo Linux parolini so'raydi."
-          : "Shaxsiy muhitingiz: alohida Linux foydalanuvchi, o'z papkangiz, CPU/RAM ulushingiz ichida."}>
-          <ConnChip conn={conn} />
-          <button className="btn" onClick={restart}><RotateCcw size={17} />Yangi sessiya</button>
-        </PageHead>
-        {admin && <div className="notice notice-warn" style={{ fontSize: 14 }}>
-          Ehtiyot bo'ling: tailscaled, ssh va ufw sozlamalarini o'zgartirish serverga kirish yo'lini yopishi mumkin. 30 daqiqa harakatsiz qolsa sessiya yopiladi.
-        </div>}
-      </>
-    )} />
+  const [ticket, setTicket] = useState<string | null>(null);
+  const head = (conn: Conn | null, restart: () => void) => (
+    <>
+      <PageHead icon={SquareTerminal} title="Terminal" sub={admin ? "Serverdagi o'z foydalanuvchingiz nomidan shell. sudo Linux parolini so'raydi."
+        : "Shaxsiy muhitingiz: alohida Linux foydalanuvchi, o'z papkangiz, CPU/RAM ulushingiz ichida."}>
+        {conn && <ConnChip conn={conn} />}
+        {conn && <button className="btn" onClick={restart}><RotateCcw size={17} />Yangi sessiya</button>}
+      </PageHead>
+      {admin && <div className="notice notice-warn" style={{ fontSize: 14 }}>
+        Ehtiyot bo'ling: tailscaled, ssh va ufw sozlamalarini o'zgartirish serverga kirish yo'lini yopishi mumkin. 30 daqiqa harakatsiz qolsa sessiya yopiladi.
+      </div>}
+    </>
   );
+  if (admin && !ticket) return <>{head(null, () => undefined)}<Unlock onTicket={setTicket} /></>;
+  // a new session (restart) needs the password again: the ticket was spent by the first connection
+  return <TerminalView path={admin ? `/api/terminal?ticket=${encodeURIComponent(ticket!)}` : '/api/terminal'} toolbar={(conn, restart) => head(conn, admin ? () => setTicket(null) : restart)} />;
 }

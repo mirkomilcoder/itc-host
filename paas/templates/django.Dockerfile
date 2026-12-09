@@ -1,4 +1,4 @@
-# Mirkomil PaaS — Django (generated; add your own Dockerfile to override)
+# ITC-HOST PaaS — Django (generated; add your own Dockerfile to override)
 FROM python:{{PY}}-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PORT=8000
 WORKDIR /app

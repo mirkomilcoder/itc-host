@@ -1,4 +1,4 @@
-# Mirkomil PaaS — frontend (Vite, React, Vue, Angular …) built into a static site (generated; add your own Dockerfile to override)
+# ITC-HOST PaaS — frontend (Vite, React, Vue, Angular …) built into a static site (generated; add your own Dockerfile to override)
 FROM node:{{NODE}}-bookworm-slim AS build
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false NPM_CONFIG_FUND=false COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 WORKDIR /app

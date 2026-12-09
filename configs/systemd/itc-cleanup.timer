@@ -1,0 +1,11 @@
+# Managed by ITC-HOST — edits are overwritten by the updater.
+[Unit]
+Description=ITC-HOST daily disk cleanup
+
+[Timer]
+OnCalendar=*-*-* 04:30
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

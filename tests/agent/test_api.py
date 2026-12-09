@@ -2,8 +2,8 @@ import asyncio
 
 import pytest
 
-from mirkomil import api as api_mod
-from mirkomil.auth import Peer
+from itc_host import api as api_mod
+from itc_host.auth import Peer
 
 
 class FakeDB:
@@ -37,7 +37,7 @@ async def call(peer, raw: bytes):
     return await api._dispatch(peer, reader)
 
 
-VIEWER = Peer(1000, "v", ("mirkomil-viewer",), "viewer")
+VIEWER = Peer(1000, "v", ("itc-host-viewer",), "viewer")
 NOBODY = Peer(1001, "n", (), "none")
 
 

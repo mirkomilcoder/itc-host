@@ -52,7 +52,7 @@ gw_tls() {
       -subj "/CN=${host:-itc-host}" -addext "subjectAltName=DNS:${host:-itc-host},IP:$(tailscale_ip || echo 127.0.0.1)" \
       -keyout "$dir/key.pem" -out "$dir/cert.pem" >>"$MK_LOG" 2>&1 || die "TLS sertifikat yaratib bo'lmadi"
     changed "TLS: o'z-o'zidan imzolangan sertifikat (brauzer bir marta ogohlantiradi)"
-    info "Haqiqiy sertifikat uchun: login.tailscale.com → DNS → HTTPS Certificates → Enable, keyin: sudo mirkomil repair"
+    info "Haqiqiy sertifikat uchun: login.tailscale.com → DNS → HTTPS Certificates → Enable, keyin: sudo itc-host repair"
   fi
   chown root:"$MK_ADMIN_USER" "$dir"/cert.pem "$dir"/key.pem
   chmod 0640 "$dir"/cert.pem "$dir"/key.pem
@@ -64,6 +64,7 @@ gw_devenv() {
   install -m 0755 -o root -g root "$MK_SRC/configs/itc/itc-devenv.sh" /usr/local/sbin/itc-devenv
   install -m 0755 -o root -g root "$MK_SRC/configs/itc/itc-appshell.sh" /usr/local/sbin/itc-appshell
   install -m 0755 -o root -g root "$MK_SRC/configs/itc/itc-cli.py" /usr/local/bin/itc
+  install -m 0755 -o root -g root "$MK_SRC/configs/itc/itc-update.sh" /usr/local/sbin/itc-update
   getent group itc-devs >/dev/null || run groupadd --system itc-devs
   local rule=/etc/sudoers.d/itc-gateway tmp
   tmp="$(mktemp)"
@@ -103,7 +104,7 @@ module_run() {
   tmp="$(mktemp)"
   {
     printf '# %s\n' "$MK_MANAGED_HEADER"
-    printf '# GitHub: MK_GITHUB_* in %s / %s, then: sudo mirkomil repair\n' "$MK_CONFIG" "$MK_SECRETS"
+    printf '# GitHub: MK_GITHUB_* in %s / %s, then: sudo itc-host repair\n' "$MK_CONFIG" "$MK_SECRETS"
     printf 'ITC_PUBLIC_URL="https://%s:%s"\n' "${host:-$(tailscale_ip || echo localhost)}" "$GW_PORT"
     printf 'ITC_LISTEN="0.0.0.0:%s"\n' "$GW_PORT"
     printf 'ITC_TLS_CERT="%s"\nITC_TLS_KEY="%s"\n' "$GW_ETC/tls/cert.pem" "$GW_ETC/tls/key.pem"
@@ -119,6 +120,9 @@ module_run() {
   fi
   rm -f "$tmp"
 
+  # owner's web terminal: pam_unix password check for the gateway's own user
+  printf '# Managed by ITC-HOST — web terminal password check\nauth    required pam_unix.so\naccount required pam_unix.so\n' >/etc/pam.d/itc-terminal
+  chmod 0644 /etc/pam.d/itc-terminal
   local before; before="$(cat /etc/systemd/system/itc-gateway.service 2>/dev/null || true)"
   install_template "$MK_SRC/configs/systemd/itc-gateway.service.tmpl" /etc/systemd/system/itc-gateway.service
   [[ "$before" == "$(cat /etc/systemd/system/itc-gateway.service)" ]] || units_changed=1

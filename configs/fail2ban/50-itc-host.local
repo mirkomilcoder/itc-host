@@ -1,0 +1,14 @@
+# Managed by ITC-HOST — edits are overwritten by the installer and the updater.
+[DEFAULT]
+backend = systemd
+bantime = 1h
+bantime.increment = true
+bantime.maxtime = 1w
+findtime = 10m
+maxretry = 5
+# localhost and the Tailscale range are trusted
+ignoreip = 127.0.0.1/8 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48
+
+[sshd]
+enabled = true
+mode = aggressive

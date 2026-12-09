@@ -9,8 +9,8 @@ import pytest
 aiohttp = pytest.importorskip("aiohttp")
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from mirkomil.gateway import app as gw  # noqa: E402
-from mirkomil.gateway.config import Config  # noqa: E402
+from itc_host.gateway import app as gw  # noqa: E402
+from itc_host.gateway.config import Config  # noqa: E402
 
 ORIGIN = "https://panel.test:8443"
 
@@ -217,7 +217,7 @@ def test_mcp_tokens_and_endpoint(tmp_path):
 
 
 def test_mcp_tokens_expire_and_cap(tmp_path):
-    from mirkomil.gateway.tokens import Tokens
+    from itc_host.gateway.tokens import Tokens
     import sqlite3
     now = [1_000_000.0]
     t = Tokens(sqlite3.connect(":memory:", isolation_level=None), now=lambda: now[0])

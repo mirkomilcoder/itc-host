@@ -9,8 +9,8 @@ import pytest
 aiohttp = pytest.importorskip("aiohttp")
 from test_gateway_http import ORIGIN, login, run  # noqa: E402
 
-from mirkomil.gateway import app as gw  # noqa: E402
-from mirkomil.gateway.sites import Sites  # noqa: E402
+from itc_host.gateway import app as gw  # noqa: E402
+from itc_host.gateway.sites import Sites  # noqa: E402
 
 PUB = "panel.misol.uz"
 DEVP = "dev.jelair.uz"

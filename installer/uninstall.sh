@@ -1,32 +1,31 @@
 # shellcheck shell=bash
-# Removes Mirkomil's own configuration and tools. Deliberately KEEPS:
-#   - installed packages (Docker, Cockpit, Tailscale, ...) — they may be in use;
+# Removes ITC-HOST's own configuration and tools. Deliberately KEEPS:
+#   - installed packages (Docker, Tailscale, ...) — they may be in use;
 #   - all data (Docker volumes, apps, databases, home directories);
 #   - the firewall enabled (turning it off silently would be unsafe);
-#   - the Tailscale guard (mirkomil-ts-guard.timer, tailscaled drop-in): it may
+#   - the Tailscale guard (itc-ts-guard.timer, tailscaled drop-in): it may
 #     protect the owner's only way in. Remove by hand if really unwanted.
-# The original files we replaced are restored from /var/backups/mirkomil.
+# The original files we replaced are restored from /var/backups/itc-host.
 
 MANAGED_FILES=(
-  /etc/apt/apt.conf.d/52mirkomil-unattended-upgrades
-  /etc/apt/apt.conf.d/21mirkomil-auto-upgrades
-  /etc/systemd/logind.conf.d/50-mirkomil.conf
-  /etc/systemd/journald.conf.d/50-mirkomil.conf
-  /etc/sysctl.d/90-mirkomil.conf
-  /etc/ssh/sshd_config.d/00-mirkomil.conf
-  /etc/fail2ban/jail.d/50-mirkomil.local
-  /etc/cockpit/cockpit.conf
+  /etc/apt/apt.conf.d/52itc-host-unattended-upgrades
+  /etc/apt/apt.conf.d/21itc-host-auto-upgrades
+  /etc/systemd/logind.conf.d/50-itc-host.conf
+  /etc/systemd/journald.conf.d/50-itc-host.conf
+  /etc/sysctl.d/90-itc-host.conf
+  /etc/ssh/sshd_config.d/00-itc-host.conf
+  /etc/fail2ban/jail.d/50-itc-host.local
   /etc/docker/daemon.json
-  /usr/local/bin/mirkomil
-  /etc/systemd/system/mirkomil-guardian.service
-  /etc/systemd/system/mirkomil-helper.service
-  /etc/systemd/system/mirkomil-tunnel.service
-  /etc/tmpfiles.d/mirkomil.conf
+  /usr/local/bin/itc-host
+  /etc/systemd/system/itc-guardian.service
+  /etc/systemd/system/itc-helper.service
+  /etc/systemd/system/itc-tunnel.service
+  /etc/tmpfiles.d/itc-host.conf
 )
 
 uninstall_main() {
-  section "Mirkomil komponentlarini olib tashlash"
-  info "Paketlar, ma'lumotlar va firewall saqlanadi; faqat Mirkomil sozlamalari olib tashlanadi."
+  section "ITC-HOST komponentlarini olib tashlash"
+  info "Paketlar, ma'lumotlar va firewall saqlanadi; faqat ITC-HOST sozlamalari olib tashlanadi."
   if is_interactive && [[ "$MK_NONINTERACTIVE" != 1 ]]; then
     local host ans
     host="$(hostname -s)"
@@ -36,11 +35,11 @@ uninstall_main() {
   fi
 
   local f bak
-  systemctl disable --now mirkomil-guardian.service mirkomil-helper.service mirkomil-tunnel.service >>"$MK_LOG" 2>&1 || true
+  systemctl disable --now itc-guardian.service itc-helper.service itc-tunnel.service >>"$MK_LOG" 2>&1 || true
   for f in "${MANAGED_FILES[@]}"; do
     [[ -e "$f" ]] || continue
     # never delete a file we don't manage (daemon.json has no header: compare content)
-    if grep -q "$MK_MANAGED_HEADER" "$f" 2>/dev/null || cmp -s "$f" "$MK_SRC/configs/docker/daemon.json" || [[ "$f" == /usr/local/bin/mirkomil ]]; then
+    if grep -q "$MK_MANAGED_HEADER" "$f" 2>/dev/null || cmp -s "$f" "$MK_SRC/configs/docker/daemon.json" || [[ "$f" == /usr/local/bin/itc-host ]]; then
       # newest backup by time; names are our own <path>.<timestamp>, so ls output is safe
       # shellcheck disable=SC2012
       bak="$(ls -1t "$MK_BACKUP_DIR$f".* 2>/dev/null | head -n1 || true)"
@@ -56,20 +55,9 @@ uninstall_main() {
     run systemctl unmask "$t" || true
   done
 
-  rm -rf /usr/share/cockpit/mirkomil
-  systemctl daemon-reload >>"$MK_LOG" 2>&1 || true
-  info "Guardian tarixi saqlandi: /var/lib/mirkomil/guardian (kerak bo'lmasa o'chiring)"
-  rm -f /usr/share/cockpit/branding/ubuntu/inter.woff2 /usr/share/cockpit/branding/ubuntu/display.woff2
-  # restore Cockpit's own branding files (see 60-panel.sh: dpkg-divert)
-  for f in branding.css logo.svg; do
-    if dpkg-divert --list "/usr/share/cockpit/branding/ubuntu/$f" | grep -q mirkomil; then
-      rm -f "/usr/share/cockpit/branding/ubuntu/$f"
-      run dpkg-divert --package mirkomil-server --remove --rename "/usr/share/cockpit/branding/ubuntu/$f" || true
-    fi
-  done
   rm -rf "$MK_OPT"
   # installer state files only: Guardian history (a subdirectory) is kept
   find "$MK_STATE" -maxdepth 1 -type f -delete 2>/dev/null || true
   info "Sozlamalar ($MK_ETC) saqlandi — kerak bo'lmasa: sudo rm -rf $MK_ETC"
-  ok "Tayyor. Paketlarni olib tashlash (ixtiyoriy): sudo apt purge tailscale cloudflared cockpit*"
+  ok "Tayyor. Paketlarni olib tashlash (ixtiyoriy): sudo apt purge tailscale cloudflared"
 }

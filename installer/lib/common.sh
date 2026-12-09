@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # shared settings (MK_*, colours) are used by the files that source this one
 # Shared helpers for the ITC Host installer.
-# Sourced by installer/main.sh, the modules, and the `mirkomil` CLI.
+# Sourced by installer/main.sh, the modules, and the `itc-host` CLI.
 #
 # Conventions:
 #   - Every function is idempotent where it changes the system.
@@ -10,15 +10,15 @@
 #   - Secrets are never passed to `run` (it logs the command line);
 #     use `run_quiet_secret` for those.
 
-MK_VERSION="${MK_VERSION:-0.2.0}"
-MK_ETC="/etc/mirkomil"
+MK_VERSION="${MK_VERSION:-$(cat "$(dirname "${BASH_SOURCE[0]}")/../../VERSION" 2>/dev/null || echo v3.0.0-dev)}"
+MK_ETC="/etc/itc-host"
 MK_CONFIG="$MK_ETC/config.env"
 MK_SECRETS="$MK_ETC/secrets.env"
-MK_OPT="/opt/mirkomil"
-MK_STATE="/var/lib/mirkomil"
-MK_BACKUP_DIR="/var/backups/mirkomil"
-MK_LOG="${MK_LOG:-/var/log/mirkomil-install.log}"
-MK_MANAGED_HEADER="Managed by mirkomil-server — edits are overwritten by install.sh"
+MK_OPT="/opt/itc-host"
+MK_STATE="/var/lib/itc-host"
+MK_BACKUP_DIR="/var/backups/itc-host"
+MK_LOG="${MK_LOG:-/var/log/itc-host-install.log}"
+MK_MANAGED_HEADER="Managed by ITC-HOST — edits are overwritten by the installer and the updater."
 
 # Counts real changes made in this run (for the "nothing changed" summary).
 MK_CHANGES=0
@@ -237,32 +237,6 @@ add_apt_repo() {
   fi
 }
 
-# ---------- cockpit ----------
-
-# Write /etc/cockpit/cockpit.conf. ITC Host becomes Cockpit's shell (the
-# page shown after login) only when it is really installed — otherwise login
-# would land on a missing page. Called by 50-cockpit and again by 60-panel.
-cockpit_conf_apply() {
-  local conf=/etc/cockpit/cockpit.conf before
-  if [[ -f /usr/share/cockpit/mirkomil/index.html ]]; then
-    MK_COCKPIT_SHELL_LINE="Shell = /mirkomil/index.html"
-  else
-    MK_COCKPIT_SHELL_LINE="# Shell: Cockpit default (ITC Host is not installed yet)"
-  fi
-  before="$(cat "$conf" 2>/dev/null || true)"
-  install_template "$MK_SRC/configs/cockpit/cockpit.conf.tmpl" "$conf"
-  if [[ "$before" != "$(cat "$conf")" ]] && systemctl is-active -q cockpit.service; then
-    if [[ "${MK_DEFER_COCKPIT_RESTART:-0}" == 1 ]]; then
-      # applied from the panel itself: restart a few seconds later so the
-      # request that triggered it can still be answered
-      run systemd-run --quiet --collect --on-active=8 --unit=mirkomil-cockpit-restart systemctl restart cockpit.service || true
-    else
-      # drops open web sessions only; cockpit.socket keeps listening
-      run systemctl restart cockpit.service
-    fi
-  fi
-  return 0
-}
 
 # ---------- misc ----------
 # NOTE: never use `awk '{...; exit}'` after a pipe here: with `set -o pipefail`

@@ -4,13 +4,13 @@ import json
 
 import pytest
 
-from mirkomil.gateway.groups import Groups
-from mirkomil.gateway.people import People, clean_limits
+from itc_host.gateway.groups import Groups
+from itc_host.gateway.people import People, clean_limits
 
 aiohttp = pytest.importorskip("aiohttp")
 from test_gateway_http import ORIGIN, login, run  # noqa: E402
 
-from mirkomil.gateway import app as gw  # noqa: E402
+from itc_host.gateway import app as gw  # noqa: E402
 
 DEV = 77
 
@@ -119,7 +119,7 @@ def test_developer_share_is_for_all_projects_together(tmp_path):
 
 
 def test_owner_role_covers_everything_in_own_project(tmp_path):
-    from mirkomil.gateway.people import MEMBER_ROLES
+    from itc_host.gateway.people import MEMBER_ROLES
     assert MEMBER_ROLES.index("owner") > MEMBER_ROLES.index("deploy") > MEMBER_ROLES.index("view")
     p = People(tmp_path / "p.db")
     p.add(DEV, "dev1", "Dev", "", "boss")
@@ -286,7 +286,7 @@ def test_old_admin_rows_become_super(tmp_path):
 
 
 def test_presence_online_until_last_tab_closes():
-    from mirkomil.gateway.presence import Presence
+    from itc_host.gateway.presence import Presence
     p = Presence(now=lambda: 100)
     assert p.join(7) is True and p.join(7) is False  # two tabs
     assert p.online() == [7]
@@ -478,7 +478,7 @@ def test_itc_command_socket_maps_linux_user_to_developer(tmp_path, monkeypatch):
 
 
 def test_cron_jobs_only_for_deployers(tmp_path, monkeypatch):
-    from mirkomil.gateway import cron
+    from itc_host.gateway import cron
 
     ran = []
 

@@ -1,0 +1,67 @@
+import { useState } from 'react';
+import { ApiError, get, post, type Database } from '../../api';
+import { useData } from '../../data';
+import { Badge, copyText, Empty, Ic } from '../kit';
+import { useT } from '../i18n';
+import { confirmBox, openModal, showMenu, toast } from '../store';
+
+const KINDS = [['postgres', 'PostgreSQL'], ['mysql', 'MySQL'], ['redis', 'Redis']] as const;
+const state = (d: Database) => (d.state === 'running' ? 'active' : d.state === 'starting' ? 'deploying' : 'stopped');
+
+function Creds({ name }: { name: string }) {
+  const [c, setC] = useState<Record<string, unknown> | null>(null);
+  const [show, setShow] = useState(false);
+  const [err, setErr] = useState('');
+  const load = async () => { try { setC(await get<Record<string, unknown>>(`/api/me/databases/${name}/credentials`)); } catch (e) { setErr(e instanceof Error ? e.message : 'Could not load'); } };
+  if (!c && !err) void load();
+  if (err) return <p className="mut">{err}</p>;
+  if (!c) return <div className="skl" style={{ height: 80 }} />;
+  return (
+    <div style={{ display: 'grid', gap: 10 }}>
+      <p className="mut sm">Hidden by default. Revealing is recorded in the activity log.</p>
+      {Object.entries(c).filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k, v]) => {
+        const secret = /pass|url|secret|dsn/i.test(k);
+        return <div key={k} className="rec"><div className="rf"><small>{k}</small></div><div className="rf grow"><code>{secret && !show ? '••••••••••••' : String(v)}</code></div><button className="btn sm" onClick={() => { void copyText(String(v), `${k} copied`); }}><Ic n="copy" s={13} /> Copy</button></div>;
+      })}
+      <div><button className="btn ghost sm" onClick={() => setShow(!show)}><Ic n={show ? 'eyeoff' : 'eye'} s={14} /> {show ? 'Hide' : 'Reveal'}</button></div>
+    </div>
+  );
+}
+
+function newDb(reload: () => void) {
+  let name = '', kind = 'postgres';
+  openModal({
+    title: 'New database',
+    render: () => <div style={{ display: 'grid', gap: 14 }}>
+      <div className="fld"><label htmlFor="dn">Name</label><input id="dn" className="inp" autoFocus placeholder="shop-db" onChange={(e) => { name = e.target.value; }} /></div>
+      <div className="fld"><label htmlFor="dk">Engine</label><select id="dk" className="inp" onChange={(e) => { kind = e.target.value; }}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div></div>,
+    foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>Cancel</button><button className="btn pri" onClick={async () => {
+      try { await post('/api/me/databases', { name: name.trim(), kind }); close(); reload(); toast(`Created **${name.trim()}**`, 'ok'); } catch (e) { toast(e instanceof ApiError ? e.message : 'Could not create', 'err'); }
+    }}>Create database</button></>,
+  });
+}
+
+export default function Databases() {
+  const t = useT();
+  const d = useData<{ databases: Database[] }>('/api/me/databases', undefined, 20000);
+  const dbs = d.data?.databases || [];
+  const del = async (x: Database) => {
+    if (!(await confirmBox({ title: 'Delete database?', body: `**${x.name}** and all its data will be removed. This cannot be undone.`, ok: 'Delete database', danger: true, type: x.name }))) return;
+    try { await post(`/api/me/databases/${x.name}/delete`); d.reload(); toast(`Deleted **${x.name}**`, 'ok'); } catch (e) { toast(e instanceof Error ? e.message : 'Could not delete', 'err'); }
+  };
+  const menu = (el: Element, x: Database) => showMenu(el, [
+    { l: 'Show credentials', i: 'key', fn: () => openModal({ title: `${x.name} credentials`, render: () => <Creds name={x.name} /> }) },
+    { l: 'Copy host', i: 'copy', fn: () => { void copyText(`${x.host}:${x.port}`, 'Host copied'); } }, '-',
+    { l: 'Delete database', i: 'trash', danger: true, fn: () => { void del(x); } },
+  ], { right: true });
+  return (
+    <div className="wrap"><div className="phd"><div style={{ flex: 1 }}><h1>{t('Databases')}</h1><p className="sub">{t('Every database across your projects. Credentials stay masked until you reveal them.')}</p></div><button className="btn pri" onClick={() => newDb(d.reload)}><Ic n="plus" /> {t('New database')}</button></div>
+      {!d.data ? <div className="skl" style={{ height: 180 }} /> : dbs.length ? (
+        <div className="card scroll"><table className="tb"><thead><tr><th>Database</th><th>Status</th><th>Attached to</th><th className="num">Memory</th><th /></tr></thead><tbody>
+          {dbs.map((x) => <tr key={x.name} className="clk" onClick={(e) => menu(e.currentTarget, x)}><td><div className="row"><Ic n="db" /><div><b>{x.name}</b><div className="dim sm">{x.kind}</div></div></div></td><td><Badge s={state(x)} /></td>
+            <td className="mut">{x.attached.length ? x.attached.join(', ') : '—'}</td><td className="num">{x.mem_mb} MB</td><td><button className="ib sm" aria-label="Database actions" onClick={(e) => { e.stopPropagation(); menu(e.currentTarget, x); }}><Ic n="more" /></button></td></tr>)}
+        </tbody></table></div>
+      ) : <div className="card"><Empty i="db" t="No databases yet" p="Add PostgreSQL, MySQL or Redis. It joins the private network and gets a connection string you can reference from services."><button className="btn pri" onClick={() => newDb(d.reload)}>New database</button></Empty></div>}
+    </div>
+  );
+}

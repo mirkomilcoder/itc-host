@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # ITC Host — bootstrap installer.
 #
-#   curl -fsSL https://raw.githubusercontent.com/mirkomilcoder/server/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/mirkomilcoder/itc-host/main/install.sh | sudo bash
 #
 # What this small script does:
 #   1. checks it runs as root;
 #   2. gets the full source: from this checkout if run locally, otherwise a
 #      tarball from GitHub over HTTPS (optionally pinned with MK_REF and
 #      verified with MK_SHA256);
-#   3. places it in /opt/mirkomil/src and runs installer/main.sh with your arguments.
+#   3. places it in /opt/itc-host/src and runs installer/main.sh with your arguments.
 set -Eeuo pipefail
 
-REPO="${MK_REPO:-mirkomilcoder/server}"
+REPO="${MK_REPO:-mirkomilcoder/itc-host}"
 # Default: latest GitHub release (includes the prebuilt panel). MK_REF=<branch|tag> pins a source tarball.
 REF="${MK_REF:-}"
-DEST=/opt/mirkomil/src
+DEST=/opt/itc-host/src
 
 if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
   echo "Root huquqi kerak. Shunday ishga tushiring: curl -fsSL ... | sudo bash" >&2
@@ -34,7 +34,7 @@ fetch_release() {
   if [[ -n "$REF" ]]; then
     url="https://codeload.github.com/${REPO}/tar.gz/${REF}"
   else
-    url="https://github.com/${REPO}/releases/latest/download/mirkomil-server.tar.gz"
+    url="https://github.com/${REPO}/releases/latest/download/itc-host.tar.gz"
   fi
   echo "Yuklab olinmoqda: ${url}"
   # explicit "|| return": set -e is not active inside `if ! fetch_release`
@@ -52,7 +52,7 @@ fetch_release() {
 # Replace $DEST atomically-ish with the given tree (root-owned, not world-writable).
 install_tree() {
   local from="$1"
-  mkdir -p /opt/mirkomil
+  mkdir -p /opt/itc-host
   rm -rf "$DEST.new"
   mkdir -p "$DEST.new"
   tar -C "$from" --exclude=./.git --exclude=./panel/node_modules -cf - . | tar -C "$DEST.new" -xf -

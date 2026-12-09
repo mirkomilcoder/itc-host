@@ -17,7 +17,7 @@ jobs:
       - name: Install tools
         run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck bats
       - name: shellcheck
-        run: shellcheck -x install.sh bin/mirkomil installer/main.sh installer/uninstall.sh installer/lib/*.sh installer/modules/*.sh
+        run: shellcheck -x install.sh bin/itc-host installer/main.sh installer/uninstall.sh installer/lib/*.sh installer/modules/*.sh configs/itc/*.sh configs/tailscale/*.sh
       - name: bats
         run: bats tests/bats
 
@@ -31,24 +31,6 @@ jobs:
           python-version: '3.13'
       - run: pip install pytest==8.3.4 aiohttp==3.11.11
       - run: PYTHONPATH=agent python -m pytest -q tests/agent
-
-  panel:
-    name: Panel (typecheck, tests, build)
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: panel
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: panel/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
 
   web:
     name: ITC-HOST web panel (typecheck, build)
