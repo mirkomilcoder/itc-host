@@ -1,17 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { AlertTriangle, Copy, Gauge, Layers, Pencil, Plus, Settings, Trash2 } from 'lucide-react';
 import { post, type App, type Database, type Group } from '../api';
 import { useSession } from '../App';
-import { ago, useData } from '../data';
-import { Card, Empty, ErrorBox, Modal, navigate, setThemePref, SkelRows, useTheme, useCopy } from '../ui';
+import { useData } from '../data';
+import { Card, Empty, ErrorBox, Modal, navigate, setThemePref, SkelRows, useTheme } from '../ui';
 import { errText, MoveDialog } from './groups';
 import ProjectCanvas from './ProjectCanvas';
-import { ProjectLogs, ProjectMetrics } from './ProjectViews';
+import { Activity, Logs, Observe, Settings } from './project/ProjectPages';
 import AddPalette from './project/AddPalette';
 import { Rail, TopBar } from './project/Chrome';
 import { Ic } from '../console/kit';
 import '../pvx.css';
-import { memText, planOf } from '../plans';
 
 const Project = lazy(() => import('./Project'));
 
@@ -75,111 +73,10 @@ function MoveExisting({ env, envName, apps, onClose, onDone }: { env: number; en
   );
 }
 
-type SetSec = 'general' | 'services' | 'envs' | 'danger';
-const SET_NAV: [SetSec, string, typeof Settings][] = [
-  ['general', 'Umumiy', Settings], ['services', 'Servislar va resurslar', Gauge], ['envs', 'Muhitlar', Layers], ['danger', 'Xavfli zona', AlertTriangle],
-];
 
 /** Railway-style project settings: a short menu on the left, one plain section at a time on the right. */
-function ProjectSettings({ g, apps, onChanged, onAddEnv, onMove }: { g: Group; apps: App[]; onChanged: () => void; onAddEnv: () => void; onMove: (a: App) => void }) {
-  const [sec, setSec] = useState<SetSec>('general');
-  const [name, setName] = useState(g.name);
-  const [dialog, setDialog] = useState<null | { id: number; name: string }>(null);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [copied, copy] = useCopy(1200);
-  useEffect(() => setName(g.name), [g.name]);
-  async function run(fn: () => Promise<unknown>, ok?: string) {
-    setBusy(true); setMsg(null);
-    try { await fn(); onChanged(); if (ok) setMsg({ ok: true, text: ok }); } catch (x) { setMsg({ ok: false, text: errText(x) }); } finally { setBusy(false); }
-  }
-  const services = g.envs.reduce((n, e) => n + e.apps.length, 0);
-  const mine = apps.filter((a) => g.envs.some((e) => e.apps.includes(a.name)));
-  const resMem = mine.reduce((s, a) => s + a.mem_mb, 0), resCpu = mine.reduce((s, a) => s + a.cpus, 0);
-  return (
-    <div className="ps">
-      <h1 className="ps-title">Loyiha sozlamalari</h1>
-      <div className="ps-grid">
-        <nav className="ps-nav" aria-label="Sozlamalar bo'limlari">
-          {SET_NAV.map(([k, l, I]) => <button key={k} aria-current={sec === k ? 'page' : undefined} className={k === 'danger' ? 'danger' : ''} onClick={() => { setSec(k); setMsg(null); }}><I size={17} strokeWidth={1.8} />{l}</button>)}
-        </nav>
-        <div className="ps-body">
-          {msg && <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'}`} role="status">{msg.text}</div>}
-          {sec === 'general' && (
-            <section className="ps-sec" aria-label="Loyiha ma'lumoti">
-              <h2>Loyiha ma'lumoti</h2>
-              <div className="ps-field">
-                <label htmlFor="ps-name">Nomi</label>
-                <input id="ps-name" className="input" maxLength={40} value={name} disabled={!g.can_manage} onChange={(e) => setName(e.target.value)} />
-                <span className="hint">Faqat panelda ko'rinadi — servislar manzili o'zgarmaydi.</span>
-              </div>
-              <div className="ps-field">
-                <label>Loyiha ID</label>
-                <div className="ps-copy"><span className="mono">{g.id}</span>
-                  <button className="icon-btn sm" aria-label="Nusxalash" onClick={() => copy(String(g.id))}>{copied ? '✓' : <Copy size={14} />}</button></div>
-              </div>
-              <div className="ps-field"><label>Yaratgan</label><span>@{g.created_login} · {ago(g.created_at)}</span></div>
-              {g.can_manage && <div><button className="btn btn-primary" disabled={busy || !name.trim() || name.trim() === g.name}
-                onClick={() => run(() => post(`/api/projects/${g.id}`, { name: name.trim() }), 'Nomi saqlandi')}>{busy ? 'Saqlanmoqda…' : 'Saqlash'}</button></div>}
-            </section>
-          )}
-          {sec === 'services' && (
-            <section className="ps-sec" aria-label="Servislar va resurslar">
-              <h2>Servislar va resurslar</h2>
-              <p className="hint" style={{ margin: 0 }}>Har bir servis o'z resurs rejasini oladi; rejalar egasining umumiy ulushidan ayiriladi. Rejani servis → Sozlamalar → Resurs rejasi bo'limida o'zgartirasiz.</p>
-              <div className="ps-table">
-                {mine.length === 0 ? <Empty title="Servis yo'q" /> : mine.map((a) => {
-                  const plan = planOf(a.mem_mb, a.cpus);
-                  return (
-                    <div key={a.name} className="ps-row">
-                      <b className="truncate">{a.name}</b>
-                      <span>{plan ? plan.name : 'Maxsus'}</span>
-                      <span className="mono dim">{memText(a.mem_mb)} · {a.cpus} CPU</span>
-                      {g.can_manage && (a.my_role ?? 'owner') === 'owner' ? <button className="btn btn-sm" onClick={() => onMove(a)}>Ko'chirish</button> : <span />}
-                    </div>
-                  );
-                })}
-                {mine.length > 0 && <div className="ps-row ps-total"><b>Jami</b><span>{mine.length} ta servis</span><span className="mono">{memText(resMem)} · {+resCpu.toFixed(2)} CPU</span><span /></div>}
-              </div>
-            </section>
-          )}
-          {sec === 'envs' && (
-            <section className="ps-sec" aria-label="Muhitlar">
-              <div className="dp-between"><h2>Muhitlar</h2>{g.can_manage && <button className="btn btn-sm" onClick={onAddEnv}><Plus size={15} />Muhit qo'shish</button>}</div>
-              <p className="hint" style={{ margin: 0 }}>Masalan Production va Staging. Har muhitning o'z servislari bor.</p>
-              <div className="ps-table">
-                {g.envs.map((e) => (
-                  <div key={e.id} className="ps-row ps-env">
-                    <b className="truncate">{e.name}</b><span className="dim">{e.apps.length} ta servis</span>
-                    {g.can_manage ? <span className="ps-acts">
-                      <button className="icon-btn" aria-label={`${e.name} nomini o'zgartirish`} onClick={() => setDialog({ id: e.id, name: e.name })}><Pencil size={15} /></button>
-                      <button className="icon-btn" aria-label={`${e.name} muhitini o'chirish`} disabled={busy || g.envs.length < 2}
-                        onClick={() => confirm(`"${e.name}" muhiti o'chirilsinmi? Undagi servislar o'chmaydi — guruhlanmagan bo'lib qoladi.`) && run(() => post(`/api/projects/${g.id}/envs/${e.id}/delete`))}><Trash2 size={15} /></button>
-                    </span> : <span />}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-          {sec === 'danger' && (
-            <section className="ps-sec ps-danger" aria-label="Xavfli zona">
-              <h2>Xavfli zona</h2>
-              <div className="ps-dz">
-                <div><b>Loyihani o'chirish</b><span className="hint" style={{ display: 'block' }}>Loyiha va muhitlari o'chadi. {services} ta servis ishlashda davom etadi va guruhlanmagan servislarga o'tadi.</span></div>
-                <button className="btn btn-danger" disabled={busy || !g.can_manage}
-                  onClick={() => confirm(`"${g.name}" loyihasi o'chirilsinmi? Servislar o'chmaydi.`) && run(async () => { await post(`/api/projects/${g.id}/delete`); navigate('/'); })}><Trash2 size={16} />O'chirish</button>
-              </div>
-            </section>
-          )}
-        </div>
-      </div>
-      {dialog && <NameDialog title="Muhit nomini o'zgartirish" label="Muhit nomi" initial={dialog.name} action="Saqlash" onClose={() => setDialog(null)}
-        onSave={async (n) => { await post(`/api/projects/${g.id}/envs/${dialog.id}`, { name: n }); setDialog(null); onChanged(); }} />}
-    </div>
-  );
-}
 
-type View = 'canvas' | 'metrics' | 'logs' | 'settings';
+type View = 'canvas' | 'metrics' | 'logs' | 'activity' | 'settings';
 
 /** "Mavjud bazani qo'shish": put a database already on the server onto this environment's board. */
 function MoveDb({ env, envName, here, onClose, onDone }: { env: number; envName: string; here: string[]; onClose: () => void; onDone: () => void }) {
@@ -226,6 +123,7 @@ export default function ProjectGroup({ id }: { id: string }) {
     history.replaceState(null, '', `/project/${id}${v ? `?s=${encodeURIComponent(v)}` : ''}`);
   };
   const svcName = svc?.split('/')[0] ?? null;
+  const openSvc = (path: string) => { setView('canvas'); setSvc(path); };
   // the panel slides out before it goes away
   const [leaving, setLeaving] = useState(false);
   const closeSvc = () => { setLeaving(true); window.setTimeout(() => { setLeaving(false); setSvc(null); }, 180); };
@@ -238,7 +136,7 @@ export default function ProjectGroup({ id }: { id: string }) {
   const inEnv = env ? all.filter((a) => env.apps.includes(a.name)) : [];
   const movable = env ? all.filter((a) => !env.apps.includes(a.name) && (a.my_role ?? 'owner') === 'owner' && a.mine !== false) : [];
 
-  const RAIL: [View, string, string][] = [['canvas', 'net', 'Arxitektura'], ['metrics', 'chart', 'Metrikalar'], ['logs', 'term', 'Loglar'], ['settings', 'gear', 'Loyiha sozlamalari']];
+  const RAIL: [View, string, string][] = [['canvas', 'net', 'Arxitektura'], ['metrics', 'chart', 'Metrikalar'], ['logs', 'term', 'Loglar'], ['activity', 'history', 'Faollik'], ['settings', 'gear', 'Loyiha sozlamalari']];
   const prod = !!env && /^prod/i.test(env.name);
 
   return (
@@ -257,9 +155,13 @@ export default function ProjectGroup({ id }: { id: string }) {
           {g.error && !p ? (
             <div className="pv-pad"><ErrorBox error={g.error === 'project' ? 'Loyiha topilmadi' : g.error} onRetry={g.reload} /><button className="btn" onClick={() => navigate('/')}>Loyihalarga qaytish</button></div>
           ) : !p || !env ? <div className="pv-pad"><Card><SkelRows n={3} /></Card></div>
-            : view === 'settings' ? <div className="pv-pad pv-wide"><ProjectSettings g={p} apps={all} onChanged={reload} onAddEnv={() => setDialog('env')} onMove={setMoving} /></div>
-            : view === 'metrics' ? <ProjectMetrics apps={inEnv} />
-            : view === 'logs' ? <ProjectLogs apps={inEnv} />
+            : view !== 'canvas' ? (
+              <div className={`cx cx-in${theme === 'light' ? ' light' : ''}`}>
+                {view === 'metrics' ? <Observe p={p} env={env} apps={inEnv} onOpen={openSvc} />
+                  : view === 'logs' ? <Logs p={p} env={env} apps={inEnv} />
+                  : view === 'activity' ? <Activity p={p} apps={inEnv} />
+                  : <Settings g={p} apps={all} onChanged={reload} onAddEnv={() => setDialog('env')} onMove={setMoving} onOpen={openSvc} />}
+              </div>)
             : <>
               <ProjectCanvas pid={p.id} envId={env.id} apps={inEnv} dbNames={env.dbs || []} onAdd={p.can_manage ? (k) => { setAddAt(k); setDialog('add'); } : null}
                 selected={svcName} onSelect={(n) => (n ? setSvc(n) : svcName && closeSvc())} />
