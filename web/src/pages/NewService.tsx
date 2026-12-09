@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Github, Plus, Trash2 } from 'lucide-react';
-import { post, type Group } from '../api';
+import { get, post, type Group } from '../api';
 import { useData } from '../data';
 import { navigate } from '../ui';
 import { useSession } from '../App';
@@ -112,6 +112,16 @@ function NewServiceForm({ kind }: { kind: Kind }) {
   const [auto, setAuto] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  // opened with ?repo=https://github.com/owner/name: that repo is already chosen, never asked again
+  useEffect(() => {
+    const m = (qs.get('repo') || '').match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/);
+    if (!m) return;
+    get<{ repos: Repo[] }>('/api/me/github/repos').then((d) => {
+      const r = d.repos.find((x) => x.full_name.toLowerCase() === m[1].toLowerCase());
+      if (r) { setPicked(r); setBranch(r.branch); setName((n) => n || guess(r.full_name)); } else setSrc('url');
+    }).catch(() => setSrc('url'));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const guess = (r: string) => r.replace(/\/+$/, '').split('/').pop()?.replace(/\.git$/, '').toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^[^a-z]+/, '').slice(0, 32) || '';
 

@@ -1,6 +1,8 @@
 /** "New" — the command-palette style creator: GitHub repo, template, database, empty project. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { post, type Group } from '../api';
+import { post, type App, type Group } from '../api';
+import { useSession } from '../session';
+import { nameFor, quickDeploy } from '../pages/NewPicker';
 import { useData } from '../data';
 import { navigate } from '../ui';
 import { Ic } from './kit';
@@ -24,6 +26,11 @@ export function NewProjectPalette() {
   const [busy, setBusy] = useState(false);
   const inp = useRef<HTMLInputElement>(null);
   const repos = useData<{ repos: Repo[]; ready?: boolean }>(st && pane === 'repo' ? '/api/me/github/repos' : null);
+  // one click deploys: name, type, port and domain are worked out by the server; a project is made for it
+  const apps = useData<{ apps: App[] }>(st && pane === 'repo' ? '/api/v1/apps' : null);
+  const groups = useData<{ projects: Group[] }>(st && st.pid ? '/api/projects' : null);
+  const small = !!useSession().user.limits;
+  const [deploying, setDeploying] = useState('');
   const close = () => { newProjectOpen.set(null); setPane('root'); setQ(''); setSel(0); };
   useEffect(() => { if (st) setTimeout(() => inp.current?.focus(), 0); }, [st, pane]);
 
@@ -42,10 +49,22 @@ export function NewProjectPalette() {
   const pick = (i: number) => {
     const o = opts[i]; if (!o || o.dis) return;
     if (pane === 'root') { setPane(o.k as Pane); setQ(''); setSel(0); return; }
-    if (pane === 'repo') { close(); navigate(`/new/web?repo=${encodeURIComponent('https://github.com/' + o.k)}${pid ? `&pid=${pid}` : ''}`); return; }
+    if (pane === 'repo') { void deployRepo(o.k); return; }
     if (pane === 'db') { close(); navigate(`/new/db-${o.k}${pid ? `?pid=${pid}` : ''}`); return; }
     if (pane === 'template') { close(); const t = TEMPLATES.find((x) => x.id === o.k)!; navigate(templateUrl(t, pid)); }
   };
+  async function deployRepo(full: string) {
+    const r = repos.data?.repos.find((x) => x.full_name === full);
+    if (!r || deploying) return;
+    setDeploying(full);
+    const taken = new Set((apps.data?.apps || []).map((a) => a.name));
+    const env = (pid && groups.data?.projects.find((g) => g.id === pid)?.envs[0]?.id) || 0;
+    try {
+      await quickDeploy(r.private ? `git@github.com:${full}.git` : `https://github.com/${full}`, nameFor(full, taken), r.branch, r.private ? full : null, small, env);
+      close(); toast(`Deploying **${full.split('/')[1]}** — type, port and domain are detected automatically`, 'ok');
+    } catch (e) { toast(e instanceof Error ? e.message : 'Could not start the deploy', 'err'); }
+    finally { setDeploying(''); }
+  }
   const create = async () => {
     const name = q.trim();
     if (!name || busy) return;
@@ -70,8 +89,9 @@ export function NewProjectPalette() {
             <div className="list" role="listbox">
               {pane === 'repo' && repos.data && repos.data.ready === false && <div className="ao" style={{ fontSize: 14, color: 'var(--tx3)' }}><Ic n="github" s={17} /><span>Connect GitHub to list your repositories</span><a className="btn sm" href="/auth/github/connect?back=%2F" style={{ marginLeft: 'auto' }}>Connect</a></div>}
               {pane === 'repo' && !repos.data && !repos.error && <div className="ao"><span className="spin" /><span>Loading repositories…</span></div>}
+              {pane === 'repo' && deploying && <div className="ao"><span className="spin" /><span>Deploying {deploying}…</span></div>}
               {opts.map((o, i) => (
-                <button key={o.k} className={`ao ${i === sel ? 'act' : ''}`} disabled={o.dis} role="option" aria-selected={i === sel} onMouseMove={() => setSel(i)} onClick={() => pick(i)}>
+                <button key={o.k} className={`ao ${i === sel ? 'act' : ''}`} disabled={o.dis || !!deploying} role="option" aria-selected={i === sel} onMouseMove={() => setSel(i)} onClick={() => pick(i)}>
                   <Ic n={o.i} s={19} /><span>{o.l}</span>{o.s && <small>{o.s}</small>}{o.sub && <span className="chev"><Ic n="chev" s={16} /></span>}
                 </button>
               ))}
