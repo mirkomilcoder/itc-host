@@ -278,7 +278,7 @@ inst "$cfg/itc/itc-firewall.sh" /usr/local/sbin/itc-firewall 0755
 inst "$cfg/itc/itc-update.sh" /usr/local/sbin/itc-update 0755
 inst "$cfg/itc/itc-cli.py" /usr/local/bin/itc 0755
 inst "$cfg/tailscale/itc-ts-guard.sh" /usr/local/sbin/itc-ts-guard 0755
-ln -sfn "$OPT/src/bin/itc-host" /usr/local/bin/itc-host
+rm -f /usr/local/bin/itc-host; inst "$src/bin/itc-host" /usr/local/bin/itc-host 0755   # a real file: a symlink into the tree breaks if the mode is lost
 
 # units (the gateway's from its template, with the admin user it already runs as)
 for u in itc-guardian.service itc-helper.service itc-tunnel.service itc-firewall.service itc-cleanup.service itc-cleanup.timer; do
