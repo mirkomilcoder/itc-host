@@ -348,7 +348,7 @@ export default function App() {
     start().then((s) => {
       if (s) {
         setCsrf(s.csrf);
-        try { if (s.user.avatar) localStorage.setItem('itc_avatar', s.user.avatar); } catch { /* private mode */ }
+        try { if (s.user.avatar) localStorage.setItem('itc_avatar', s.user.avatar); localStorage.setItem('itc_name', s.user.name || s.user.login); } catch { /* private mode */ }
         if (s.user.site?.home) hideSplash();
       } else hideSplash();
       setSession(s);

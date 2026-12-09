@@ -14,14 +14,14 @@ import { shortcutsSheet } from '../Palette';
 const TABS: [string, string, string, string][] = [
   ['profile', 'Profile', 'users', 'Who you are on ITC-HOST.'], ['appearance', 'Appearance', 'sun', 'Theme, interface, density and language.'],
   ['notifications', 'Notifications', 'bell', 'What Telegram tells you about.'], ['devices', 'Devices', 'server', 'Where you are signed in.'],
-  ['tokens', 'API tokens', 'key', 'Tokens for scripts and the MCP server.'], ['mcp', 'MCP', 'zap', 'Let AI assistants work with your projects.'],
+  ['mcp', 'API & MCP', 'key', 'Tokens for scripts, CI and AI assistants.'],
   ['github', 'GitHub', 'github', 'Repository access for deploys.'], ['workspace', 'Workspace', 'layers', 'Your limits and defaults.'],
 ];
 
 function Profile() {
   const u = useSession().user;
   return <>
-    <div className="scard"><div className="row w" style={{ gap: 16 }}><span className="bigav sm"><Av u={u} sz={64} /></span><div style={{ flex: 1 }}><b>Your avatar</b><p className="mut sm">It comes from your GitHub account, so it matches everywhere you work.</p></div><a className="btn" href="https://github.com/settings/profile" target="_blank" rel="noopener noreferrer"><Ic n="github" s={15} /> Change on GitHub</a></div></div>
+    <div className="scard"><div className="row w" style={{ gap: 16 }}><span className="bigav sm"><Av u={u} sz={52} /></span><div style={{ flex: 1 }}><b>Your avatar</b><p className="mut sm">It comes from your GitHub account, so it matches everywhere you work.</p></div><a className="btn" href="https://github.com/settings/profile" target="_blank" rel="noopener noreferrer"><Ic n="github" s={15} /> Change on GitHub</a></div></div>
     <div className="scard"><div className="g2"><div className="fld"><label>Display name</label><div className="inp ro">{u.name || u.login}</div><span className="hint">From GitHub.</span></div><div className="fld"><label>Username</label><div className="inp ro"><Ic n="lock" s={14} /> {u.login}</div><span className="hint">Same as your GitHub login. Can't be changed here.</span></div></div>
       <div className="fld" style={{ marginTop: 14 }}><label>Role</label><div className="inp ro">{u.role === 'admin' ? 'Administrator' : 'Developer'}</div></div></div>
     <div className="scard danger"><div className="row w" style={{ gap: 16 }}><span className="snic" style={{ background: 'var(--errs)', color: 'var(--err)' }}><Ic n="logout" s={18} /></span><div style={{ flex: 1 }}><b>Sign out</b><p className="mut sm">Ends the session on this device.</p></div><button className="btn danger" onClick={() => logout()}>Sign out</button></div></div>
@@ -102,13 +102,14 @@ function Tokens({ showUrl = false }: { showUrl?: boolean }) {
   const t = d.data;
   const cfg = `{\n  "mcpServers": {\n    "itc-host": {\n      "url": "${t.url}",\n      "headers": { "Authorization": "Bearer <token>" }\n    }\n  }\n}`;
   return <>
-    {showUrl && <div className="scard mcphero"><div className="row" style={{ gap: 14, alignItems: 'flex-start' }}><span className="mcpic"><Ic n="zap" s={20} /></span><div style={{ flex: 1 }}><b>ITC-HOST MCP server</b><p className="mut sm" style={{ marginTop: 3 }}>Let AI assistants like Claude, Cursor or VS Code see your projects, read logs and, if the token allows it, deploy.</p></div></div>
-      <div className="fld" style={{ marginTop: 14 }}><label>Server URL</label><div className="row" style={{ gap: 8 }}><code className="mcode" style={{ flex: 1 }}>{t.url}</code><button className="btn" onClick={() => { void copyText(t.url, 'URL copied'); }}><Ic n="copy" s={15} /> Copy</button></div></div>
-      <div className="fld" style={{ marginTop: 14 }}><label>Config file</label><pre className="mpre">{cfg}</pre><div><button className="btn ghost sm" onClick={() => { void copyText(cfg, 'Config copied'); }}><Ic n="copy" s={14} /> Copy config</button></div></div></div>}
     <div className="scard"><div className="row w" style={{ gap: 12, marginBottom: 12 }}><b style={{ flex: 1 }}>{t.tokens.length} active token{t.tokens.length === 1 ? '' : 's'}</b><button className="btn pri sm" onClick={() => newToken(t, d.reload)}><Ic n="plus" s={14} /> New token</button></div>
       {t.tokens.length ? <div className="mlist">{t.tokens.map((x) => <div key={x.id} className="mcl"><span className="mclic"><Ic n="key" s={15} /></span><div style={{ flex: 1 }}><b>{x.name}</b><p>{SCOPE[x.scope] || x.scope} · …{x.hint} · {x.last_used ? 'used ' + ago(x.last_used) : 'never used'} · expires {new Date(x.expires_at * 1000).toLocaleDateString()}</p></div>
         <button className="btn ghost sm" onClick={async () => { if (!(await confirmBox({ title: 'Revoke token?', body: `Anything using **${x.name}** stops working now.`, ok: 'Revoke token', danger: true }))) return; try { await post(`/api/me/mcp-tokens/${x.id}/revoke`); d.reload(); toast(`Revoked **${x.name}**`, 'ok'); } catch { toast('Could not revoke', 'err'); } }}>Revoke</button></div>)}</div>
         : <Empty i="key" t="No tokens yet" p="Create one for a script, CI job or AI assistant." />}</div>
+    {showUrl && <div className="scard mcphero"><div className="mcpgrid">
+      <div><div className="row" style={{ gap: 14, alignItems: 'flex-start' }}><span className="mcpic"><Ic n="zap" s={20} /></span><div style={{ flex: 1 }}><b>ITC-HOST MCP server</b><p className="mut sm" style={{ marginTop: 3 }}>Claude, Cursor or VS Code see your projects and read logs; with a deploy token they can also deploy. Scripts and CI use the same tokens with the API.</p></div></div>
+        <div className="fld" style={{ marginTop: 14 }}><label>Server URL</label><div className="row" style={{ gap: 8 }}><code className="mcode" style={{ flex: 1 }}>{t.url}</code><button className="btn" onClick={() => { void copyText(t.url, 'URL copied'); }}><Ic n="copy" s={15} /> Copy</button></div></div></div>
+      <div className="fld"><div className="row w"><label style={{ flex: 1 }}>Config file</label><button className="btn ghost sm" onClick={() => { void copyText(cfg, 'Config copied'); }}><Ic n="copy" s={14} /> Copy config</button></div><pre className="mpre">{cfg}</pre></div></div></div>}
   </>;
 }
 
@@ -139,15 +140,15 @@ export default function Account() {
   const t = useT();
   const u = useSession().user;
   const k = useRoute()?.tab || 'profile';
-  const cur = TABS.find((x) => x[0] === k) || TABS[0];
+  const cur = TABS.find((x) => x[0] === (k === 'tokens' ? 'mcp' : k)) || TABS[0]; // /profile/tokens is the same page now
   const projects = useData<{ projects: unknown[] }>('/api/projects');
   const apps = useData<{ apps: unknown[] }>('/api/v1/apps');
   const sess = useData<{ sessions: unknown[] }>('/api/me/sessions');
-  const body = { profile: <Profile />, appearance: <Appearance />, notifications: <Notifications />, devices: <Devices />, tokens: <Tokens />, mcp: <Tokens showUrl />, github: <GitHub />, workspace: <Workspace /> }[cur[0]];
+  const body = { profile: <Profile />, appearance: <Appearance />, notifications: <Notifications />, devices: <Devices />, mcp: <Tokens showUrl />, github: <GitHub />, workspace: <Workspace /> }[cur[0]];
   return (
     <div className="acx">
       <header className="achero">
-        <span className="bigav"><Av u={u} sz={84} /></span>
+        <span className="bigav"><Av u={u} sz={60} /></span>
         <div className="achi">
           <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}><h1>{u.name || u.login}</h1>
             <span className={`tag ${u.role === 'admin' ? 'ac' : ''}`}><Ic n={u.role === 'admin' ? 'shield' : 'term'} s={12} /> {u.owner ? t('Owner') : u.role === 'admin' ? t('Administrator') : t('Developer')}</span></div>
