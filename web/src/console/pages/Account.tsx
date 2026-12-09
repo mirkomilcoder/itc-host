@@ -130,16 +130,41 @@ function Workspace() {
     <p className="mut sm" style={{ marginTop: 12 }}>Need more? Ask your administrator.</p><div style={{ marginTop: 10 }}><button className="btn sm" onClick={() => go('usage')}>See usage</button></div></div>;
 }
 
+/** One number in the header: projects, services, devices. */
+function Stat({ i, n, l, onClick }: { i: string; n: number | undefined; l: string; onClick: () => void }) {
+  return <button className="acst" onClick={onClick}><span className="acsti"><Ic n={i} s={17} /></span><span><b>{n ?? '–'}</b><small>{l}</small></span></button>;
+}
+
 export default function Account() {
   const t = useT();
   const u = useSession().user;
   const k = useRoute()?.tab || 'profile';
   const cur = TABS.find((x) => x[0] === k) || TABS[0];
+  const projects = useData<{ projects: unknown[] }>('/api/projects');
+  const apps = useData<{ apps: unknown[] }>('/api/v1/apps');
+  const sess = useData<{ sessions: unknown[] }>('/api/me/sessions');
   const body = { profile: <Profile />, appearance: <Appearance />, notifications: <Notifications />, devices: <Devices />, tokens: <Tokens />, mcp: <Tokens showUrl />, github: <GitHub />, workspace: <Workspace /> }[cur[0]];
   return (
-    <div className="sfull smin"><div className="achd"><Av u={u} sz={44} /><div><h1>{t('Account settings')}</h1><p>{u.name || u.login} · @{u.login}</p></div></div>
-      <div className="slay"><nav className="snav" aria-label="Settings">{TABS.map(([v, l, i]) => <button key={v} className={`sni ${cur[0] === v ? 'on' : ''}`} aria-current={cur[0] === v ? 'page' : undefined} onClick={() => go('account', { tab: v })}><Ic n={i} s={16} /><span>{t(l)}</span></button>)}</nav>
-        <div className="scontent"><div className="fadein" key={cur[0]}><div className="shead"><h2>{t(cur[1])}</h2><p>{cur[3]}</p></div><div className="sbody">{body}</div></div></div></div>
+    <div className="acx">
+      <header className="achero">
+        <span className="bigav"><Av u={u} sz={84} /></span>
+        <div className="achi">
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}><h1>{u.name || u.login}</h1>
+            <span className={`tag ${u.role === 'admin' ? 'ac' : ''}`}><Ic n={u.role === 'admin' ? 'shield' : 'term'} s={12} /> {u.owner ? t('Owner') : u.role === 'admin' ? t('Administrator') : t('Developer')}</span></div>
+          <p>@{u.login} · {t('Account settings')}</p>
+        </div>
+        <div className="acsts">
+          <Stat i="layers" n={projects.data?.projects.length} l={t('Projects')} onClick={() => go('projects')} />
+          <Stat i="box" n={apps.data?.apps.length} l={t('Services')} onClick={() => go('projects')} />
+          <Stat i="server" n={sess.data?.sessions.length} l={t('Devices')} onClick={() => go('account', { tab: 'devices' })} />
+        </div>
+      </header>
+      <div className="aclay">
+        <nav className="acnav" aria-label="Settings">{TABS.map(([v, l, i, d]) => (
+          <button key={v} className={`acni ${cur[0] === v ? 'on' : ''}`} aria-current={cur[0] === v ? 'page' : undefined} onClick={() => go('account', { tab: v })}>
+            <span className="snic"><Ic n={i} s={17} /></span><span><b>{t(l)}</b><small>{t(d)}</small></span></button>))}</nav>
+        <main className="acmain"><div className="fadein" key={cur[0]}><div className="achead"><h2>{t(cur[1])}</h2><p>{t(cur[3])}</p></div><div className="sbody">{body}</div></div></main>
+      </div>
     </div>
   );
 }
