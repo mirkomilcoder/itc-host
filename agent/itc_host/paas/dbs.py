@@ -1,12 +1,12 @@
-"""Managed databases: one-click PostgreSQL / Redis containers (runs as root via the helper).
+"""Managed databases: one-click PostgreSQL / MongoDB / Redis containers (runs as root via the helper).
 
     container  mk-db-<name>          its own app networks only — no host port, ever
     volume     mk-db-<name>-data     survives restarts/upgrades; deleted only on explicit request
-    secrets    /var/lib/itc-host/dbs/<name>/private/      root 0700 dir (password, pg.env, redis.conf)
+    secrets    /var/lib/itc-host/dbs/<name>/private/      root 0700 dir (password, pg.env, mongo.env, redis.conf)
     meta       /var/lib/itc-host/dbs/<name>/meta.json     root:itc-host 0640 (no secrets)
 
 Attaching a database to an app writes DATABASE_URL / REDIS_URL into the
-app's root-only env file; the password never travels to the browser.
+app's root-only env file (MONGODB_URI for MongoDB); the password never travels to the browser.
 """
 
 from __future__ import annotations
@@ -30,7 +30,14 @@ DB_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}[a-z0-9]$")
 KINDS: dict[str, dict[str, Any]] = {
     "postgres": {"image": "postgres:17.6-alpine", "port": 5432, "var": "DATABASE_URL"},
     "redis": {"image": "redis:7.4.6-alpine", "port": 6379, "var": "REDIS_URL"},
+    "mongodb": {"image": "mongo:8.0", "port": 27017, "var": "MONGODB_URI", "min_mb": 256},
 }
+KIND_ERR = "tur: postgres, mongodb yoki redis"
+
+
+def mongo_cache_gb(mem_mb: int) -> str:
+    """WiredTiger's cache inside the container's limit (its default, half of the host's RAM, would OOM)."""
+    return f"{max(0.25, round((int(mem_mb) - 256) / 2048, 2)):.2f}"
 
 HARDENING = ["--security-opt", "no-new-privileges:true", "--cap-drop", "NET_RAW", "--cap-drop", "MKNOD",
              "--cap-drop", "AUDIT_WRITE", "--cap-drop", "SETFCAP", "--pids-limit", "512",
@@ -93,6 +100,8 @@ def url(name: str) -> str:
     host, port = container(name), KINDS[meta["kind"]]["port"]
     if meta["kind"] == "postgres":
         return f"postgresql://{s['user']}:{s['password']}@{host}:{port}/{s['db']}"
+    if meta["kind"] == "mongodb":
+        return f"mongodb://{s['user']}:{s['password']}@{host}:{port}/{s['db']}?authSource=admin"
     # explicit "default" user: with an empty username ("redis://:pw@") some clients
     # (redis-cli 7) send AUTH "" pw and get WRONGPASS
     return f"redis://default:{s['password']}@{host}:{port}/0"
@@ -101,9 +110,10 @@ def url(name: str) -> str:
 def create(name: str, kind: str, mem_mb: int, by: str) -> dict[str, Any]:
     _check(name)
     if kind not in KINDS:
-        raise DeployError("tur: postgres yoki redis")
-    if not 64 <= int(mem_mb) <= 8192:
-        raise DeployError("RAM: 64–8192 MB")
+        raise DeployError(KIND_ERR)
+    low = KINDS[kind].get("min_mb", 64)
+    if not low <= int(mem_mb) <= 8192:
+        raise DeployError(f"RAM: {low}–8192 MB")
     if (_dir(name) / "meta.json").exists():
         raise DeployError("bu nomli baza allaqachon bor")
     k = KINDS[kind]
@@ -129,6 +139,15 @@ def create(name: str, kind: str, mem_mb: int, by: str) -> dict[str, Any]:
         with os.fdopen(fd, "w") as f:
             f.write(f"POSTGRES_USER={sec['user']}\nPOSTGRES_DB={sec['db']}\nPOSTGRES_PASSWORD={sec['password']}\n")
         argv += ["--env-file", str(envf), "-v", f"{vname}:/var/lib/postgresql/data", k["image"]]
+    elif kind == "mongodb":
+        # the image's entrypoint makes the root user from these on the first start; env-file keeps them off argv
+        envf = priv / "mongo.env"
+        fd = os.open(envf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(f"MONGO_INITDB_ROOT_USERNAME={sec['user']}\nMONGO_INITDB_ROOT_PASSWORD={sec['password']}\n"
+                    f"MONGO_INITDB_DATABASE={sec['db']}\n")
+        argv += ["--env-file", str(envf), "-v", f"{vname}:/data/db", k["image"],
+                 "mongod", "--bind_ip_all", "--wiredTigerCacheSizeGB", mongo_cache_gb(mem_mb)]
     else:
         # redis: password via a root-only config file mounted read-only
         conf = priv / "redis.conf"
@@ -199,7 +218,7 @@ def credentials(name: str) -> dict[str, Any]:
     s = _secret(name)
     out = {"kind": meta["kind"], "host": container(name), "port": KINDS[meta["kind"]]["port"],
            "password": s["password"], "url": url(name), "var": KINDS[meta["kind"]]["var"]}
-    if meta["kind"] == "postgres":
+    if meta["kind"] in ("postgres", "mongodb"):
         out |= {"user": s["user"], "database": s["db"]}
     else:
         out |= {"user": "default", "database": "0"}
@@ -211,7 +230,7 @@ OUT_MAX = 200_000   # bytes of output shown
 
 
 def query(name: str, text: str) -> dict[str, Any]:
-    """Run SQL (Postgres) or commands (Redis) inside the database's own container, as its own user —
+    """Run SQL (Postgres), mongosh JavaScript (MongoDB) or commands (Redis) inside the database's own container, as its own user —
     it reaches only this database. Text goes in on stdin, so nothing lands on the process list."""
     _check(name)
     if not text.strip() or len(text) > QUERY_MAX:
@@ -224,6 +243,13 @@ def query(name: str, text: str) -> dict[str, Any]:
         s = _secret(name)
         argv = ["docker", "exec", "-i", container(name), "psql", "-X", "-v", "ON_ERROR_STOP=1", "--pset", "pager=off",
                 "-U", s["user"], "-d", s["db"]]
+    elif meta["kind"] == "mongodb":
+        # mongosh reads the script on stdin; it logs in from the container's own env first,
+        # so the password is on no command line (ours or the container's)
+        text = ('db.getSiblingDB("admin").auth(process.env.MONGO_INITDB_ROOT_USERNAME, '
+                'process.env.MONGO_INITDB_ROOT_PASSWORD);\n'
+                'db = db.getSiblingDB(process.env.MONGO_INITDB_DATABASE);\n' + text)
+        argv = ["docker", "exec", "-i", container(name), "mongosh", "--quiet", "--norc"]
     else:
         # the password comes from the config file inside the container, never from our argv
         argv = ["docker", "exec", "-i", container(name), "sh", "-c",

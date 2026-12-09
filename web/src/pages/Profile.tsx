@@ -11,7 +11,7 @@ import { ConnectNotice, connectUrl } from './GitHubRepos';
 interface MySession { created: number; last_seen: number; ip: string; ua: string; current: boolean }
 
 export const ACTION: Record<string, string> = {
-  login: 'Panelga kirdi', 'login.denied': 'Kirish rad etildi', 'terminal.open': 'Terminal ochdi', 'profile.logout_others': 'Boshqa qurilmalardan chiqdi',
+  login: 'Panelga kirdi', 'login.mcp': 'MCP bilan kirdi', 'login.denied': 'Kirish rad etildi', 'terminal.open': 'Terminal ochdi', 'profile.logout_others': 'Boshqa qurilmalardan chiqdi',
   'api.deploy': 'Deploy qildi', 'api.control': 'Ilovani boshqardi', 'api.rollback': 'Orqaga qaytardi', 'api.apps': 'Loyiha yaratdi', 'api.env': "O'zgaruvchilarni o'zgartirdi",
   'dev.add': "Dasturchi qo'shdi", 'dev.update': 'Dasturchini sozladi', 'dev.remove': "Dasturchini o'chirdi", 'project.share': 'Loyiha ulashdi',
   'admin.add': "Admin qo'shdi", 'admin.remove': 'Adminni olib tashladi', 'github.connect': "GitHub'ni uladi", 'github.disconnect': "GitHub'ni uzdi",
@@ -76,7 +76,7 @@ export default function Profile() {
   const go = (id: string) => { setAt(id); document.getElementById(`ac-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
   return (
-    <div className="ac">
+    <div className="ac-shell">
       <aside className="ac-side">
         <Link to="/" className="brand"><Logo size={38} /><b>ITC-<span>HOST</span></b></Link>
         <Link to="/" className="nav-item"><ArrowLeft size={18} strokeWidth={1.8} />Loyihalarga qaytish</Link>

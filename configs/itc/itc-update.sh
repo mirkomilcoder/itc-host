@@ -27,11 +27,22 @@ for a in "$@"; do
   esac
 done
 
+latest_tag() {
+  # 1) the web redirect github.com/…/releases/latest → …/releases/tag/vX.Y.Z (no API rate limit)
+  local loc
+  loc="$(curl -fsSI --max-time 30 -o /dev/null -w '%{redirect_url}' "https://github.com/$REPO/releases/latest" 2>/dev/null)" || loc=""
+  if [[ "$loc" =~ /releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then echo "${BASH_REMATCH[1]}"; return; fi
+  # 2) the API (60 requests an hour per IP without a token; 403 when that is used up)
+  curl -fsSL --max-time 30 -H 'Accept: application/vnd.github+json' -H 'User-Agent: itc-host-updater' \
+       "https://api.github.com/repos/$REPO/releases/latest" | jq -r '.tag_name // empty'
+}
 if [[ -z "$want" ]]; then
-  want="$(curl -fsSL --max-time 30 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/releases/latest" \
-          | jq -r '.tag_name // empty')" || true
+  want="$(latest_tag)" || true
 fi
-[[ "$want" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "GitHub'dan versiyani olib bo'lmadi (internet?)" >&2; exit 1; }
+[[ "$want" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  echo "GitHub'dan so'nggi versiyani aniqlab bo'lmadi (GitHub cheklovi yoki tarmoq)." >&2
+  echo "Aniq versiya bilan urinib ko'ring: sudo itc-update vX.Y.Z  (ro'yxat: https://github.com/$REPO/releases)" >&2
+  exit 1; }
 
 if ((check)); then
   if [[ "$want" == "$cur" ]]; then echo "Eng so'nggi versiya o'rnatilgan: $cur"; exit 0; fi

@@ -6,7 +6,7 @@ import { ago, useData } from '../data';
 import { Card, Empty, ErrorBox, PageHead, SkelRows } from '../ui';
 
 const LABEL: Record<string, string> = {
-  login: 'Panelga kirdi', 'login.denied': 'Kirish rad etildi', 'dev.add': "Dasturchi qo'shdi", 'dev.update': 'Dasturchini sozladi',
+  login: 'Panelga kirdi', 'login.mcp': 'MCP bilan kirdi', 'login.denied': 'Kirish rad etildi', 'dev.add': "Dasturchi qo'shdi", 'dev.update': 'Dasturchini sozladi',
   'dev.remove': "Dasturchini o'chirdi", 'project.share': 'Loyiha ruxsatini o\'zgartirdi', 'api.deploy': 'Deploy', 'api.control': 'Boshqaruv',
   'api.rollback': 'Orqaga qaytardi', 'api.apps': 'Loyiha yaratdi', 'api.env': "O'zgaruvchilarni o'zgartirdi",
 };

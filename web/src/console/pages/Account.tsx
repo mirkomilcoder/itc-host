@@ -71,13 +71,15 @@ interface Sess { created: number; last_seen: number; ip: string; ua: string; cur
 function Devices() {
   const d = useData<{ sessions: Sess[] }>('/api/me/sessions', undefined, 30000);
   const ss = d.data?.sessions || [];
+  const mcp = (useData<{ tokens: Tok[] }>('/api/me/mcp-tokens', undefined, 30000).data?.tokens || []).filter((t) => t.last_used);
   return <>
     <div className="scard">{!d.data ? <div className="skl" style={{ height: 100 }} /> : ss.map((s, i) => <div key={i} className="mcl"><span className="mclic"><Ic n={/iphone|android|mobile/i.test(s.ua) ? 'zap' : 'server'} s={16} /></span><div style={{ flex: 1 }}><b>{s.ua || 'Unknown browser'}{s.current && <span className="tag ac" style={{ marginLeft: 8 }}>This device</span>}</b><p>{s.ip} · active {ago(s.last_seen)} · signed in {ago(s.created)}</p></div></div>)}</div>
+    {mcp.length > 0 && <div className="scard">{mcp.map((t) => <div key={t.id} className="mcl"><span className="mclic"><Ic n="key" s={16} /></span><div style={{ flex: 1 }}><b>{t.last_client || 'MCP client'}<span className="tag" style={{ marginLeft: 8 }}>MCP bilan</span></b><p>{t.last_ip || '—'} · token «{t.name}» · active {ago(t.last_used!)}</p></div></div>)}</div>}
     {ss.length > 1 && <div className="scard danger"><div className="row w" style={{ gap: 16 }}><div style={{ flex: 1 }}><b>Sign out other devices</b><p className="mut sm">Keeps only this browser signed in.</p></div><button className="btn danger" onClick={async () => { if (!(await confirmBox({ title: 'Sign out other devices?', body: 'Every other session ends now.', ok: 'Sign out others', danger: true }))) return; try { await post('/api/me/sessions/end-others', {}); d.reload(); toast('Signed out other devices', 'ok'); } catch { toast('Could not sign out other devices', 'err'); } }}>Sign out others</button></div></div>}
   </>;
 }
 
-interface Tok { id: number; name: string; hint: string; scope: string; created_at: number; expires_at: number; last_used: number | null }
+interface Tok { id: number; name: string; hint: string; scope: string; created_at: number; expires_at: number; last_used: number | null; last_ip?: string | null; last_client?: string | null }
 interface Toks { tokens: Tok[]; scopes: string[]; days: number[]; url: string }
 const SCOPE: Record<string, string> = { read: 'Read projects and logs', deploy: 'Read, deploy and restart', write: 'Everything, including variables' };
 function newToken(t: Toks, reload: () => void) {

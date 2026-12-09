@@ -23,7 +23,7 @@ export const MENU: Item[] = [
   ['/admin/notify', 'Bildirishnomalar', 'bell', 'bot', 'Tizim'], ['/admin/system', 'Tizim', 'gear', 'super'],
 ];
 const MOVED: Record<string, string> = { '/admin/users': '/admin/developers', '/admin/bot': '/admin/notify' };
-export const TAILNET_PAGES = ['/admin/files', '/admin/logs', '/admin/terminal'];
+export const TAILNET_PAGES = ['/admin/files', '/admin/logs'];
 
 const Pages: Record<string, ReturnType<typeof lazy>> = {
   '/admin': lazy(() => import('./Overview')),

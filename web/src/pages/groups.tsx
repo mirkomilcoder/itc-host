@@ -23,6 +23,7 @@ export const KINDS: Record<Kind, { icon: LucideIcon; label: string; caps: string
 };
 export const DB_KINDS: [string, LucideIcon, string, string][] = [
   ['postgres', Database, 'Postgres', "Relyatsion baza. Django va FastAPI loyihalari uchun asosiy tanlov."],
+  ['mongodb', Database, 'MongoDB', "Hujjatli (NoSQL) baza: JSON ko'rinishidagi ma'lumotlar, Node va Python loyihalari uchun."],
   ['redis', KeyRound, 'Key Value (Redis)', "Kesh, navbat yoki bot holatini saqlash uchun tezkor xotira."],
 ];
 
@@ -53,40 +54,6 @@ export const GROUP_ERR: Record<string, string> = {
 export const errText = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return GROUP_ERR[m] || m; };
 
 /** Render's "Create a project": a name and the first environment. */
-export function CreateProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (g: Group) => void }) {
-  const [name, setName] = useState('');
-  const [env, setEnv] = useState('Production');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true); setErr(null);
-    try { onCreated((await post<{ project: Group }>('/api/projects', { name, env })).project); }
-    catch (x) { setErr(errText(x)); } finally { setBusy(false); }
-  }
-  return (
-    <Modal title="Loyiha yaratish" onClose={onClose}>
-      <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <p className="muted" style={{ margin: '-8px 0 0' }}>Loyihalar servislaringizni bir joyga to'playdi — sayt, API, bot va bazalarni muhitlar bo'yicha boshqarish osonlashadi.</p>
-        <div className="field">
-          <label htmlFor="cp-name">Loyiha nomi</label>
-          <input id="cp-name" className="input" autoFocus maxLength={40} placeholder="masalan: Milano kafe" value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="cp-env">Muhit nomi</label>
-          <span className="hint" style={{ marginTop: -4 }}>Boshlang'ich muhit. Keyin istalgan vaqt yangi muhit qo'shishingiz mumkin.</span>
-          <input id="cp-env" className="input" maxLength={40} value={env} onChange={(e) => setEnv(e.target.value)} />
-        </div>
-        {err && <div className="notice notice-bad" role="alert">{err}</div>}
-        <div style={{ display: 'flex', gap: 10, justifyContent: 'space-between' }}>
-          <button type="button" className="btn" onClick={onClose}>Bekor qilish</button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !name.trim() || !env.trim()}>{busy ? 'Yaratilmoqda…' : 'Loyiha yaratish'}</button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 /** Move a service into an environment of a project the user manages, or out of every project. */
 export function MoveDialog({ app, groups, current, onClose, onMoved }: { app: string; groups: Group[]; current: number | null; onClose: () => void; onMoved: () => void }) {
   const targets = groups.filter((g) => g.can_manage).flatMap((g) => g.envs.map((e) => ({ id: e.id, label: `${g.name} / ${e.name}` })));

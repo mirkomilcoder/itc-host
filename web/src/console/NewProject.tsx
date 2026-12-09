@@ -6,7 +6,7 @@ import { nameFor, quickDeploy } from '../pages/NewPicker';
 import { useData } from '../data';
 import { Ic } from './kit';
 import { go, goProject } from './nav';
-import { createDatabase, TEMPLATES } from './templates';
+import { createDatabase, TEMPLATES, type DbKind } from './templates';
 import { openTemplate } from './pages/Templates';
 import { toast } from './store';
 import { tiny } from './tiny';
@@ -39,7 +39,7 @@ export function NewProjectPalette() {
     if (pane === 'root') return ([['repo', 'GitHub Repository', 'github', true], ['db', 'Database', 'db', true], ['template', 'Template', 'layers', true], ['empty', 'Empty Project', 'plus', false]] as const)
       .filter((o) => o[1].toLowerCase().includes(s)).map(([k, l, i, sub]) => ({ k, l, i, sub }));
     if (pane === 'repo') return (repos.data?.repos || []).filter((r) => r.full_name.toLowerCase().includes(s)).slice(0, 30).map((r) => ({ k: r.full_name, l: r.full_name, i: 'github', s: r.private ? 'private' : r.branch }));
-    if (pane === 'db') return ([['postgres', 'PostgreSQL'], ['redis', 'Redis'], ] as const).filter((o) => o[1].toLowerCase().includes(s)).map(([k, l]) => ({ k, l, i: 'db' }));
+    if (pane === 'db') return ([['postgres', 'PostgreSQL'], ['mongodb', 'MongoDB'], ['redis', 'Redis']] as const).filter((o) => o[1].toLowerCase().includes(s)).map(([k, l]) => ({ k, l, i: 'db' }));
     if (pane === 'template') return TEMPLATES.filter((t) => t.n.toLowerCase().includes(s)).map((t) => ({ k: t.id, l: t.n, i: t.i }));
     return [];
   }, [pane, q, repos.data]);
@@ -50,11 +50,11 @@ export function NewProjectPalette() {
     const o = opts[i]; if (!o || o.dis) return;
     if (pane === 'root') { setPane(o.k as Pane); setQ(''); setSel(0); return; }
     if (pane === 'repo') { void deployRepo(o.k); return; }
-    if (pane === 'db') { void makeDb(o.k as 'postgres' | 'redis', o.l); return; }
+    if (pane === 'db') { void makeDb(o.k as DbKind, o.l); return; }
     if (pane === 'template') { const t = TEMPLATES.find((x) => x.id === o.k)!; close(); openTemplate(t, envOf() || undefined); }
   };
   const envOf = () => (pid && groups.data?.projects.find((g) => g.id === pid)?.envs[0]?.id) || 0;
-  async function makeDb(kind: 'postgres' | 'redis', label: string) {
+  async function makeDb(kind: DbKind, label: string) {
     if (deploying) return;
     setDeploying(kind);
     try { const g = await createDatabase(kind, envOf()); close(); toast(`**${label}** is starting`, 'ok'); if (g) goProject(g); }

@@ -436,5 +436,5 @@
 .cx.cx-in .lnk{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}
 .cx.cx-in .lnk:hover{color:var(--acc);text-decoration:underline;text-underline-offset:3px}
 .cx.cx-in .flipy{transform:scaleY(-1)}
-/* the classic app's .lg .ac (full-height shell) collides with the activity tone class */
+/* activity rows: block layout inside the project pages */
 .cx.cx-in .tev{display:block;min-height:0;flex-wrap:nowrap;background:none;color:inherit}

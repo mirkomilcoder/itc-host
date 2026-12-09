@@ -57,7 +57,7 @@ export const ERR: Record<string, string> = {
 export const errText = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return ERR[m] || m; };
 
 export const ACTION: Record<string, string> = {
-  login: 'panelga kirdi', 'login.denied': "kira olmadi (ruxsat yo'q)", 'api.deploy': 'deploy qildi', 'api.apps': 'servis yaratdi', 'api.rollback': 'orqaga qaytardi',
+  login: 'panelga kirdi', 'login.mcp': 'MCP bilan kirdi', 'login.denied': "kira olmadi (ruxsat yo'q)", 'api.deploy': 'deploy qildi', 'api.apps': 'servis yaratdi', 'api.rollback': 'orqaga qaytardi',
   'api.control': 'servisni boshqardi', 'api.env': "o'zgaruvchilarni o'zgartirdi", 'dev.add': "dasturchi qo'shdi", 'dev.update': 'dasturchini sozladi', 'dev.remove': "dasturchini o'chirdi",
   'project.share': 'ruxsat berdi', 'project.create': 'loyiha yaratdi', 'db.create': 'baza yaratdi', 'db.credentials': "baza parolini ko'rdi", 'db.delete': "bazani o'chirdi",
   'security.session_end': 'sessiyani tugatdi', 'security.end_all': 'hamma sessiyalarni tugatdi', 'terminal.open': 'terminal ochdi', 'terminal.unlock': 'terminal parolini kiritdi',

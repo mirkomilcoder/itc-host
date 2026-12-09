@@ -21,7 +21,8 @@ const DB_ERR: Record<string, string> = {
 };
 export const dbErr = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return DB_ERR[m] || m; };
 export const DB_NAME_PATTERN = '[a-z][a-z0-9\\-]{1,30}[a-z0-9]';
-export const kindLabel = (k: string) => (k === 'redis' ? 'Redis' : k === 'postgres' ? 'PostgreSQL' : k);
+export const dbVar = (k: string) => (k === 'redis' ? 'REDIS_URL' : k === 'mongodb' ? 'MONGODB_URI' : 'DATABASE_URL');
+export const kindLabel = (k: string) => (k === 'redis' ? 'Redis' : k === 'postgres' ? 'PostgreSQL' : k === 'mongodb' ? 'MongoDB' : k);
 
 function CopyBtn({ text }: { text: string }) {
   const [ok, copy] = useCopy();
@@ -82,7 +83,7 @@ export function DbConnect({ db }: { db: Database }) {
       )}
       <div className="db-note">
         Baza faqat server ichidan ochiq: servislaringiz <span className="mono">{db.host}:{db.port}</span> orqali ulanadi, internetdan esa ulanib bo'lmaydi.
-        Servisga ulasangiz, <span className="mono">{pg ? 'DATABASE_URL' : 'REDIS_URL'}</span> o'zi qo'shiladi. Kodda: <span className="mono">{`os.environ["${pg ? 'DATABASE_URL' : 'REDIS_URL'}"]`}</span> yoki <span className="mono">{`process.env.${pg ? 'DATABASE_URL' : 'REDIS_URL'}`}</span>.
+        Servisga ulasangiz, <span className="mono">{dbVar(db.kind)}</span> o'zi qo'shiladi. Kodda: <span className="mono">{`os.environ["${dbVar(db.kind)}"]`}</span> yoki <span className="mono">{`process.env.${dbVar(db.kind)}`}</span>.
       </div>
     </div>
   );
@@ -90,6 +91,7 @@ export function DbConnect({ db }: { db: Database }) {
 
 const SAMPLES: Record<string, [string, string][]> = {
   postgres: [['Jadvallar', '\\dt+'], ['Hajmi', "SELECT pg_size_pretty(pg_database_size(current_database()));"], ['Ulanishlar', 'SELECT pid, state, query_start, left(query, 60) FROM pg_stat_activity WHERE datname = current_database();'], ['Versiya', 'SELECT version();']],
+  mongodb: [['Kolleksiyalar', 'db.getCollectionNames()'], ['Hajmi', 'db.stats()'], ['Birinchi 20 ta', 'db.getCollection(db.getCollectionNames()[0] || "test").find().limit(20).toArray()'], ['Versiya', 'db.version()']],
   redis: [['Kalitlar soni', 'DBSIZE'], ['Kalitlar (100)', 'SCAN 0 COUNT 100'], ['Xotira', 'INFO memory'], ['Ma\'lumot', 'INFO keyspace']],
 };
 
@@ -109,10 +111,10 @@ export function DbConsole({ db }: { db: Database }) {
   const pg = db.kind !== 'redis';
   return (
     <div className="svp-card db-console">
-      <div className="svp-card-h">{pg ? 'SQL konsol' : 'Redis konsol'}</div>
+      <div className="svp-card-h">{db.kind === 'mongodb' ? 'MongoDB konsol (mongosh)' : pg ? 'SQL konsol' : 'Redis konsol'}</div>
       <div className="db-console-body">
         <div className="chips">{(SAMPLES[db.kind] || SAMPLES.postgres).map(([l, q]) => <button key={l} type="button" onClick={() => { setText(q); run(q); }}>{l}</button>)}</div>
-        <textarea className="input mono" rows={4} spellCheck={false} value={text} placeholder={pg ? 'SELECT * FROM users LIMIT 20;' : 'GET mykey'}
+        <textarea className="input mono" rows={4} spellCheck={false} value={text} placeholder={db.kind === 'mongodb' ? 'db.users.find().limit(20).toArray()' : pg ? 'SELECT * FROM users LIMIT 20;' : 'GET mykey'}
           aria-label="So'rov" onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } }} />
         <div className="db-console-bar">

@@ -12,7 +12,7 @@ import { DpHead, Meter, Pill } from './DevPanel';
 import Team from './Team';
 
 const ACTION: Record<string, string> = {
-  login: 'panelga kirdi', 'login.denied': 'kira olmadi (ruxsat yo\'q)', 'api.deploy': 'deploy qildi', 'api.apps': 'servis yaratdi', 'api.rollback': 'orqaga qaytardi',
+  login: 'panelga kirdi', 'login.mcp': 'MCP bilan kirdi', 'login.denied': 'kira olmadi (ruxsat yo\'q)', 'api.deploy': 'deploy qildi', 'api.apps': 'servis yaratdi', 'api.rollback': 'orqaga qaytardi',
   'api.control': 'servisni boshqardi', 'api.env': "o'zgaruvchilarni o'zgartirdi", 'dev.add': "dasturchi qo'shdi", 'dev.update': 'dasturchini sozladi',
   'project.share': 'ruxsat berdi', 'project.create': 'loyiha yaratdi', 'db.create': 'baza yaratdi', 'db.credentials': "baza parolini ko'rdi",
   'db.delete': "bazani o'chirdi", 'security.session_end': 'sessiyani tugatdi', 'security.end_all': 'hamma sessiyalarni tugatdi',

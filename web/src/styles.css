@@ -661,7 +661,7 @@ pre.code { margin: 0; padding: 16px 18px; font-family: var(--mono); font-size: 1
 @media (max-width: 760px) { .pv-body { padding: 0 8px 8px; } .pv-rail { flex-basis: 44px; } .pv-tools .tb-ico:not(:last-of-type) { display: none; } }
 
 /* ================= design 1:1: Profil (Account.dc.html) ================= */
-.ac { min-height: 100vh; display: flex; flex-wrap: wrap; background: var(--bg); color: var(--text); }
+.ac-shell { min-height: 100vh; display: flex; flex-wrap: wrap; background: var(--bg); color: var(--text); }
 .ac-side { flex: 1 1 248px; max-width: 280px; border-right: 1px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 24px; position: sticky; top: 0; height: 100vh; }
 .ac-nav { display: flex; flex-direction: column; gap: 2px; }
 .ac-sec { font-size: 11px; letter-spacing: .08em; color: var(--dim); padding: 0 12px 6px; }

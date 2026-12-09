@@ -304,12 +304,12 @@ def cmd_db(args):
             att = ", ".join(d.get("attached") or []) or "—"
             print(f"  {B}{d['name']:<{w}}{X}  {d['kind']:<8}  {st:<20}  {d.get('mem_mb')} MB  {D}ulangan: {att}{X}")
     elif sub == "new":
-        need(args, 2, "db new <nom> [postgres|redis] [--project <muhit id>] [--mb 256]")
+        need(args, 2, "db new <nom> [postgres|mongodb|redis] [--project <muhit id>] [--mb 256]")
         body = {"name": args[1], "kind": "postgres"}
         rest = args[2:]
         while rest:
             k = rest.pop(0)
-            if k in ("postgres", "redis"):
+            if k in ("postgres", "mongodb", "redis"):
                 body["kind"] = k
             elif k == "--project" and rest:
                 body["env"] = rest.pop(0)

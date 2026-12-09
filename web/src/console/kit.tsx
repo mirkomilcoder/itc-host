@@ -1,8 +1,7 @@
 /** Small building blocks shared by every console screen. Class names match the approved prototype's CSS. */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { ICONS } from './icons.data';
 
-export const EASE = 'cubic-bezier(.16,1,.3,1)';
 export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function Ic({ n, s = 16, className = '' }: { n: string; s?: number; className?: string }) {
@@ -59,21 +58,6 @@ export function Empty({ i, t, p, children }: { i: string; t: string; p: string; 
 }
 
 /** Tab strip with a sliding ink bar under the active tab (transform-free left/width on a 2px element). */
-export function Tabs<T extends string>({ tabs, val, onChange, className = '' }: { tabs: [T, ReactNode][]; val: T; onChange: (v: T) => void; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [ink, setInk] = useState<{ left: number; width: number }>({ left: 0, width: 0 });
-  useLayoutEffect(() => {
-    const on = ref.current?.querySelector<HTMLElement>('button.on');
-    if (on) setInk({ left: on.offsetLeft + 10, width: on.offsetWidth - 20 });
-  }, [val, tabs.length]);
-  return (
-    <div className={`tabs ${className}`} role="tablist" ref={ref}>
-      {tabs.map(([v, l]) => <button key={v} role="tab" aria-selected={v === val} className={v === val ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>)}
-      <i className="ink" style={{ left: ink.left, width: ink.width }} />
-    </div>
-  );
-}
-
 /** Keeps `fn` fresh without re-subscribing listeners. */
 export function useLatest<T>(v: T) { const r = useRef(v); r.current = v; return r; }
 

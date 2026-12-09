@@ -45,7 +45,7 @@ export default function Overview() {
   const quick: [string, string, string, boolean][] = [
     ['plus', 'Yangi servis', '/new', can('projects')], ['users', "Dasturchi qo'shish", '/admin/developers', can('developers')],
     ['globe', 'Domenlar', '/admin/domains', can('domains')], ['activity', 'Monitoring', '/admin/monitoring', can('monitoring')],
-    ['lock', 'Xavfsizlik', '/admin/security', can('sessions')], ['term', 'Terminal', '/admin/terminal', can('terminal') && !me.site?.public],
+    ['lock', 'Xavfsizlik', '/admin/security', can('sessions')], ['term', 'Terminal', '/admin/terminal', can('terminal')],
   ];
   return (
     <div className="wrap">

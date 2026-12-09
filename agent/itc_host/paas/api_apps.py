@@ -736,8 +736,8 @@ def register(api: Any, state: Any) -> None:
     async def dbs_create(p: Peer, _q: dict[str, str], b: Any) -> Any:
         b = b if isinstance(b, dict) else {}
         kind = str(b.get("kind", ""))
-        if kind not in ("postgres", "redis"):
-            raise HttpError(400, "tur: postgres yoki redis")
+        if kind not in ("postgres", "mongodb", "redis"):
+            raise HttpError(400, "tur: postgres, mongodb yoki redis")
         res = await h("db.create", {"name": str(b.get("name", "")), "kind": kind, "mem_mb": int(b.get("mem_mb") or 256), "by": p.user}, timeout=400)
         db.add_event("action", "info", f"Yangi baza: {res['name']} ({kind})", actor=p.user)
         return res

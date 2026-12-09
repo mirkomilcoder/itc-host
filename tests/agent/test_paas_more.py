@@ -53,7 +53,7 @@ def test_job_status_records_branch_and_rollback(tmp_path, monkeypatch, extra, br
 
 def test_db_names_and_kinds():
     assert DB_RE.match("shop-db") and not DB_RE.match("Shop") and not DB_RE.match("a")
-    assert set(KINDS) == {"postgres", "redis"}
+    assert set(KINDS) == {"postgres", "mongodb", "redis"}
     assert all(":" in k["image"] and "latest" not in k["image"] for k in KINDS.values())
 
 
@@ -130,6 +130,35 @@ def test_connection_urls(tmp_path, monkeypatch):
     assert dbs.url("shop-db") == "postgresql://app:s3cr-et_X@mk-db-shop-db:5432/shop_db"
     # explicit default user (empty user makes redis-cli 7 fail with WRONGPASS)
     assert dbs.url("cache") == "redis://default:s3cr-et_X@mk-db-cache:6379/0"
+
+
+def test_mongodb(tmp_path, monkeypatch):
+    from itc_host.paas import dbs
+    monkeypatch.setattr(dbs, "DBS", tmp_path)
+    seen = []
+    monkeypatch.setattr(dbs, "quiet", lambda argv, timeout=0: seen.append(argv) or type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})())
+    monkeypatch.setattr(dbs, "ensure_network", lambda *a, **k: None)
+    monkeypatch.setattr(dbs, "write_shared", lambda p, t: p.write_text(t))
+    with pytest.raises(DeployError):
+        dbs.create("docs", "mongodb", 128, "t")  # below what mongod needs
+    meta = dbs.create("docs", "mongodb", 1024, "t")
+    run = seen[-1]
+    pw = json.loads((tmp_path / "docs" / "private" / "secret.json").read_text())["password"]
+    assert meta["kind"] == "mongodb" and "mongo:8.0" in run and run[-2:] == ["--wiredTigerCacheSizeGB", "0.38"]
+    assert not any(pw in a for a in run)  # the password only in the root-only env file
+    assert pw in (tmp_path / "docs" / "private" / "mongo.env").read_text()
+    assert dbs.url("docs") == f"mongodb://app:{pw}@itc-db-docs:27017/docs?authSource=admin"
+    assert dbs.credentials("docs")["var"] == "MONGODB_URI"
+    got = {}
+
+    def fake_run(argv, input="", **_k):
+        got.update(argv=argv, input=input)
+        return type("R", (), {"returncode": 0, "stdout": "[ 'users' ]", "stderr": ""})()
+    monkeypatch.setattr(dbs.subprocess, "run", fake_run)
+    assert dbs.query("docs", "db.getCollectionNames()")["output"] == "[ 'users' ]"
+    assert got["argv"][-3:] == ["mongosh", "--quiet", "--norc"] and not any(pw in a for a in got["argv"])
+    assert "process.env.MONGO_INITDB_ROOT_PASSWORD" in got["input"] and got["input"].endswith("db.getCollectionNames()")
+    assert dbs.mongo_cache_gb(256) == "0.25"
 
 
 def test_clone_errors_explain_what_to_do():

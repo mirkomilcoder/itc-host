@@ -31,6 +31,20 @@ class Tokens:
             " name TEXT, hash TEXT UNIQUE NOT NULL, hint TEXT, scope TEXT NOT NULL, created_at INTEGER,"
             " expires_at INTEGER, last_used INTEGER, last_ip TEXT)"
         )
+        if "last_client" not in {r[1] for r in db.execute("PRAGMA table_info(mcp_tokens)")}:
+            db.execute("ALTER TABLE mcp_tokens ADD COLUMN last_client TEXT")  # additive: old rows keep everything
+        self._told: dict[tuple, float] = {}
+
+    def connected(self, tid: int, ip: str, client: str) -> bool:
+        """An MCP client said hello (initialize) with this token. Remembers the client's name; True when this
+        token + IP + client is new in the last 12 hours — worth a "signed in with MCP" notice."""
+        self.db.execute("UPDATE mcp_tokens SET last_client=? WHERE id=?", (client[:80], tid))
+        key, now = (tid, ip, client), self.now()
+        fresh = now - self._told.get(key, 0) >= 12 * 3600
+        if fresh:
+            self._told = {k: t for k, t in self._told.items() if now - t < 12 * 3600}
+            self._told[key] = now
+        return fresh
 
     def create(self, gh_id: int, name: str, scope: str, days: int) -> tuple[int, str]:
         """New token: (id, the token itself — the only time anyone sees it)."""
@@ -61,7 +75,7 @@ class Tokens:
 
     def of(self, gh_id: int) -> list[dict]:
         self.purge()
-        cols = ("id", "name", "hint", "scope", "created_at", "expires_at", "last_used", "last_ip")
+        cols = ("id", "name", "hint", "scope", "created_at", "expires_at", "last_used", "last_ip", "last_client")
         rows = self.db.execute(f"SELECT {', '.join(cols)} FROM mcp_tokens WHERE gh_id=? ORDER BY id DESC", (gh_id,))
         return [dict(zip(cols, r)) for r in rows]
 
