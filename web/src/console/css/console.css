@@ -742,8 +742,8 @@
 .cx .dsec .dn.on .i{color:var(--ac2)}
 .cx .stag{animation:cx-stagIn .55s var(--ease) both;animation-delay:calc(var(--i,0)*40ms)}
 @keyframes cx-stagIn{from{opacity:0;transform:translateY(10px)}}
-.cx .fadein{animation:cx-pageIn .5s var(--ease)}
-@keyframes cx-pageIn{from{opacity:0;transform:translateY(10px)}}
+.cx .fadein{animation:cx-pageIn .18s ease-out}
+@keyframes cx-pageIn{from{opacity:0;transform:translateY(4px)}}
 .cx .rn.stag{animation:cx-nodeIn .6s var(--ease) both;animation-delay:calc(var(--i,0)*70ms)}
 @keyframes cx-nodeIn{from{opacity:0;transform:translateY(14px) scale(.96)}}
 .cx .rn:hover{transform:translateY(-2px)}

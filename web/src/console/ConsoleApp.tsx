@@ -63,7 +63,7 @@ export default function ConsoleApp({ onLogout }: { onLogout: () => void }) {
   let body: ReactNode;
   let view: View = r?.view ?? 'projects';
   if (!r) return null;
-  const vk = r.view === 'project' ? `p${r.gid}|${r.ptab}` : r.view === 'account' ? `account|${r.tab}` : r.view;
+  const vk = r.view === 'project' ? `p${r.gid}|${r.ptab}` : r.view === 'account' ? 'account' : r.view; // account tabs animate only their own panel
   if (r.view === 'project') body = <Suspense fallback={<Fallback />}><ProjectView gid={r.gid!} ptab={r.ptab!} sid={r.sid} /></Suspense>;
   else {
     const Page = r.view === 'projects' ? Projects : Pages[r.view as keyof typeof Pages];

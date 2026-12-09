@@ -151,10 +151,12 @@ export function DashShell({ view, viewKey, children }: { view: View; viewKey: st
 }
 
 /** `#view` gets class `same` when only data changed, never the page: that switches the entrance animations off. */
+/** Pages already shown once this session: going back to them is instant, with no entrance animation. */
+const seenViews = new Set<string>();
 export function View_({ viewKey, children, className = 'dmain' }: { viewKey: string; children: ReactNode; className?: string }) {
   const last = useRef<string>('');
-  const same = last.current === viewKey;
-  useEffect(() => { last.current = viewKey; }, [viewKey]);
+  const same = last.current === viewKey || seenViews.has(viewKey);
+  useEffect(() => { last.current = viewKey; seenViews.add(viewKey); }, [viewKey]);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { if (!same) ref.current?.scrollTo?.(0, 0); }, [viewKey, same]);
   return <main className={`${className} ${same ? 'same' : ''}`} id="view" tabIndex={-1} ref={ref}><div className="fadein" key={viewKey}>{children}</div></main>;
