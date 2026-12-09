@@ -274,7 +274,7 @@ async def security(req: web.Request, handler):
         if role == "admin" and level != "owner" and (path.startswith("/api/fs/") or path in ("/api/terminal", "/api/terminal/unlock")):
             # a root shell or the server's files would open every service's env file: the server owner only
             raise web.HTTPForbidden(text='{"error":"owner_only"}', content_type="application/json")
-        if site.public and (path.startswith(TAILNET_ONLY) or (path in ("/api/terminal", "/api/terminal/unlock") and role == "admin")):
+        if site.public and path.startswith(TAILNET_ONLY):
             raise web.HTTPForbidden(text='{"error":"tailscale_only"}', content_type="application/json")
         req[K_SESS] = sess
         req[K_ROLE] = role
@@ -1251,6 +1251,13 @@ async def api_mcp(req: web.Request) -> web.StreamResponse:
         return web.Response(status=202)
     if method == "initialize":
         want = str(params.get("protocolVersion", ""))
+        ci = params.get("clientInfo") if isinstance(params.get("clientInfo"), dict) else {}
+        client = " ".join(str(ci.get(k, ""))[:40] for k in ("name", "version")).strip() or "MCP client"
+        client = re.sub(r"[^\w .@/+-]", "", client)[:80] or "MCP client"
+        if req.app[K_TOKENS].connected(tok["id"], ip, client):
+            # a sign-in like any other: in the login history and, for its owner, on Telegram — marked "MCP"
+            req.app[K_PEOPLE].log(tok["gh_id"], login, "login.mcp", f"{role} · MCP · {client}", tok["name"][:80], ip=ip)
+            asyncio.create_task(req.app[K_BOT].notify_login(tok["gh_id"], f"{client}, token «{tok['name']}», IP {ip}", mcp=True))
         return _rpc(mid, {
             "protocolVersion": want if want in MCP_VERSIONS else MCP_VERSIONS[0],
             "capabilities": {"tools": {"listChanged": False}},
@@ -1918,7 +1925,7 @@ async def api_me_db_create(req: web.Request) -> web.Response:
     name, kind = str(doc.get("name", "")), str(doc.get("kind", ""))
     if not DB_NAME.match(name):
         raise jerr(web.HTTPBadRequest, "name")
-    if kind not in ("postgres", "redis"):
+    if kind not in ("postgres", "mongodb", "redis"):
         raise jerr(web.HTTPBadRequest, "kind")
     try:
         mem = int(doc.get("mem_mb") or (128 if kind == "redis" else 256))
@@ -2339,6 +2346,8 @@ async def api_terminal_unlock(req: web.Request) -> web.Response:
     ok = isinstance(pw, str) and await asyncio.get_running_loop().run_in_executor(None, check_password, pw)
     pw = None
     audit(req, "terminal.unlock", "owner", ok=bool(ok))
+    where = f"IP {client_ip(req)}, {req[K_SITE].origin}"
+    asyncio.create_task(req.app[K_BOT].notify_terminal(s.gh_id, where, bool(ok)))
     if not ok:
         raise jerr(web.HTTPForbidden, "password")
     return web.json_response({"ticket": req.app[K_TERM_TICKETS].issue(_term_key(s))}, headers={"Cache-Control": "no-store"})

@@ -84,7 +84,7 @@ const MOVED: Record<string, string> = {
   '/monitoring': '/admin/monitoring', '/servers': '/admin/servers', '/files': '/admin/files', '/admin/users': '/admin/developers',
   '/admin/bot': '/admin/notify', '/settings': '/admin/system',
 };
-const TAILNET_PAGES = ['/admin/files', '/admin/logs', '/admin/terminal'];
+const TAILNET_PAGES = ['/admin/files', '/admin/logs'];
 export const roleName = (u: { owner?: boolean; level?: string; role: string }) =>
   u.owner ? 'Server egasi' : u.level === 'super' ? 'Super admin' : u.role === 'admin' ? 'Admin' : 'Dasturchi';
 

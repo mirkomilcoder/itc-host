@@ -801,13 +801,30 @@ class Bot:
         self.conf["last_event"] = new[-1]["id"]
         self._save()
 
-    async def notify_login(self, gh_id: int, where: str) -> None:
-        """Tell the user themselves about a new panel login (account safety)."""
+    async def notify_login(self, gh_id: int, where: str, mcp: bool = False) -> None:
+        """Tell the user themselves about a new panel login (account safety); an MCP client says so."""
         if not self._active() or not self.notify_conf()["logins"]:
             return
         link = self.links.of_user(gh_id)
         if link and self.links.prefs(gh_id)["logins"]:
-            await self.send(link["chat_id"], f"🔐 Panelga yangi kirish: {e(where)}\nSiz bo'lmasangiz — Profil → <b>Boshqalaridan chiqish</b>.")
+            if mcp:
+                await self.send(link["chat_id"], f"🤖 <b>MCP bilan kirish</b>: {e(where)}\n"
+                                                 "Siz bo'lmasangiz — Profil → <b>API &amp; MCP</b> dan tokenni o'chiring.")
+            else:
+                await self.send(link["chat_id"], f"🔐 Panelga yangi kirish: {e(where)}\nSiz bo'lmasangiz — Profil → <b>Boshqalaridan chiqish</b>.")
+
+    async def notify_terminal(self, gh_id: int, where: str, ok: bool) -> None:
+        """The server's root-capable shell was unlocked (or a wrong password was tried): always tell the owner."""
+        if not self._active():
+            return
+        link = self.links.of_user(gh_id)
+        if not link:
+            return
+        head = "🖥 <b>Server terminali ochildi</b>" if ok else "⚠️ <b>Terminal: noto'g'ri parol</b>"
+        try:
+            await self.send(link["chat_id"], f"{head}\n{e(where)}\nSiz bo'lmasangiz — darhol server parolini almashtiring.")
+        except Exception:  # a notice must never break the shell itself
+            pass
 
     async def notify_cron(self, job: dict, code: int, tail: str) -> None:
         """A scheduled job failed: tell whoever made it (if they want to hear about it)."""

@@ -82,7 +82,7 @@ function NewDatabase({ kind }: { kind: string }) {
           <PlaceSelect value={env} onChange={setEnv} />
         </Row>
         <Row title="Xotira (RAM)" about="Bazaga ajratiladigan RAM sizning umumiy ulushingizdan olinadi. Disk hajmi cheklanmagan.">
-          <div className="chips">{DB_SIZES.map(([m, l]) => <button key={m} type="button" aria-pressed={mem === m} onClick={() => setMem(m)}>{l} · {memText(m)}</button>)}</div>
+          <div className="chips">{DB_SIZES.filter(([m]) => kind !== 'mongodb' || m >= 256).map(([m, l]) => <button key={m} type="button" aria-pressed={mem === m} onClick={() => setMem(m)}>{l} · {memText(m)}</button>)}</div>
         </Row>
       </div>
       <div className="notice" style={{ fontSize: 13.5 }}>Parol avtomatik yaratiladi. Baza tayyor bo'lgach, doskada uni bosing: «Ulanish» bo'limida host, port, foydalanuvchi va parol, «Konsol»da SQL, «Sozlamalar»da servisga ulash bor.</div>

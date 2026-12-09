@@ -195,6 +195,12 @@ def test_mcp_tokens_and_endpoint(tmp_path):
         assert r.status == 403  # a web page cannot drive it
         r = await rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t"}})
         assert (await r.json())["result"]["serverInfo"]["name"] == "itc-host"
+        # an MCP client's hello is a sign-in: in the login history as "with MCP", once per token+IP+client
+        await rpc("initialize", {"protocolVersion": "2025-06-18", "clientInfo": {"name": "t"}})
+        rows = app[gw.K_PEOPLE].audit_since(0, ("login.mcp",))
+        assert len(rows) == 1 and "MCP · t" in rows[0]["target"]
+        listed = (await (await c.get("/api/me/mcp-tokens", cookies=ck)).json())["tokens"]
+        assert listed[0]["last_client"] == "t"
         r = await c.post("/mcp", headers={"Authorization": "Bearer " + made["token"]},
                          json={"jsonrpc": "2.0", "method": "notifications/initialized"})
         assert r.status == 202

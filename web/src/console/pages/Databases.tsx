@@ -6,7 +6,7 @@ import { Badge, copyText, Empty, Ic } from '../kit';
 import { useT } from '../i18n';
 import { confirmBox, openModal, showMenu, toast } from '../store';
 
-const KINDS = [['postgres', 'PostgreSQL'], ['mysql', 'MySQL'], ['redis', 'Redis']] as const;
+const KINDS = [['postgres', 'PostgreSQL'], ['mongodb', 'MongoDB'], ['redis', 'Redis']] as const;
 const state = (d: Database) => (d.state === 'running' ? 'active' : d.state === 'starting' ? 'deploying' : 'stopped');
 
 function Creds({ name }: { name: string }) {

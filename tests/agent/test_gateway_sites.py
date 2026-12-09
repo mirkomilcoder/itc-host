@@ -55,7 +55,10 @@ def test_public_domain_origin_and_owner_tools(tmp_path):
             r = await c.get(path, cookies=ck, headers={"Host": PUB})
             assert r.status == 403 and (await r.json())["error"] == "tailscale_only"
         r = await c.get("/api/terminal", cookies=ck, headers={"Host": PUB, "Origin": "https://" + PUB})
-        assert r.status == 403  # owner's shell never through the internet
+        assert r.status == 403 and (await r.json())["error"] == "password"  # the owner's shell: Linux password first
+        r = await c.post("/api/terminal/unlock", cookies=ck, json={"password": 5},
+                         headers={"Host": PUB, "Origin": "https://" + PUB, gw.CSRF_HEADER: csrf})
+        assert r.status == 403 and (await r.json())["error"] == "password"
         # owners don't use the developer portal; the session there says where their panel is
         r = await c.get("/api/session", cookies=ck, headers={"Host": DEVP})
         assert r.status == 200 and (await r.json())["user"]["site"]["home"] == "https://" + PUB

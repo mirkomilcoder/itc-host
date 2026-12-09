@@ -53,10 +53,12 @@ export async function deployTemplate(t: Template, opts: { env?: number; values?:
 }
 
 /** A database on its own board (or the given project's): no form, sensible size. */
-export async function createDatabase(kind: 'postgres' | 'redis', env = 0): Promise<number | null> {
-  const name = `${kind === 'postgres' ? 'postgres' : 'redis'}-${rnd()}`;
+export type DbKind = 'postgres' | 'mongodb' | 'redis';
+const DB_TITLE: Record<DbKind, string> = { postgres: 'PostgreSQL', mongodb: 'MongoDB', redis: 'Redis' };
+export async function createDatabase(kind: DbKind, env = 0): Promise<number | null> {
+  const name = `${kind}-${rnd()}`;
   let pid: number | null = null;
-  if (!env) { const r = await post<{ project: Group }>('/api/projects', { name: kind === 'postgres' ? 'PostgreSQL' : 'Redis', env: 'Production' }); env = r.project.envs[0].id; pid = r.project.id; }
+  if (!env) { const r = await post<{ project: Group }>('/api/projects', { name: DB_TITLE[kind], env: 'Production' }); env = r.project.envs[0].id; pid = r.project.id; }
   else pid = (await get<{ projects: Group[] }>('/api/projects')).projects.find((g) => g.envs.some((e) => e.id === env))?.id ?? null;
   await post('/api/me/databases', { name, kind, mem_mb: kind === 'redis' ? 128 : 256, env });
   return pid;

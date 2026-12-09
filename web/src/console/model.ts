@@ -7,9 +7,9 @@ import { useMemo } from 'react';
 import type { App, Database, Group, GroupEnv } from '../api';
 import { useData } from '../data';
 
-export type SvcType = 'web' | 'worker' | 'static' | 'private' | 'postgres' | 'redis' | 'mysql';
+export type SvcType = 'web' | 'worker' | 'static' | 'private' | 'postgres' | 'redis' | 'mongodb' | 'mysql';
 export type SvcStatus = 'active' | 'deploying' | 'failed' | 'stopped' | 'new';
-export const isDbType = (t: SvcType) => t === 'postgres' || t === 'redis' || t === 'mysql';
+export const isDbType = (t: SvcType) => t === 'postgres' || t === 'redis' || t === 'mongodb' || t === 'mysql';
 
 export interface Svc {
   id: string; name: string; type: SvcType; status: SvcStatus; sub: string;
@@ -51,8 +51,8 @@ function parseMem(m?: string): number | undefined {
   return x ? +x[1] * (x[2] === 'GiB' ? 1024 : x[2] === 'KiB' ? 1 / 1024 : 1) : undefined;
 }
 export function dbToSvc(d: Database): Svc {
-  const t: SvcType = d.kind === 'redis' ? 'redis' : d.kind === 'mysql' ? 'mysql' : 'postgres';
-  return { id: 'db:' + d.name, name: d.name, type: t, status: d.state === 'running' ? 'active' : 'stopped', sub: (t === 'redis' ? 'Redis' : t === 'mysql' ? 'MySQL' : 'PostgreSQL'), db: d, lastDeploy: 0, memMb: d.mem_mb };
+  const t: SvcType = d.kind === 'redis' ? 'redis' : d.kind === 'mongodb' ? 'mongodb' : d.kind === 'mysql' ? 'mysql' : 'postgres';
+  return { id: 'db:' + d.name, name: d.name, type: t, status: d.state === 'running' ? 'active' : 'stopped', sub: (t === 'redis' ? 'Redis' : t === 'mongodb' ? 'MongoDB' : t === 'mysql' ? 'MySQL' : 'PostgreSQL'), db: d, lastDeploy: 0, memMb: d.mem_mb };
 }
 
 function projStatus(ss: Svc[]): Proj['status'] {
