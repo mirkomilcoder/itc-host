@@ -1,0 +1,13 @@
+/* Console root + glue the prototype did not need (it owned <body>). Everything is scoped under .cx. */
+.cx{position:fixed;inset:0;--ease:cubic-bezier(.16,1,.3,1)}
+.cx .flip{transform:scaleX(-1)}
+.cx .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.cx #app{position:absolute;inset:0}
+.cx.compact{font-size:13px}
+/* returning visit: the whole app fades in once */
+.cx.boot{animation:cx-bootIn .5s var(--ease)}
+@keyframes cx-bootIn{from{opacity:0}}
+/* classic (not yet redesigned) pages live in .lg inside the console content area */
+.cx .lgwrap{height:100%;overflow:auto}
+.cx .lgwrap>.lg{min-height:100%;height:auto;background:transparent}
+@media (prefers-reduced-motion:reduce){.cx *,.cx *::before,.cx *::after{animation-duration:.001ms!important;transition-duration:.001ms!important}}

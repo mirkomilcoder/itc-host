@@ -85,6 +85,6 @@ export default function AddPalette({ env, staff, onClose, onPick }: {
         <div className="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> tanlash</span><span><kbd>Enter</kbd> ochish</span><span><kbd>Esc</kbd> yopish</span></div>
       </div>
     </div>,
-    document.body,
+    document.querySelector('.lg') || document.body,
   );
 }

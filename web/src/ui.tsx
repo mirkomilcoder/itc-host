@@ -2,6 +2,7 @@ import { Component, useEffect, useId, useMemo, useRef, useState, type ReactNode 
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Inbox, X, type LucideIcon } from 'lucide-react';
 import { bytes, type Memory, type MemPart } from './data';
+import { getPrefs, setPrefs } from './console/store';
 
 /** Copy text; `copied` holds it for a moment so the button can show a ✓. */
 export function useCopy(ms = 1400): [string, (text: string) => void] {
@@ -71,16 +72,14 @@ export function Logo({ size = 46 }: { size?: number }) {
 // ---------- theme: dark (default) / light / system, per browser ----------
 export type ThemePref = 'dark' | 'light' | 'system';
 const themeListeners = new Set<() => void>();
-export function themePref(): ThemePref {
-  try { const v = localStorage.getItem('itc_theme'); return v === 'light' || v === 'system' ? v : 'dark'; } catch { return 'dark'; }
-}
+export function themePref(): ThemePref { return getPrefs().theme; }
 export function applyTheme() {
-  const p = themePref();
-  const t = p === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : p;
-  document.documentElement.dataset.theme = t;
+  document.documentElement.dataset.theme = getPrefs().theme;
 }
+/** One theme for the whole app: the console owns it (saved per person on the server), classic pages follow. */
 export function setThemePref(p: ThemePref) {
-  try { localStorage.setItem('itc_theme', p); } catch { /* private mode */ }
+  const t = p === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : p;
+  setPrefs({ theme: t });
   applyTheme(); themeListeners.forEach((l) => l());
 }
 export function useTheme(): [ThemePref, 'dark' | 'light'] {
@@ -170,7 +169,7 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
         {footer && <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>{footer}</div>}
       </section>
     </div>,
-    document.body,
+    document.querySelector('.lg') || document.body,
   );
 }
 

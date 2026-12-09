@@ -37,6 +37,7 @@ from .sessions import Session, SessionStore
 from .terminal import run_terminal
 from . import tokens as tokmod
 from .tokens import Tokens
+from .uiprefs import UiPrefs
 
 log = logging.getLogger("itc.gateway")
 
@@ -67,6 +68,7 @@ K_STATES = web.AppKey("states", OAuthStates)
 K_LIMIT = web.AppKey("limit", RateLimiter)
 K_MCP_LIMIT = web.AppKey("mcp_limit", RateLimiter)
 K_TOKENS = web.AppKey("tokens", Tokens)
+K_UIPREFS = web.AppKey("uiprefs", UiPrefs)
 K_AGENT = web.AppKey("agent", ClientSession)
 K_HTTP = web.AppKey("http", ClientSession)
 # per-request session (RequestKey exists in aiohttp >= 3.12; plain str key before that)
@@ -911,6 +913,15 @@ async def api_me_notify(req: web.Request) -> web.Response:
         links.set_prefs(gh, {k: bool(v) for k, v in doc.items() if k in Links.PREFS})
         audit(req, "notify.prefs")
     return web.json_response({"prefs": links.prefs(gh), "global": req.app[K_BOT].notify_conf()})
+
+
+async def api_me_prefs(req: web.Request) -> web.Response:
+    """The console's look & feel for this person (theme, interface, density, language)."""
+    gh = req[K_SESS].gh_id
+    store = req.app[K_UIPREFS]
+    if req.method == "POST":
+        store.set(gh, await _json(req))
+    return web.json_response({"prefs": store.get(gh)})
 
 
 def untouchable(req: web.Request) -> frozenset[int]:
@@ -2343,6 +2354,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_GROUPS] = Groups(app[K_PEOPLE].db)
     app[K_CRON] = Cron(app[K_PEOPLE].db)
     app[K_TOKENS] = Tokens(app[K_PEOPLE].db)
+    app[K_UIPREFS] = UiPrefs(app[K_PEOPLE].db)
     app[K_MCP_LIMIT] = RateLimiter(limit=120, window=60)
     app[K_PRESENCE] = Presence()
     app[K_SITES] = Sites(cfg.origin, cfg.state_dir / "sites.json")
@@ -2457,6 +2469,8 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/me/cron/{jid:[0-9]+}", api_cron_update)
     r.add_post("/api/me/cron/{jid:[0-9]+}/delete", api_cron_delete)
     r.add_post("/api/me/cron/{jid:[0-9]+}/run", api_cron_run)
+    r.add_get("/api/me/prefs", api_me_prefs)
+    r.add_post("/api/me/prefs", api_me_prefs)
     r.add_get("/api/me/notify", api_me_notify)
     r.add_post("/api/me/notify", api_me_notify)
     r.add_get("/api/logs", api_logs)

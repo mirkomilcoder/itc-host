@@ -1,0 +1,86 @@
+/** "New" — the command-palette style creator: GitHub repo, template, database, empty project. */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { post, type Group } from '../api';
+import { useData } from '../data';
+import { navigate } from '../ui';
+import { Ic } from './kit';
+import { go, goProject } from './nav';
+import { TEMPLATES, templateUrl } from './templates';
+import { toast } from './store';
+import { tiny } from './tiny';
+
+export const newProjectOpen = tiny<{ pid?: number | null } | null>(null);
+export const openNewProject = (pid?: number | null) => newProjectOpen.set({ pid });
+
+type Pane = 'root' | 'repo' | 'db' | 'template' | 'empty';
+interface Repo { full_name: string; private: boolean; branch: string; pushed_at: string | null }
+interface Opt { k: string; l: string; i: string; sub?: boolean; s?: string; dis?: boolean }
+
+export function NewProjectPalette() {
+  const st = newProjectOpen.use();
+  const [pane, setPane] = useState<Pane>('root');
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const inp = useRef<HTMLInputElement>(null);
+  const repos = useData<{ repos: Repo[]; ready?: boolean }>(st && pane === 'repo' ? '/api/me/github/repos' : null);
+  const close = () => { newProjectOpen.set(null); setPane('root'); setQ(''); setSel(0); };
+  useEffect(() => { if (st) setTimeout(() => inp.current?.focus(), 0); }, [st, pane]);
+
+  const opts = useMemo<Opt[]>(() => {
+    const s = q.toLowerCase().trim();
+    if (pane === 'root') return ([['repo', 'GitHub Repository', 'github', true], ['db', 'Database', 'db', true], ['template', 'Template', 'layers', true], ['empty', 'Empty Project', 'plus', false]] as const)
+      .filter((o) => o[1].toLowerCase().includes(s)).map(([k, l, i, sub]) => ({ k, l, i, sub }));
+    if (pane === 'repo') return (repos.data?.repos || []).filter((r) => r.full_name.toLowerCase().includes(s)).slice(0, 30).map((r) => ({ k: r.full_name, l: r.full_name, i: 'github', s: r.private ? 'private' : r.branch }));
+    if (pane === 'db') return ([['postgres', 'PostgreSQL'], ['redis', 'Redis'], ['mysql', 'MySQL · not available yet'], ['mongo', 'MongoDB · not available yet']] as const).filter((o) => o[1].toLowerCase().includes(s)).map(([k, l]) => ({ k, l, i: 'db', dis: k === 'mysql' || k === 'mongo' }));
+    if (pane === 'template') return TEMPLATES.filter((t) => t.n.toLowerCase().includes(s)).map((t) => ({ k: t.id, l: t.n, i: t.i }));
+    return [];
+  }, [pane, q, repos.data]);
+
+  if (!st) return null;
+  const pid = st.pid;
+  const pick = (i: number) => {
+    const o = opts[i]; if (!o || o.dis) return;
+    if (pane === 'root') { setPane(o.k as Pane); setQ(''); setSel(0); return; }
+    if (pane === 'repo') { close(); navigate(`/new/web?repo=${encodeURIComponent('https://github.com/' + o.k)}${pid ? `&pid=${pid}` : ''}`); return; }
+    if (pane === 'db') { close(); navigate(`/new/db-${o.k}${pid ? `?pid=${pid}` : ''}`); return; }
+    if (pane === 'template') { close(); const t = TEMPLATES.find((x) => x.id === o.k)!; navigate(templateUrl(t, pid)); }
+  };
+  const create = async () => {
+    const name = q.trim();
+    if (!name || busy) return;
+    setBusy(true);
+    try { const r = await post<{ project: Group }>('/api/projects', { name, env: 'Production' }); close(); toast(`Created **${name}**`, 'ok'); goProject(r.project.id); }
+    catch (e) { toast(e instanceof Error ? e.message : 'Could not create the project', 'err'); } finally { setBusy(false); }
+  };
+  const ph = { root: 'What would you like to create?', repo: 'Search repositories...', db: 'Search databases...', template: 'Search templates...', empty: 'Name your project, then press Enter' }[pane];
+  return (
+    <div className="bk npbk" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div className="addm np" role="dialog" aria-label="New project" onKeyDown={(e) => {
+        if (e.key === 'Escape') { e.stopPropagation(); if (pane !== 'root') { setPane('root'); setQ(''); } else close(); }
+        else if (e.key === 'ArrowDown') { setSel((s) => Math.min(opts.length - 1, s + 1)); e.preventDefault(); }
+        else if (e.key === 'ArrowUp') { setSel((s) => Math.max(0, s - 1)); e.preventDefault(); }
+        else if (e.key === 'Enter') { e.preventDefault(); pane === 'empty' ? create() : pick(sel); }
+        else if (e.key === 'Backspace' && !q && pane !== 'root') setPane('root');
+      }}>
+        <div className="pane">
+          <div className="ain">{pane === 'root' ? <Ic n="zap" s={17} /> : <button aria-label="Back" onClick={() => { setPane('root'); setQ(''); }}><Ic n="chev" s={17} className="flip" /></button>}
+            <input id="npq" ref={inp} placeholder={ph} value={q} autoComplete="off" aria-label={ph} onChange={(e) => { setQ(e.target.value); setSel(0); }} /></div>
+          {pane === 'empty' ? <p className="dim sm" style={{ padding: '6px 14px 12px' }}>{busy ? 'Creating…' : 'An empty project is a blank canvas. You add services when you are ready.'}</p> : (
+            <div className="list" role="listbox">
+              {pane === 'repo' && repos.data && repos.data.ready === false && <div className="ao" style={{ fontSize: 14, color: 'var(--tx3)' }}><Ic n="github" s={17} /><span>Connect GitHub to list your repositories</span><a className="btn sm" href="/auth/github/connect?back=%2F" style={{ marginLeft: 'auto' }}>Connect</a></div>}
+              {pane === 'repo' && !repos.data && !repos.error && <div className="ao"><span className="spin" /><span>Loading repositories…</span></div>}
+              {opts.map((o, i) => (
+                <button key={o.k} className={`ao ${i === sel ? 'act' : ''}`} disabled={o.dis} role="option" aria-selected={i === sel} onMouseMove={() => setSel(i)} onClick={() => pick(i)}>
+                  <Ic n={o.i} s={19} /><span>{o.l}</span>{o.s && <small>{o.s}</small>}{o.sub && <span className="chev"><Ic n="chev" s={16} /></span>}
+                </button>
+              ))}
+              {!opts.length && !(pane === 'repo' && !repos.data) && <div className="ao"><Ic n="search" s={18} /><span>Nothing found. Try a different search.</span></div>}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+void go;

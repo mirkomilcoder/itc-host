@@ -1,0 +1,42 @@
+/**
+ * Interface language (English / Uzbek / Russian). Strings are keyed by their English text, so a missing
+ * translation falls back to readable English and new screens can be written in English first.
+ */
+import { usePrefs, type Lang } from './store';
+
+const UZ: Record<string, string> = {
+  Projects: 'Loyihalar', Templates: 'Shablonlar', Activity: 'Faoliyat', Usage: 'Resurslar', People: 'Odamlar', Databases: 'Ma’lumotlar bazalari',
+  Volumes: 'Disklar', Domains: 'Domenlar', 'Cron jobs': 'Rejali ishlar', New: 'Yangi', 'Search projects...': 'Loyihalarni qidiring...',
+  'Search projects, services, commands': 'Loyiha, servis yoki buyruq qidiring', 'Back to projects': 'Loyihalarga qaytish', 'Sort By': 'Saralash',
+  'Recent Activity': 'So‘nggi faollik', Name: 'Nomi', 'Date Created': 'Yaratilgan sana', 'Good morning': 'Xayrli tong', 'Good afternoon': 'Xayrli kun',
+  'Good evening': 'Xayrli kech', 'Good night': 'Xayrli tun', 'services online': 'servis ishlayapti', 'deploys in 24h': 'deploy 24 soatda', databases: 'baza',
+  'need attention': 'e’tibor kerak', 'Account settings': 'Hisob sozlamalari', 'Sign out': 'Chiqish', Profile: 'Profil', Appearance: 'Ko‘rinish',
+  Notifications: 'Bildirishnomalar', Devices: 'Qurilmalar', 'API tokens': 'API tokenlar', MCP: 'MCP', GitHub: 'GitHub', Workspace: 'Ish maydoni',
+  Theme: 'Mavzu', Dark: 'Qorong‘i', Light: 'Yorug‘', Density: 'Zichlik', Comfortable: 'Keng', Compact: 'Ixcham', Interface: 'Interfeys', Language: 'Til',
+  Cancel: 'Bekor qilish', Delete: 'O‘chirish', Save: 'Saqlash', Deploy: 'Deploy', Discard: 'Bekor qilish', Online: 'Ishlayapti', Failed: 'Xato',
+  'Keyboard shortcuts': 'Tezkor tugmalar', Search: 'Qidirish', 'Command palette': 'Buyruqlar paneli', 'Sign in': 'Kirish', 'Continue with GitHub': 'GitHub bilan davom etish',
+  Members: 'A’zolar', Logs: 'Loglar', Settings: 'Sozlamalar', Observability: 'Kuzatuv', Architecture: 'Arxitektura', Variables: 'O‘zgaruvchilar',
+  Deployments: 'Deploylar', Metrics: 'Ko‘rsatkichlar', Console: 'Konsol', 'Ask your administrator': 'Administratorga murojaat qiling',
+};
+const RU: Record<string, string> = {
+  Projects: 'Проекты', Templates: 'Шаблоны', Activity: 'Активность', Usage: 'Ресурсы', People: 'Люди', Databases: 'Базы данных', Volumes: 'Диски',
+  Domains: 'Домены', 'Cron jobs': 'Задачи по расписанию', New: 'Создать', 'Search projects...': 'Поиск проектов...',
+  'Search projects, services, commands': 'Поиск проектов, сервисов, команд', 'Back to projects': 'Назад к проектам', 'Sort By': 'Сортировка',
+  'Recent Activity': 'Недавняя активность', Name: 'Имя', 'Date Created': 'Дата создания', 'Good morning': 'Доброе утро', 'Good afternoon': 'Добрый день',
+  'Good evening': 'Добрый вечер', 'Good night': 'Доброй ночи', 'services online': 'сервисов работает', 'deploys in 24h': 'деплоев за 24 ч', databases: 'баз данных',
+  'need attention': 'требуют внимания', 'Account settings': 'Настройки аккаунта', 'Sign out': 'Выйти', Profile: 'Профиль', Appearance: 'Внешний вид',
+  Notifications: 'Уведомления', Devices: 'Устройства', 'API tokens': 'API-токены', MCP: 'MCP', GitHub: 'GitHub', Workspace: 'Рабочее пространство',
+  Theme: 'Тема', Dark: 'Тёмная', Light: 'Светлая', Density: 'Плотность', Comfortable: 'Обычная', Compact: 'Компактная', Interface: 'Интерфейс', Language: 'Язык',
+  Cancel: 'Отмена', Delete: 'Удалить', Save: 'Сохранить', Deploy: 'Деплой', Discard: 'Отменить', Online: 'Работает', Failed: 'Ошибка',
+  'Keyboard shortcuts': 'Горячие клавиши', Search: 'Поиск', 'Command palette': 'Палитра команд', 'Sign in': 'Вход', 'Continue with GitHub': 'Продолжить через GitHub',
+  Members: 'Участники', Logs: 'Логи', Settings: 'Настройки', Observability: 'Наблюдаемость', Architecture: 'Архитектура', Variables: 'Переменные',
+  Deployments: 'Деплои', Metrics: 'Метрики', Console: 'Консоль', 'Ask your administrator': 'Обратитесь к администратору',
+};
+const DICT: Record<Lang, Record<string, string>> = { en: {}, uz: UZ, ru: RU };
+
+export const translate = (lang: Lang, s: string) => DICT[lang][s] ?? s;
+export function useT() {
+  const { lang } = usePrefs();
+  return (s: string) => translate(lang, s);
+}
+export const LANGS: [Lang, string][] = [['en', 'English'], ['uz', 'O‘zbekcha'], ['ru', 'Русский']];
