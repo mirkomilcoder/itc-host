@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { post } from '../../api';
 import { navigate } from '../../ui';
 import { Badge, Empty, Ic, Seg, useDebounced } from '../kit';
-import { useT } from '../i18n';
+import { tx, useT } from '../i18n';
 import { ago, greeting } from '../fmt';
 import { envServices, envEdges, autoLayout, isDbType, useWorkspace, type Proj, type Svc } from '../model';
 import { goProject } from '../nav';
@@ -57,11 +57,11 @@ function projMenu(el: Element, p: Proj, reload: () => void) {
 function renameModal(p: Proj, reload: () => void) {
   let name = p.name;
   openModal({
-    title: 'Rename project',
-    render: () => <div className="fld"><label htmlFor="rn">Project name</label><input id="rn" className="inp" autoFocus maxLength={40} defaultValue={p.name} onChange={(e) => { name = e.target.value; }} /></div>,
-    foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>Cancel</button><button className="btn pri" onClick={async () => {
+    title: tx("Rename project"),
+    render: () => <div className="fld"><label htmlFor="rn">{tx('Project name')}</label><input id="rn" className="inp" autoFocus maxLength={40} defaultValue={p.name} onChange={(e) => { name = e.target.value; }} /></div>,
+    foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>{tx('Cancel')}</button><button className="btn pri" onClick={async () => {
       try { await post(`/api/projects/${p.gid}`, { name }); close(); reload(); toast(`Renamed to **${name.trim()}**`, 'ok'); } catch (e) { toast(e instanceof Error ? e.message : 'Could not rename', 'err'); }
-    }}>Rename</button></>,
+    }}>{tx('Rename')}</button></>,
   });
 }
 async function setVisibility(p: Proj, v: 'public' | 'secret', reload: () => void, description?: string) {
@@ -74,16 +74,16 @@ async function setVisibility(p: Proj, v: 'public' | 'secret', reload: () => void
 function publicModal(p: Proj, reload: () => void) {
   let desc = p.group?.description || '';
   openModal({
-    title: 'Make project public',
+    title: tx("Make project public"),
     render: () => <div style={{ display: 'grid', gap: 12 }}>
       <p className="mut sm">Everyone on this server will see the project name, its description, its services and their public addresses in Explore. Variables, logs, code and database passwords stay private.</p>
-      <div className="fld"><label htmlFor="pd">Short description</label><input id="pd" className="inp" autoFocus maxLength={280} defaultValue={desc} placeholder="What is it? Who is it for?" onChange={(e) => { desc = e.target.value; }} /></div>
+      <div className="fld"><label htmlFor="pd">{tx('Short description')}</label><input id="pd" className="inp" autoFocus maxLength={280} defaultValue={desc} placeholder={tx("What is it? Who is it for?")} onChange={(e) => { desc = e.target.value; }} /></div>
     </div>,
-    foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>Cancel</button><button className="btn pri" onClick={async () => { close(); await setVisibility(p, 'public', reload, desc); }}><Ic n="globe" s={14} /> Make public</button></>,
+    foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>{tx('Cancel')}</button><button className="btn pri" onClick={async () => { close(); await setVisibility(p, 'public', reload, desc); }}><Ic n="globe" s={14} /> Make public</button></>,
   });
 }
 async function deleteProject(p: Proj, reload: () => void) {
-  if (!(await confirmBox({ title: 'Delete project?', body: `**${p.name}** is only a group: its services keep running and become ungrouped.`, ok: 'Delete project', danger: true, type: p.name }))) return;
+  if (!(await confirmBox({ title: tx("Delete project?"), body: `**${p.name}** is only a group: its services keep running and become ungrouped.`, ok: 'Delete project', danger: true, type: p.name }))) return;
   try { await post(`/api/projects/${p.gid}/delete`); reload(); toast(`Deleted **${p.name}**`, 'ok'); } catch (e) { toast(e instanceof Error ? e.message : 'Could not delete', 'err'); }
 }
 
@@ -131,7 +131,7 @@ export default function Projects() {
         <h1 style={{ flex: 1 }}>{t('Projects')}</h1>
         <div className="inpi" style={{ width: 280 }}>
           <span style={{ position: 'absolute', left: 12, top: 12, color: 'var(--tx3)' }}><Ic n="search" s={16} /></span>
-          <input className="inp" style={{ height: 42, paddingLeft: 38, fontSize: 15, background: 'transparent' }} placeholder={t('Search projects...')} value={f.q} aria-label="Search projects" onChange={(e) => projFilter.set({ ...f, q: e.target.value })} />
+          <input className="inp" style={{ height: 42, paddingLeft: 38, fontSize: 15, background: 'transparent' }} placeholder={t('Search projects...')} value={f.q} aria-label={tx("Search projects")} onChange={(e) => projFilter.set({ ...f, q: e.target.value })} />
           <span style={{ position: 'absolute', right: 10, top: 10, display: 'flex', gap: 3 }}><kbd>Ctrl</kbd><kbd>K</kbd></span>
         </div>
         <button className="btn pri" style={{ height: 42, fontSize: 15 }} onClick={() => openNewProject()}><Ic n="plus" s={17} /> {t('New')}</button>
@@ -139,7 +139,7 @@ export default function Projects() {
       <Hero all={all} />
     </>
   );
-  if (!all.length) return <div className="dwrap">{head}<div className="card"><Empty i="rocket" t="Deploy your first project" p="Connect a GitHub repository and ITC-HOST builds it, gives it a URL and keeps it running."><button className="btn pri" onClick={() => openNewProject()}><Ic n="plus" /> New project</button></Empty></div></div>;
+  if (!all.length) return <div className="dwrap">{head}<div className="card"><Empty i="rocket" t={tx("Deploy your first project")} p={tx("Connect a GitHub repository and ITC-HOST builds it, gives it a URL and keeps it running.")}><button className="btn pri" onClick={() => openNewProject()}><Ic n="plus" /> New project</button></Empty></div></div>;
   const SORTS = { recent: 'Recent Activity', name: 'Name', created: 'Date Created' } as const;
   const bar = (
     <div className="row" style={{ marginBottom: 22 }}>
@@ -149,11 +149,11 @@ export default function Projects() {
       <Seg label="Layout" opts={[['grid', <Ic n="grid" s={16} />, 'Grid'], ['list', <Ic n="list" s={16} />, 'List']]} val={f.view} onChange={(v) => projFilter.set({ ...f, view: v })} />
     </div>
   );
-  if (!list.length) return <div className="dwrap">{head}{bar}<div className="card"><Empty i="search" t="No projects match" p={`Nothing matches “${f.q}”.`}><button className="btn" onClick={() => projFilter.set({ ...f, q: '' })}>Clear search</button></Empty></div></div>;
+  if (!list.length) return <div className="dwrap">{head}{bar}<div className="card"><Empty i="search" t={tx("No projects match")} p={`Nothing matches “${f.q}”.`}><button className="btn" onClick={() => projFilter.set({ ...f, q: '' })}>{t('Clear search')}</button></Empty></div></div>;
   if (f.view === 'list') return (
     <div className="dwrap">{head}{bar}
-      <div className="card scroll"><table className="tb"><thead><tr><th>Project</th><th>Status</th><th>Services</th><th className="num">Last activity</th><th /></tr></thead><tbody>
-        {list.map((p) => <tr key={p.id} className="clk" onClick={() => openProj(p)}><td><b>{p.name}</b><div className="dim sm">{p.envs.map((e) => e.name).join(' · ') || 'Single service'}</div></td><td><Badge s={p.status === 'empty' ? 'new' : p.status} /></td><td className="mut">{online(p)}</td><td className="num mut">{p.last ? ago(p.last) : '—'}</td><td><button className="ib sm" aria-label="Project actions" onClick={(e) => { e.stopPropagation(); projMenu(e.currentTarget, p, ws.reload); }}><Ic n="more" /></button></td></tr>)}
+      <div className="card scroll"><table className="tb"><thead><tr><th>{t('Project')}</th><th>{t('Status')}</th><th>{t('Services')}</th><th className="num">{t('Last activity')}</th><th /></tr></thead><tbody>
+        {list.map((p) => <tr key={p.id} className="clk" onClick={() => openProj(p)}><td><b>{p.name}</b><div className="dim sm">{p.envs.map((e) => e.name).join(' · ') || 'Single service'}</div></td><td><Badge s={p.status === 'empty' ? 'new' : p.status} /></td><td className="mut">{online(p)}</td><td className="num mut">{p.last ? ago(p.last) : '—'}</td><td><button className="ib sm" aria-label={tx("Project actions")} onClick={(e) => { e.stopPropagation(); projMenu(e.currentTarget, p, ws.reload); }}><Ic n="more" /></button></td></tr>)}
       </tbody></table></div></div>
   );
   return (
@@ -162,7 +162,7 @@ export default function Projects() {
         {list.map((p, i) => (
           <div key={p.id} className="pc2 pc3" role="link" tabIndex={0} onClick={() => openProj(p)} onKeyDown={(e) => e.key === 'Enter' && openProj(p)} style={{ ['--h' as string]: PHUE[i % PHUE.length] }}>
             <div className="ph"><span className="pav3">{p.name[0].toUpperCase()}</span><span style={{ flex: 1, minWidth: 0 }}><h3>{p.name}</h3><small>{p.group && <span className={`vtag ${p.group.visibility === 'public' ? 'pub' : ''}`} data-tip={p.group.visibility === 'public' ? 'Everyone can see it in Explore' : 'Only you and people you share services with'}><Ic n={p.group.visibility === 'public' ? 'globe' : 'lock'} s={11} />{p.group.visibility === 'public' ? t('Public') : t('Secret')}</span>}{p.last ? 'Deployed ' + ago(p.last) : 'No deploys yet'}</small></span>
-              <button className="ib sm star" aria-label="Project actions" onClick={(e) => { e.stopPropagation(); projMenu(e.currentTarget, p, ws.reload); }}><Ic n="more" s={16} /></button></div>
+              <button className="ib sm star" aria-label={tx("Project actions")} onClick={(e) => { e.stopPropagation(); projMenu(e.currentTarget, p, ws.reload); }}><Ic n="more" s={16} /></button></div>
             <div className="pv2"><MiniPreview p={p} /><span className="pst"><i className={dotOf(p.status)} /><em>{p.envs[0]?.name.toLowerCase() || 'production'}</em>{online(p)}</span></div>
           </div>
         ))}
@@ -173,6 +173,7 @@ export default function Projects() {
 
 /** Focus interface: list on the left, full project detail on the right. */
 function Focus({ all, list, reload }: { all: Proj[]; list: Proj[]; reload: () => void }) {
+  const tr = useT();
   const f = projFilter.use();
   const u = useSession().user;
   const p = list.find((x) => x.id === f.fsel) || list[0];
@@ -183,27 +184,27 @@ function Focus({ all, list, reload }: { all: Proj[]; list: Proj[]; reload: () =>
     <div className="fwrap">
       <aside className="flist">
         <div className="fgreet"><b>{greeting()}, {(u.name || u.login).split(' ')[0]}</b><span><i className={`fd ${upAll === sv.length ? 'ok' : 'err'}`} />{upAll}/{sv.length} services online</span></div>
-        <div className="fsearch"><Ic n="search" s={15} /><input className="inp" placeholder="Filter projects" value={f.q} aria-label="Filter projects" onChange={(e) => projFilter.set({ ...f, q: e.target.value })} /></div>
+        <div className="fsearch"><Ic n="search" s={15} /><input className="inp" placeholder={tx("Filter projects")} value={f.q} aria-label={tx("Filter projects")} onChange={(e) => projFilter.set({ ...f, q: e.target.value })} /></div>
         <div className="flh"><span>Projects · {list.length}</span><button className="btn pri sm" onClick={() => openNewProject()}><Ic n="plus" s={14} /> New</button></div>
         <div className="frows">{list.map((x, i) => (
           <button key={x.id} className={`fr ${x.id === p?.id ? 'on' : ''}`} style={{ ['--i' as string]: i }} onClick={() => projFilter.set({ ...f, fsel: x.id })}>
             <span className="fav">{x.name[0].toUpperCase()}</span><span className="fm"><b>{x.name}</b><small>{x.online}/{live(x).length} online · {x.last ? ago(x.last) : 'no deploys'}</small></span><i className={`fd ${dotOf(x.status)}`} />
           </button>))}</div>
       </aside>
-      {!p ? <div className="fdet fempty"><Empty i="search" t="No projects match" p={`Nothing matches “${f.q}”.`} /></div> : (
+      {!p ? <div className="fdet fempty"><Empty i="search" t={tx("No projects match")} p={`Nothing matches “${f.q}”.`} /></div> : (
         <div className="fdet" key={p.id}>
           <div className="fhd"><span className="fbig">{p.name[0].toUpperCase()}</span>
             <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: 10 }}><h2>{p.name}</h2><Badge s={p.status === 'empty' ? 'new' : p.status} /></div><p>{p.envs.map((e) => e.name).join(' · ') || 'Single service'}</p></div>
-            <button className="btn" aria-label="Project actions" onClick={(e) => projMenu(e.currentTarget, p, reload)}><Ic n="more" s={16} /></button><button className="btn pri" onClick={() => openProj(p)}>Open project <Ic n="chev" s={14} /></button></div>
-          <div className="fk"><div><small>Online</small><b>{p.online}<em>/{live(p).length}</em></b></div><div><small>Last deploy</small><b>{p.last ? ago(p.last) : '—'}</b></div><div><small>Environments</small><b>{p.envs.length || 1}</b></div><div><small>Domains</small><b>{p.apps.filter((a) => a.url).length}</b></div></div>
+            <button className="btn" aria-label={tx("Project actions")} onClick={(e) => projMenu(e.currentTarget, p, reload)}><Ic n="more" s={16} /></button><button className="btn pri" onClick={() => openProj(p)}>Open project <Ic n="chev" s={14} /></button></div>
+          <div className="fk"><div><small>{tr('Online')}</small><b>{p.online}<em>/{live(p).length}</em></b></div><div><small>{tr('Last deploy')}</small><b>{p.last ? ago(p.last) : '—'}</b></div><div><small>{tr('Environments')}</small><b>{p.envs.length || 1}</b></div><div><small>{tr('Domains')}</small><b>{p.apps.filter((a) => a.url).length}</b></div></div>
           <div className="fcols">
-            <div className="fbox"><div className="fbh">Architecture<button className="lk" onClick={() => openProj(p)}>Open canvas</button></div><div className="pv2 fpv"><MiniPreview p={p} /></div></div>
-            <div className="fbox"><div className="fbh">Services<span className="dim">{ss.length}</span></div><div className="fsl">{ss.map((s) => (
+            <div className="fbox"><div className="fbh">{tr('Architecture')}<button className="lk" onClick={() => openProj(p)}>{tr('Open canvas')}</button></div><div className="pv2 fpv"><MiniPreview p={p} /></div></div>
+            <div className="fbox"><div className="fbh">{tr('Services')}<span className="dim">{ss.length}</span></div><div className="fsl">{ss.map((s) => (
               <button key={s.id} className="fs1" onClick={() => openProj(p)}><span className="fsi"><Ic n={svcIcon(s)} s={15} /></span><span className="fm"><b>{s.name}</b><small>{s.sub}</small></span><span className={`fst ${s.status === 'active' ? 'ok' : s.status === 'failed' ? 'err' : ''}`}><i />{s.status === 'active' ? 'Online' : s.status === 'failed' ? 'Failed' : s.status === 'deploying' ? 'Deploying…' : 'Stopped'}</span></button>))}</div></div>
           </div>
-          <div className="fbox"><div className="fbh">Recent deploys<span className="dim">latest</span></div><div className="fdl">
+          <div className="fbox"><div className="fbh">{tr('Recent deploys')}<span className="dim">latest</span></div><div className="fdl">
             {(() => { const ds = p.apps.filter((a) => a.last_deploy).map((a) => ({ a, d: a.last_deploy! })).sort((x, y) => y.d.started - x.d.started).slice(0, 4);
-              return ds.length ? ds.map(({ a, d }) => <div key={a.name} className="fd1"><Badge s={d.state === 'success' ? 'success' : d.state === 'running' ? 'building' : 'failed'} /><span className="fm"><b>{d.message || d.commit?.slice(8) || 'Deploy'}</b><small>{a.name} · <code>{(d.commit || '').slice(0, 7)}</code></small></span><span className="dim sm">{ago(d.started)}</span></div>) : <p className="dim sm" style={{ padding: '6px 2px' }}>No deploys yet.</p>; })()}
+              return ds.length ? ds.map(({ a, d }) => <div key={a.name} className="fd1"><Badge s={d.state === 'success' ? 'success' : d.state === 'running' ? 'building' : 'failed'} /><span className="fm"><b>{d.message || d.commit?.slice(8) || 'Deploy'}</b><small>{a.name} · <code>{(d.commit || '').slice(0, 7)}</code></small></span><span className="dim sm">{ago(d.started)}</span></div>) : <p className="dim sm" style={{ padding: '6px 2px' }}>{tr('No deploys yet.')}</p>; })()}
           </div></div>
         </div>
       )}

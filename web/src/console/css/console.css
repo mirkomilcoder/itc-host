@@ -32,6 +32,7 @@
 .cx .btn[disabled]{opacity:.45;pointer-events:none}
 .cx .ib{width:32px;height:32px;display:inline-grid;place-items:center;border-radius:var(--r1);color:var(--tx2);position:relative;flex:none}
 .cx .ib:hover{background:var(--s2);color:var(--tx)}
+.cx .ib:disabled{opacity:.4;cursor:not-allowed;background:none}
 .cx .ib.on{background:var(--acs);color:var(--ac)}
 .cx .ib.sm{width:26px;height:26px}
 .cx .inp,.cx .sel,.cx textarea.inp{height:34px;width:100%;padding:0 11px;border-radius:var(--r1);background:var(--bg);border:1px solid var(--line2);outline:0;transition:border-color .12s,box-shadow .12s}

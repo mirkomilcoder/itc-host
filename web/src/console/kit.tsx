@@ -1,5 +1,6 @@
 /** Small building blocks shared by every console screen. Class names match the approved prototype's CSS. */
 import { useEffect, useId, useRef, useState, type ReactNode, type CSSProperties } from 'react';
+import { tx } from './i18n';
 import { ICONS } from './icons.data';
 import { EXTRA } from './icons.extra';
 
@@ -77,7 +78,7 @@ export function useDebounced<T>(v: T, ms = 160) {
 
 export async function copyText(text: string, msg = 'Copied') {
   const { toast } = await import('./store');
-  try { await navigator.clipboard.writeText(text); toast(msg, 'ok'); } catch { toast('Could not copy. Select the text and press Ctrl C.', 'warn'); }
+  try { await navigator.clipboard.writeText(text); toast(msg, 'ok'); } catch { toast(tx("Could not copy. Select the text and press Ctrl C."), 'warn'); }
 }
 
 /** Plain text with **bold** and `code` only: user data can be put in a message without being parsed as HTML. */
