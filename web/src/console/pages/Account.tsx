@@ -10,21 +10,21 @@ import { go, useRoute } from '../nav';
 import { logout } from '../Shell';
 import { confirmBox, openModal, setPrefs, toast, usePrefs, type Lang, type UiKind } from '../store';
 import { shortcutsSheet } from '../Palette';
+import { ProfileEditor } from '../social/ProfileEditor';
 
 const TABS: [string, string, string, string][] = [
-  ['profile', 'Profile', 'users', 'Who you are on ITC-HOST.'], ['appearance', 'Appearance', 'sun', 'Theme, interface, density and language.'],
+  ['profile', 'Profile', 'palette', 'Status, banner, effects and your README.'], ['appearance', 'Appearance', 'sun', 'Theme, interface, density and language.'],
   ['notifications', 'Notifications', 'bell', 'What Telegram tells you about.'], ['devices', 'Devices', 'server', 'Where you are signed in.'],
   ['mcp', 'API & MCP', 'key', 'Tokens for scripts, CI and AI assistants.'],
   ['github', 'GitHub', 'github', 'Repository access for deploys.'], ['workspace', 'Workspace', 'layers', 'Your limits and defaults.'],
 ];
 
 function Profile() {
-  const u = useSession().user;
+  const t = useT();
   return <>
-    <div className="scard"><div className="row w" style={{ gap: 16 }}><span className="bigav sm"><Av u={u} sz={52} /></span><div style={{ flex: 1 }}><b>Your avatar</b><p className="mut sm">It comes from your GitHub account, so it matches everywhere you work.</p></div><a className="btn" href="https://github.com/settings/profile" target="_blank" rel="noopener noreferrer"><Ic n="github" s={15} /> Change on GitHub</a></div></div>
-    <div className="scard"><div className="g2"><div className="fld"><label>Display name</label><div className="inp ro">{u.name || u.login}</div><span className="hint">From GitHub.</span></div><div className="fld"><label>Username</label><div className="inp ro"><Ic n="lock" s={14} /> {u.login}</div><span className="hint">Same as your GitHub login. Can't be changed here.</span></div></div>
-      <div className="fld" style={{ marginTop: 14 }}><label>Role</label><div className="inp ro">{u.role === 'admin' ? 'Administrator' : 'Developer'}</div></div></div>
-    <div className="scard danger"><div className="row w" style={{ gap: 16 }}><span className="snic" style={{ background: 'var(--errs)', color: 'var(--err)' }}><Ic n="logout" s={18} /></span><div style={{ flex: 1 }}><b>Sign out</b><p className="mut sm">Ends the session on this device.</p></div><button className="btn danger" onClick={() => logout()}>Sign out</button></div></div>
+    <ProfileEditor />
+    <div className="scard" style={{ marginTop: 20 }}><div className="row w" style={{ gap: 16 }}><span className="snic"><Ic n="github" s={18} /></span><div style={{ flex: 1 }}><b>{t('Avatar and name')}</b><p className="mut sm">{t('They come from your GitHub account, so they match everywhere you work.')}</p></div><a className="btn" href="https://github.com/settings/profile" target="_blank" rel="noopener noreferrer"><Ic n="github" s={15} /> {t('Change on GitHub')}</a></div></div>
+    <div className="scard danger"><div className="row w" style={{ gap: 16 }}><span className="snic" style={{ background: 'var(--errs)', color: 'var(--err)' }}><Ic n="logout" s={18} /></span><div style={{ flex: 1 }}><b>{t('Sign out')}</b><p className="mut sm">{t('Ends the session on this device.')}</p></div><button className="btn danger" onClick={() => logout()}>{t('Sign out')}</button></div></div>
   </>;
 }
 

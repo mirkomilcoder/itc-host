@@ -154,3 +154,26 @@ def test_monorepo_without_blueprint_names_its_folders(tmp_path):
                     "web/package.json": '{"scripts": {"build": "vite build"}, "devDependencies": {"vite": "6"}}'})
     with pytest.raises(DetectError, match="api/, web/"):
         find_root(tmp_path)
+
+
+def test_node_installs_from_the_lock_file_first(tmp_path):
+    """Redeploys reuse node_modules from the build cache: only the manifests come in before the install."""
+    import json as _json
+    from itc_host.paas.detect import node_deps_copy
+
+    def mk(name, pkg, files=(), dirs=()):
+        r = tmp_path / name
+        r.mkdir()
+        (r / "package.json").write_text(_json.dumps(pkg))
+        for f in files:
+            (r / f).write_text("x")
+        for d in dirs:
+            (r / d).mkdir()
+        return r
+    assert node_deps_copy(mk("a", {}, ["package-lock.json", ".npmrc"])) == "COPY --chown=node:node package.json package-lock.json .npmrc ./"
+    assert node_deps_copy(mk("b", {"scripts": {"postinstall": "prisma generate"}}, ["yarn.lock"], ["prisma"])).endswith("COPY --chown=node:node prisma ./prisma")
+    assert node_deps_copy(mk("c", {"scripts": {"prepare": "husky"}}, ["pnpm-lock.yaml"])).startswith("COPY --chown=node:node package.json pnpm-lock.yaml")
+    # install scripts that run project files, workspaces, a schema elsewhere: the whole project as before
+    assert node_deps_copy(mk("d", {"scripts": {"postinstall": "node setup.js"}})) == "COPY --chown=node:node . ."
+    assert node_deps_copy(mk("e", {"workspaces": ["packages/*"]})) == "COPY --chown=node:node . ."
+    assert node_deps_copy(mk("f", {"prisma": {"schema": "db/schema.prisma"}})) == "COPY --chown=node:node . ."

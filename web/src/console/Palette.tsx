@@ -13,7 +13,7 @@ export const openPalette = () => paletteOpen.set(true);
 interface Item { g: string; l: string; i: string; sub?: string; k?: string; run: () => void }
 
 export function shortcutsSheet() {
-  const L: [string, string][] = [['Ctrl K', 'Open command palette'], ['/', 'Search'], ['N', 'New project'], ['G then P', 'Go to projects'], ['G then T', 'Go to templates'], ['G then A', 'Go to activity'],
+  const L: [string, string][] = [['Ctrl K', 'Open command palette'], ['/', 'Search'], ['N', 'New project'], ['G then H', 'Go to the chat'], ['G then E', 'Go to explore'], ['G then P', 'Go to projects'], ['G then T', 'Go to templates'], ['G then A', 'Go to activity'],
     ['G then U', 'Go to usage'], ['G then M', 'Go to people'], ['G then D', 'Go to databases'], ['G then V', 'Go to volumes'], ['G then O', 'Go to domains'], ['G then C', 'Go to cron jobs'], ['G then S', 'Go to settings'],
     ['F', 'Fit canvas to screen'], ['Ctrl Z', 'Undo on the canvas'], ['Shift Enter', 'Deploy staged changes'], ['Esc', 'Close dialogs, menus and panels'], ['?', 'Show this list']];
   openModal({
@@ -31,7 +31,7 @@ export function shortcutsSheet() {
   });
 }
 
-const NAV: [View, string, string, string?][] = [['projects', 'Projects', 'grid', 'G P'], ['templates', 'Templates', 'layers', 'G T'], ['activity', 'Activity', 'activity', 'G A'], ['usage', 'Usage', 'chart', 'G U'],
+const NAV: [View, string, string, string?][] = [['chat', 'Chat', 'chat', 'G H'], ['explore', 'Explore', 'compass', 'G E'], ['projects', 'Projects', 'grid', 'G P'], ['templates', 'Templates', 'layers', 'G T'], ['activity', 'Activity', 'activity', 'G A'], ['usage', 'Usage', 'chart', 'G U'],
   ['team', 'People', 'users', 'G M'], ['databases', 'Databases', 'db', 'G D'], ['volumes', 'Volumes', 'disk', 'G V'], ['domains', 'Domains', 'globe', 'G O'], ['crons', 'Cron jobs', 'clock', 'G C'], ['account', 'Account settings', 'gear', 'G S']];
 
 export function Palette({ onNew }: { onNew: () => void }) {

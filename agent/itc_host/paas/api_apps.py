@@ -38,7 +38,7 @@ DEPLOY_KEYS = ("repo", "branch", "type", "port", "mem_mb", "cpus", "public", "ro
 
 
 # per-service keys in the kv table ("<key>:<service>"), cleared when the service is deleted
-APP_KV_KEYS = ("cancel_skip", "deploy_seen", "hook_log", "hook_pending", "svc_manual_stop", "svc_state", "watch_skip")
+APP_KV_KEYS = ("cancel_skip", "deploy_seen", "hook_log", "hook_pending", "svc_manual_stop", "svc_state", "uptime", "watch_skip")
 
 
 def deploy_args(row: dict[str, Any]) -> dict[str, Any]:
@@ -275,6 +275,44 @@ def sample_apps(state: Any) -> None:
     if rows:
         state.db.add_app_samples(int(time.time()), rows)
 CRASH_REPEAT_S = 1800  # a crash loop is reported again at most every 30 minutes
+UPTIME_DAYS = 40  # how many days of up / total checks each service keeps (the 30-day uptime and its streak)
+
+
+def _today() -> str:
+    return time.strftime("%Y-%m-%d", time.localtime())
+
+
+def note_uptime(db: Any, name: str, up: bool) -> None:
+    """One check of a deployed service: was it running? A service stopped from the panel is not counted."""
+    doc = db.get(f"uptime:{name}") or {}
+    day = _today()
+    u, t = doc.get(day, [0, 0])
+    doc[day] = [u + int(up), t + 1]
+    if len(doc) > UPTIME_DAYS:
+        for k in sorted(doc)[:-UPTIME_DAYS]:
+            doc.pop(k, None)
+    db.put(f"uptime:{name}", doc)
+
+
+def uptime_of(db: Any, name: str) -> dict[str, Any] | None:
+    """Share of checks the service was up over the last 30 days, and how many whole days in a row (up to
+    yesterday, plus today when it is clean so far) it never went down. None before the first check."""
+    doc = db.get(f"uptime:{name}") or {}
+    if not doc:
+        return None
+    days = sorted(doc)[-30:]
+    up = sum(doc[d][0] for d in days)
+    total = sum(doc[d][1] for d in days)
+    streak = 0
+    for d in reversed(sorted(doc)):
+        u, t = doc[d]
+        if t and u == t:
+            streak += 1
+        elif d == _today():
+            continue  # today is not over: a dip today breaks the streak only from tomorrow on
+        else:
+            break
+    return {"pct": round(100.0 * up / total, 2) if total else None, "clean_days": streak, "days": len(days)}
 
 
 def services_tick(state: Any) -> None:
@@ -346,6 +384,8 @@ def services_tick(state: Any) -> None:
                          check_id=f"app:{n}", actor="guardian")
         elif prev.get("down") and not down and running:
             db.add_event("action", "info", f"Servis yana ishlayapti: {n}", check_id=f"app:{n}", actor="guardian")
+        if not manual:
+            note_uptime(db, n, running)
         db.put(f"svc_state:{n}", {"container": h.get("container"), "restarts": int(h.get("restarts") or 0),
                                   "down": down, "crash_ts": prev.get("crash_ts", 0)})
 
@@ -468,8 +508,11 @@ def register(api: Any, state: Any) -> None:
             a["hook"] = bool(a.pop("hook_secret", None))
             a.pop("secret_keys", None)
             a["site_mode"] = site_mode(cur.get("type") or a.get("type"))
+            sv = db.get(f"svc_state:{a['name']}")
+            health = None if sv is None else "stopped" if db.get(f"svc_manual_stop:{a['name']}") is not None \
+                else "down" if sv.get("down") else "up"
             a.update(current=cur, last_deploy=deps[0] if deps else None, **site_info(state, a["name"], bool(cur.get("web"))),
-                     stats=stats.get(cur.get("container", ""), None))
+                     stats=stats.get(cur.get("container", ""), None), health=health, uptime=uptime_of(db, a["name"]))
             out.append(a)
         return {"apps": out, "domain": hosting(state)[0]}
 
@@ -760,6 +803,12 @@ def register(api: Any, state: Any) -> None:
     async def dbs_query(p: Peer, q: dict[str, str], b: Any) -> Any:
         b = b if isinstance(b, dict) else {}
         return await h("db.query", {"name": q["name"], "text": str(b.get("text", ""))}, timeout=60)
+
+    @api.route("POST", "/v1/databases/{name}/restart", role="developer")
+    async def dbs_restart(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        res = await h("db.restart", {"name": q["name"]}, timeout=180)
+        db.add_event("action", "info", f"Baza qayta ishga tushirildi: {q['name']}", actor=p.user)
+        return res
 
     @api.route("GET", "/v1/apps/{name}/sqlite")
     async def app_sqlite(p: Peer, q: dict[str, str], _b: Any) -> Any:

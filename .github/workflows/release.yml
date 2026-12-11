@@ -5,7 +5,7 @@ name: Release
 # install.sh and `itc-host update` download "releases/latest/download/itc-host.tar.gz".
 #
 # Versions on main bump the patch number of the latest tag automatically (v0.2.0 → v0.2.1 …).
-# A bigger step: write it in .github/next-version (v3.0.0) — or push a tag yourself.
+# A bigger step: write it in .github/next-version (v4.0.0) — or push a tag yourself.
 # No release for one push: put [skip release] in the commit message. Docs-only pushes make no release.
 on:
   push:
@@ -81,5 +81,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.ver.outputs.tag }}
         run: |
+          # a big release brings its own notes (docs/releases/<tag>.md); the rest get GitHub's list of changes
+          notes=(--generate-notes)
+          [[ -f "docs/releases/$TAG.md" ]] && notes=(--notes-file "docs/releases/$TAG.md")
           gh release create "$TAG" itc-host.tar.gz itc-host.tar.gz.sha256 \
-            --target "$GITHUB_SHA" --title "ITC-HOST $TAG" --generate-notes --latest
+            --target "$GITHUB_SHA" --title "ITC-HOST $TAG" "${notes[@]}" --latest

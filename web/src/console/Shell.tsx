@@ -28,7 +28,7 @@ function NavSection({ children }: { children: ReactNode }) {
   return <div className="dsec" ref={ref}><span className="dind" style={{ top: top ?? 0, opacity: top == null ? 0 : 1 }} />{children}</div>;
 }
 
-const KEYS: Record<string, string> = { projects: 'p', templates: 't', activity: 'a', usage: 'u', team: 'm', databases: 'd', volumes: 'v', domains: 'o', crons: 'c' };
+const KEYS: Record<string, string> = { chat: 'h', explore: 'e', projects: 'p', templates: 't', activity: 'a', usage: 'u', team: 'm', databases: 'd', volumes: 'v', domains: 'o', crons: 'c' };
 
 export function Sidebar({ view }: { view: View }) {
   const t = useT();
@@ -48,6 +48,7 @@ export function Sidebar({ view }: { view: View }) {
         <span className="dim"><Ic n="updown" s={15} /></span>
       </button>
       <NavSection>{dn('projects', 'Projects', 'grid')}{dn('templates', 'Templates', 'layers')}</NavSection>
+      <NavSection>{dn('chat', 'Chat', 'chat')}{dn('explore', 'Explore', 'compass')}</NavSection>
       <NavSection>{dn('activity', 'Activity', 'activity')}{dn('usage', 'Usage', 'chart')}{dn('team', 'People', 'users')}</NavSection>
       <NavSection>{dn('databases', 'Databases', 'db')}{dn('volumes', 'Volumes', 'disk')}{dn('domains', 'Domains', 'globe')}{dn('crons', 'Cron jobs', 'clock')}</NavSection>
       {u.role === 'admin' && (
@@ -69,12 +70,13 @@ export const logout = () => logoutFn();
 export function accountMenu(el: Element, login: string, admin = false) {
   showMenu(el, [
     { h: `@${login}` },
-    { l: 'Account settings', i: 'gear', fn: () => go('account') },
+    { l: 'My profile', i: 'user', fn: () => navigate(`/u/${login}`) },
+    { l: 'Customize profile', i: 'palette', fn: () => go('account') },
+    { l: 'Account settings', i: 'gear', fn: () => go('account', { tab: 'appearance' }) },
     { l: 'MCP', i: 'zap', fn: () => go('account', { tab: 'mcp' }) },
     { l: 'Devices', i: 'server', fn: () => go('account', { tab: 'devices' }) },
     '-',
     ...(admin ? [{ l: 'Admin paneliga', i: 'shield', fn: () => navigate('/admin') }, '-' as const] : []),
-    '-',
     { l: 'Sign out', i: 'logout', danger: true, fn: () => logoutFn() },
   ], { right: true });
 }

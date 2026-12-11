@@ -84,6 +84,10 @@ def _state():
         def add_event(*_a, **_k):
             pass
 
+        @staticmethod
+        def get(_k, default=None):
+            return default
+
     class State:
         db = DB()
         cfg = type("Cfg", (), {"domain": "d.uz", "brand": "B"})()

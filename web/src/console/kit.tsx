@@ -1,11 +1,12 @@
 /** Small building blocks shared by every console screen. Class names match the approved prototype's CSS. */
 import { useEffect, useId, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { ICONS } from './icons.data';
+import { EXTRA } from './icons.extra';
 
 export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function Ic({ n, s = 16, className = '' }: { n: string; s?: number; className?: string }) {
-  return <svg className={`i ${className}`} width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[n] || '' }} />;
+  return <svg className={`i ${className}`} width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[n] || EXTRA[n] || '' }} />;
 }
 
 /** The ITC-HOST mark: cloud with an italic "H" and two speed lines, cyan -> blue -> purple. */

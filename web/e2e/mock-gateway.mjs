@@ -4,6 +4,7 @@
 import http from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join, extname, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 
 const PORT = +process.argv[2] || 4173;
 const ROOT = resolve(new URL('../dist', import.meta.url).pathname);
@@ -11,6 +12,10 @@ const NOW = () => Math.floor(Date.now() / 1000);
 const H = 3600, D = 86400;
 const csrf = 'mock-csrf';
 let signedIn = true;
+// The community screens: shapes come from the real gateway (python web/e2e/social-fixtures.py writes this file).
+const FX = existsSync(new URL('./social-fixtures.json', import.meta.url)) ? JSON.parse(readFileSync(new URL('./social-fixtures.json', import.meta.url), 'utf8')) : null;
+const shift = (o, by) => { if (Array.isArray(o)) return o.map((v) => shift(v, by)); if (o && typeof o === 'object') return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, ['ts', 'started', 'finished', 'deployed', 'last_seen', 'synced_at', 'ends'].includes(k) && typeof v === 'number' ? v + by : shift(v, by)])); return o; };
+const fx = (k) => FX && shift(FX[k], NOW() - FX.now);
 
 const devUser = { id: 1, login: 'mirkomilcoder', name: 'Mirkomil', avatar: '', role: 'developer', owner: false, limits: { cpu_pct: 400, mem_mb: 8192, disk_gb: 100 }, projects: {} };
 const adminUser = { id: 1, login: 'mirkomilcoder', name: 'Mirkomil', avatar: '', role: 'admin', owner: true, level: 'owner', perms: [] };
@@ -30,9 +35,9 @@ const dbs = [
   { name: 'movzen-redis', kind: 'redis', image: 'redis:7', mem_mb: 128, created_by: 'mirkomilcoder', created_at: NOW() - 60 * D, attached: ['movzenbot'], state: 'running', host: 'movzen-redis', port: 6379, my_role: 'owner', locked: false },
 ];
 let projects = [
-  { id: 1, name: 'milano-kafe', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 95 * D, can_manage: true, envs: [{ id: 11, name: 'production', created_at: NOW(), apps: ['milano-web', 'celery-worker'], dbs: ['milano-pg', 'milano-redis'] }, { id: 12, name: 'staging', created_at: NOW(), apps: [], dbs: [] }] },
+  { id: 1, name: 'milano-kafe', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 95 * D, can_manage: true, visibility: 'public', description: 'Kafe sayti va bot', envs: [{ id: 11, name: 'production', created_at: NOW(), apps: ['milano-web', 'celery-worker'], dbs: ['milano-pg', 'milano-redis'] }, { id: 12, name: 'staging', created_at: NOW(), apps: [], dbs: [] }] },
   { id: 2, name: 'movzenbot', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 60 * D, can_manage: true, envs: [{ id: 21, name: 'production', created_at: NOW(), apps: ['movzenbot'], dbs: ['movzen-redis'] }] },
-  { id: 3, name: 'itc-docs', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 30 * D, can_manage: true, envs: [{ id: 31, name: 'production', created_at: NOW(), apps: ['itc-docs'], dbs: [] }] },
+  { id: 3, name: 'itc-docs', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 30 * D, can_manage: true, visibility: 'public', envs: [{ id: 31, name: 'production', created_at: NOW(), apps: ['itc-docs'], dbs: [] }] },
   { id: 4, name: 'jelair', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 20 * D, can_manage: true, envs: [{ id: 41, name: 'production', created_at: NOW(), apps: ['jelair-site'], dbs: [] }] },
 ];
 const audit = [
@@ -91,6 +96,15 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/me/telegram') return json(res, 200, { linked: false });
     if (p === '/api/me/prefs') { if (req.method === 'POST') prefs = { ...prefs, ...doc }; return json(res, 200, { prefs }); }
     if (p === '/api/presence') return json(res, 200, { online: [] });
+    if (FX && p.startsWith('/api/social/')) {
+      const GETS = { '/api/social/me': 'me', '/api/social/users': 'users', '/api/social/leaderboard': 'leaderboard', '/api/social/challenges': 'challenges', '/api/social/feed': 'feed', '/api/social/explore': 'explore' };
+      if (req.method === 'GET' && GETS[p]) return json(res, 200, fx(GETS[p]));
+      if (p === '/api/social/chat' && req.method === 'GET') return json(res, 200, url.searchParams.get('ch') === 'umumiy' && !url.searchParams.get('before') ? fx('chat_umumiy') : { messages: [], quoted: [], authors: {}, more: false });
+      m = p.match(/^\/api\/social\/u\/([^/]+)$/);
+      if (m) return FX['u_' + m[1]] ? json(res, 200, fx('u_' + m[1])) : json(res, 404, { error: 'user' });
+      if (p === '/api/social/me/profile') { const me = FX.me; Object.assign(me.profile, doc); return json(res, 200, { profile: me.profile, card: me.card }); }
+      return json(res, 200, { ok: true });
+    }
     // ---- admin fixtures ----
     const series = (base, amp) => Array.from({ length: 96 }, (_, i) => [NOW() - (95 - i) * 900, Math.max(0, base + amp * Math.sin(i / 7) + (i % 5) - 2)]);
     if (p === '/api/v1/status') return json(res, 200, { hostname: 'itc-server', brand: 'ITC-HOST', domain: 'itc-host.uz', uptime: 12 * D + 5 * H, os: 'Ubuntu 26.04.1 LTS', ip: '192.168.1.20', tailscale_ip: '100.88.12.4', score: 92, status: 'ok', telegram: true, mode: 'auto',
@@ -119,5 +133,14 @@ const server = http.createServer(async (req, res) => {
   if (!file.startsWith(ROOT) || !existsSync(file) || !statSync(file).isFile()) file = join(ROOT, 'index.html');
   res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
   res.end(readFileSync(file));
+});
+// The live sockets: a bare handshake, then who is online.
+server.on('upgrade', (req, sock) => {
+  const key = req.headers['sec-websocket-key'];
+  sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')}\r\n\r\n`);
+  const say = (o) => { const b = Buffer.from(JSON.stringify(o)); sock.write(Buffer.concat([Buffer.from([0x81, b.length]), b])); };
+  if (req.url.startsWith('/api/social/ws')) say({ t: 'online', ids: [42, 77, 78, 79] });
+  else say({ t: 'presence', online: [1, 2], seen: {} });
+  sock.on('data', () => {}); sock.on('error', () => {});
 });
 server.listen(PORT, () => console.log('mock gateway on http://localhost:' + PORT));

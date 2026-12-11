@@ -389,6 +389,30 @@ def with_commands(dockerfile: str, commands: dict[str, str], shell: str) -> str:
     return body + "\n" + "CMD " + json.dumps([shell, "-c", script]) + "\n"
 
 
+def refresh_checkout(job: Job, src: Path, repo: str, branch: str, env: dict[str, str]) -> bool:
+    """A redeploy of the same repo: fetch only the new commit into the existing checkout instead of cloning the
+    whole repo again (much faster for big repos). False = no usable checkout, so the caller clones afresh."""
+    if src.is_symlink() or not (src / ".git").is_dir():
+        return False
+    origin = quiet(["git", "-C", str(src), "config", "--get", "remote.origin.url"]).stdout.strip()
+    if origin != repo:
+        return False
+    out = sh(job, ["git", *GIT_SAFE, "-C", str(src), "fetch", "--depth", "1", "--no-tags", "--no-recurse-submodules",
+                   "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"], timeout=600, env=env, check=False)
+    if "fatal:" in out or "error:" in out:
+        job.log("yangilab bo'lmadi, kod qaytadan to'liq yuklanadi")
+        return False
+    for argv in (["checkout", "-q", "-f", "-B", branch, f"origin/{branch}"], ["reset", "-q", "--hard", f"origin/{branch}"],
+                 ["clean", "-q", "-ffdx"]):
+        if quiet(["git", *GIT_SAFE, "-C", str(src), *argv]).returncode != 0:
+            return False
+    # keep the folder small: only the newest commit is needed
+    quiet(["git", "-C", str(src), "reflog", "expire", "--expire=now", "--all"])
+    quiet(["git", "-C", str(src), "gc", "-q", "--prune=now"], timeout=120)
+    job.log("kod yangilandi (faqat yangi commit yuklandi)")
+    return True
+
+
 def clone_error(out: str, repo: str, branch: str) -> str:
     """Turn git's clone failure into advice the user can act on."""
     # GitHub answers 401 for both missing and private repos, so we can't tell them apart
@@ -729,13 +753,14 @@ def deploy(spec_path: Path) -> int:
                 job.status["base_sha"] = quiet(["git", "-C", str(src), "rev-parse", "HEAD"]).stdout.strip()[:40]
             else:
                 job.step("clone", f"Kod yuklanmoqda: {spec['repo']} ({spec['branch']})")
-                shutil.rmtree(src, ignore_errors=True)
                 (adir / "local-edits").unlink(missing_ok=True)
-                out = sh(job, ["git", *GIT_SAFE, "clone", "--depth", "1", "--single-branch", "--branch", spec["branch"],
-                               "--no-recurse-submodules", "--", spec["repo"], str(src)], timeout=600,
-                         env=git_env(app, spec["repo"]), check=False)
-                if not (src / ".git").is_dir():
-                    raise DeployError(clone_error(out, spec["repo"], spec["branch"]))
+                genv = git_env(app, spec["repo"])
+                if not refresh_checkout(job, src, spec["repo"], spec["branch"], genv):
+                    shutil.rmtree(src, ignore_errors=True)
+                    out = sh(job, ["git", *GIT_SAFE, "clone", "--depth", "1", "--single-branch", "--branch", spec["branch"],
+                                   "--no-recurse-submodules", "--", spec["repo"], str(src)], timeout=600, env=genv, check=False)
+                    if not (src / ".git").is_dir():
+                        raise DeployError(clone_error(out, spec["repo"], spec["branch"]))
                 os.chmod(src, 0o700)
                 commit = quiet(["git", "-C", str(src), "log", "-1", "--format=%h %s"]).stdout.strip()[:200]
                 job.status["commit_sha"] = quiet(["git", "-C", str(src), "rev-parse", "HEAD"]).stdout.strip()[:40]
