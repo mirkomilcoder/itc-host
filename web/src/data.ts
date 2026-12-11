@@ -101,9 +101,9 @@ export function ago(ts: number | null | undefined): string {
   if (!ts) return '—';
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
   if (s < 45) return 'hozirgina';
-  if (s < 3600) return `${Math.round(s / 60)} daqiqa oldin`;
-  if (s < 86400) return `${Math.round(s / 3600)} soat oldin`;
-  if (s < 86400 * 30) return `${Math.round(s / 86400)} kun oldin`;
+  if (s < 3600) return `${Math.floor(s / 60)} daqiqa oldin`;
+  if (s < 86400) return `${Math.floor(s / 3600)} soat oldin`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} kun oldin`;
   return new Date(ts * 1000).toLocaleDateString('uz-UZ');
 }
 

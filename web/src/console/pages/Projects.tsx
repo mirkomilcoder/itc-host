@@ -46,6 +46,9 @@ function projMenu(el: Element, p: Proj, reload: () => void) {
     { l: 'Open canvas', i: 'grid', fn: () => openProj(p) },
     ...(p.gid ? [
       { l: 'Rename', i: 'edit', fn: () => renameModal(p, reload) } as const,
+      ...(p.group?.can_manage ? [p.group.visibility === 'public'
+        ? { l: 'Make secret', i: 'lock', fn: () => void setVisibility(p, 'secret', reload) } as const
+        : { l: 'Make public…', i: 'globe', fn: () => publicModal(p, reload) } as const] : []),
       { l: 'Settings', i: 'gear', fn: () => goProject(p.gid!, 'settings') } as const, '-' as const,
       { l: 'Delete project', i: 'trash', danger: true, fn: () => deleteProject(p, reload) } as const,
     ] : []),
@@ -59,6 +62,24 @@ function renameModal(p: Proj, reload: () => void) {
     foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>Cancel</button><button className="btn pri" onClick={async () => {
       try { await post(`/api/projects/${p.gid}`, { name }); close(); reload(); toast(`Renamed to **${name.trim()}**`, 'ok'); } catch (e) { toast(e instanceof Error ? e.message : 'Could not rename', 'err'); }
     }}>Rename</button></>,
+  });
+}
+async function setVisibility(p: Proj, v: 'public' | 'secret', reload: () => void, description?: string) {
+  try {
+    await post(`/api/projects/${p.gid}/visibility`, description === undefined ? { visibility: v } : { visibility: v, description });
+    reload();
+    toast(v === 'public' ? `**${p.name}** is public: everyone can see it in Explore` : `**${p.name}** is secret again`, 'ok');
+  } catch (e) { toast(e instanceof Error ? e.message : 'Could not change visibility', 'err'); }
+}
+function publicModal(p: Proj, reload: () => void) {
+  let desc = p.group?.description || '';
+  openModal({
+    title: 'Make project public',
+    render: () => <div style={{ display: 'grid', gap: 12 }}>
+      <p className="mut sm">Everyone on this server will see the project name, its description, its services and their public addresses in Explore. Variables, logs, code and database passwords stay private.</p>
+      <div className="fld"><label htmlFor="pd">Short description</label><input id="pd" className="inp" autoFocus maxLength={280} defaultValue={desc} placeholder="What is it? Who is it for?" onChange={(e) => { desc = e.target.value; }} /></div>
+    </div>,
+    foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>Cancel</button><button className="btn pri" onClick={async () => { close(); await setVisibility(p, 'public', reload, desc); }}><Ic n="globe" s={14} /> Make public</button></>,
   });
 }
 async function deleteProject(p: Proj, reload: () => void) {
@@ -140,7 +161,7 @@ export default function Projects() {
       <div className="pgrid">
         {list.map((p, i) => (
           <div key={p.id} className="pc2 pc3" role="link" tabIndex={0} onClick={() => openProj(p)} onKeyDown={(e) => e.key === 'Enter' && openProj(p)} style={{ ['--h' as string]: PHUE[i % PHUE.length] }}>
-            <div className="ph"><span className="pav3">{p.name[0].toUpperCase()}</span><span style={{ flex: 1, minWidth: 0 }}><h3>{p.name}</h3><small>{p.last ? 'Deployed ' + ago(p.last) : 'No deploys yet'}</small></span>
+            <div className="ph"><span className="pav3">{p.name[0].toUpperCase()}</span><span style={{ flex: 1, minWidth: 0 }}><h3>{p.name}</h3><small>{p.group && <span className={`vtag ${p.group.visibility === 'public' ? 'pub' : ''}`} data-tip={p.group.visibility === 'public' ? 'Everyone can see it in Explore' : 'Only you and people you share services with'}><Ic n={p.group.visibility === 'public' ? 'globe' : 'lock'} s={11} />{p.group.visibility === 'public' ? t('Public') : t('Secret')}</span>}{p.last ? 'Deployed ' + ago(p.last) : 'No deploys yet'}</small></span>
               <button className="ib sm star" aria-label="Project actions" onClick={(e) => { e.stopPropagation(); projMenu(e.currentTarget, p, ws.reload); }}><Ic n="more" s={16} /></button></div>
             <div className="pv2"><MiniPreview p={p} /><span className="pst"><i className={dotOf(p.status)} /><em>{p.envs[0]?.name.toLowerCase() || 'production'}</em>{online(p)}</span></div>
           </div>

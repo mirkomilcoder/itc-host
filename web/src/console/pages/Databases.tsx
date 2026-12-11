@@ -7,7 +7,8 @@ import { useT } from '../i18n';
 import { confirmBox, openModal, showMenu, toast } from '../store';
 
 const KINDS = [['postgres', 'PostgreSQL'], ['mongodb', 'MongoDB'], ['redis', 'Redis']] as const;
-const state = (d: Database) => (d.state === 'running' ? 'active' : d.state === 'starting' ? 'deploying' : 'stopped');
+const state = (d: Database) => (d.state === 'running' ? 'active' : d.state === 'starting' || d.state === 'restarting' ? 'deploying' : 'stopped');
+const asleep = (d: Database) => !['running', 'starting', 'restarting'].includes(d.state);
 
 function Creds({ name }: { name: string }) {
   const [c, setC] = useState<Record<string, unknown> | null>(null);
@@ -50,7 +51,18 @@ export default function Databases() {
     if (!(await confirmBox({ title: 'Delete database?', body: `**${x.name}** and all its data will be removed. This cannot be undone.`, ok: 'Delete database', danger: true, type: x.name }))) return;
     try { await post(`/api/me/databases/${x.name}/delete`); d.reload(); toast(`Deleted **${x.name}**`, 'ok'); } catch (e) { toast(e instanceof Error ? e.message : 'Could not delete', 'err'); }
   };
+  const [waking, setWaking] = useState<Record<string, boolean>>({});
+  const wake = async (x: Database) => {
+    setWaking((w) => ({ ...w, [x.name]: true }));
+    try {
+      await post(`/api/me/databases/${x.name}/restart`);
+      toast(asleep(x) ? `**${x.name}** ${t('is awake and running')}` : `**${x.name}** ${t('restarted')}`, 'ok'); d.reload();
+    } catch (e) { toast(e instanceof Error ? e.message : t('Could not start the database'), 'err'); }
+    setWaking((w) => ({ ...w, [x.name]: false }));
+  };
+  const mine = (x: Database) => !x.my_role || x.my_role === 'owner';
   const menu = (el: Element, x: Database) => showMenu(el, [
+    ...(mine(x) ? [{ l: asleep(x) ? t('Wake up') : t('Restart'), i: asleep(x) ? 'zap' : 'restart', fn: () => { void wake(x); } }] : []),
     { l: 'Show credentials', i: 'key', fn: () => openModal({ title: `${x.name} credentials`, render: () => <Creds name={x.name} /> }) },
     { l: 'Copy host', i: 'copy', fn: () => { void copyText(`${x.host}:${x.port}`, 'Host copied'); } }, '-',
     { l: 'Delete database', i: 'trash', danger: true, fn: () => { void del(x); } },
@@ -58,11 +70,11 @@ export default function Databases() {
   return (
     <div className="wrap"><div className="phd"><div style={{ flex: 1 }}><h1>{t('Databases')}</h1><p className="sub">{t('Every database across your projects. Credentials stay masked until you reveal them.')}</p></div><button className="btn pri" onClick={() => newDb(d.reload)}><Ic n="plus" /> {t('New database')}</button></div>
       {!d.data ? <div className="skl" style={{ height: 180 }} /> : dbs.length ? (
-        <div className="card scroll"><table className="tb"><thead><tr><th>Database</th><th>Status</th><th>Attached to</th><th className="num">Memory</th><th /></tr></thead><tbody>
-          {dbs.map((x) => <tr key={x.name} className="clk" onClick={(e) => menu(e.currentTarget, x)}><td><div className="row"><Ic n="db" /><div><b>{x.name}</b><div className="dim sm">{x.kind}</div></div></div></td><td><Badge s={state(x)} /></td>
+        <div className="card scroll"><table className="tb"><thead><tr><th>{t('Database')}</th><th>{t('Status')}</th><th>{t('Attached to')}</th><th className="num">{t('Memory')}</th><th /></tr></thead><tbody>
+          {dbs.map((x) => <tr key={x.name} className="clk" onClick={(e) => menu(e.currentTarget, x)}><td><div className="row"><Ic n="db" /><div><b>{x.name}</b><div className="dim sm">{x.kind}</div></div></div></td><td><div className="row" style={{ gap: 8 }}><Badge s={waking[x.name] ? 'deploying' : state(x)} />{asleep(x) && mine(x) && <button className="btn sm" disabled={waking[x.name]} onClick={(e) => { e.stopPropagation(); void wake(x); }} title={t('The database stopped (a reboot or out of memory). Start it again; the data stays.')}><Ic n="zap" s={13} /> {waking[x.name] ? t('Waking…') : t('Wake up')}</button>}</div></td>
             <td className="mut">{x.attached.length ? x.attached.join(', ') : '—'}</td><td className="num">{x.mem_mb} MB</td><td><button className="ib sm" aria-label="Database actions" onClick={(e) => { e.stopPropagation(); menu(e.currentTarget, x); }}><Ic n="more" /></button></td></tr>)}
         </tbody></table></div>
-      ) : <div className="card"><Empty i="db" t="No databases yet" p="Add PostgreSQL, MySQL or Redis. It joins the private network and gets a connection string you can reference from services."><button className="btn pri" onClick={() => newDb(d.reload)}>New database</button></Empty></div>}
+      ) : <div className="card"><Empty i="db" t={t('No databases yet')} p={t('Add PostgreSQL, MongoDB or Redis. It joins the private network and gets a connection string you can reference from services.')}><button className="btn pri" onClick={() => newDb(d.reload)}>{t('New database')}</button></Empty></div>}
     </div>
   );
 }

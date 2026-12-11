@@ -264,6 +264,30 @@ def query(name: str, text: str) -> dict[str, Any]:
             "ms": int((time.monotonic() - t0) * 1000)}
 
 
+def restart(name: str) -> dict[str, Any]:
+    """Wake a database that stopped (a reboot, out of memory, a crash) or restart a running one that hangs.
+    The data volume stays; only the container starts again. Waits until it really runs (up to ~40 s)."""
+    _check(name)
+    if not (_dir(name) / "meta.json").is_file():
+        raise DeployError(f"{name}: bunday baza yo'q")
+    cname = container(name)
+    st = quiet(["docker", "inspect", "-f", "{{.State.Status}}", cname]).stdout.strip()
+    if not st:
+        raise DeployError(f"{name}: konteyner topilmadi — administratorga murojaat qiling")
+    verb = "restart" if st == "running" else "start"
+    r = quiet(["docker", verb, cname], timeout=120)
+    if r.returncode != 0:
+        raise DeployError(f"{name}: ishga tushmadi — {(r.stderr or r.stdout).strip()[:300]}")
+    for _ in range(40):
+        st = quiet(["docker", "inspect", "-f", "{{.State.Status}} {{.State.Restarting}}", cname]).stdout.split()
+        if st[:2] == ["running", "false"]:
+            break
+        time.sleep(1)
+    else:
+        raise DeployError(f"{name}: konteyner ishga tushdi, lekin barqaror emas — loglarni ko'ring")
+    return {"name": name, "state": "running", "was": "running" if verb == "restart" else "stopped"}
+
+
 def delete(name: str, drop_data: bool) -> str:
     _check(name)
     quiet(["docker", "rm", "-f", container(name)], timeout=120)

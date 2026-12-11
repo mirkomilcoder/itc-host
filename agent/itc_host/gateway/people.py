@@ -30,6 +30,7 @@ def clean_perms(raw) -> list[str]:
 class People:
     def __init__(self, path: Path, now=time.time):
         self.now = now
+        self.on_log = None  # (gh_id, action, ts, target) for every successful action — the community activity graph
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=WAL")
@@ -220,6 +221,8 @@ class People:
         self.db.execute("INSERT INTO audit (ts, gh_id, login, action, target, detail, ip, ok) VALUES (?,?,?,?,?,?,?,?)",
                         (int(self.now()), gh_id, login, action[:60], target[:200], detail[:500], ip[:64], int(ok)))
         self.db.execute("DELETE FROM audit WHERE ts < ?", (int(self.now()) - 180 * 86400,))
+        if ok and self.on_log is not None:
+            self.on_log(gh_id, action, self.now(), target)
 
     def audit_since(self, since: int, actions: tuple[str, ...] = (), failed: bool = False, n: int = 50) -> list[dict]:
         """Audit rows newer than `since`: of some actions, or only the refused / failed ones."""

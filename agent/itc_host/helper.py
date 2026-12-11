@@ -593,6 +593,11 @@ def v_app_sqlite_query(a: dict[str, Any]) -> Any:
     return _paas_call(lambda: sqlite.query(app, path, str(a.get("sql", ""))))
 
 
+def v_db_restart(a: dict[str, Any]) -> Any:
+    from .paas import dbs
+    return _paas_call(lambda: dbs.restart(str(a.get("name", ""))))
+
+
 def v_db_delete(a: dict[str, Any]) -> Any:
     from .paas import dbs
     return _paas_call(lambda: dbs.delete(str(a.get("name", "")), bool(a.get("drop_data"))))
@@ -817,6 +822,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "db.list": v_db_list,
     "db.attach": v_db_attach,
     "db.delete": v_db_delete,
+    "db.restart": v_db_restart,
     "db.credentials": v_db_credentials,
     "db.query": v_db_query,
     "app.sqlite": v_app_sqlite,
