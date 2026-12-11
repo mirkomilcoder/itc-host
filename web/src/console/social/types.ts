@@ -15,7 +15,7 @@ export interface Profile {
 export type Kind = 'commit' | 'deploy' | 'project' | 'service' | 'database';
 export interface Stats {
   totals: Record<Kind, number>; active_days: number; streak: number; longest: number; xp: number; messages: number; today: number;
-  level: Level; premium: boolean; premium_given: boolean;
+  level: Level; premium: boolean;
   challenges: number; champion_weeks: number; night: number; uptime_days: number;
 }
 export type Days = Record<string, Partial<Record<Kind, number>>>;

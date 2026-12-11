@@ -98,19 +98,12 @@ function Popout({ o }: { o: Open }) {
   if (!c) return null;
   const pres = d.data ? d.data.presence : presenceOf(c, online);
   const isMe = c.gh_id === me.id;
-  const canGive = me.role === 'admin' && (me.level === 'owner' || me.level === 'super') && !isMe && c.role !== 'owner';
-  const give = async () => {
-    const on = !d.data?.stats.premium_given;
-    try { await post(`/api/social/premium/${c.gh_id}`, { on }); d.reload(); toast(on ? `Gave Premium to **@${c.login}**` : `Took Premium back from **@${c.login}**`, 'ok'); }
-    catch (e) { toast(e instanceof Error ? e.message : 'Could not change Premium', 'err'); }
-  };
   return (
     <div className="pcpop" ref={ref} role="dialog" aria-label={c.name} style={{ left: pos?.left ?? -9999, top: pos?.top ?? 0, visibility: pos ? 'visible' : 'hidden' } as CSSProperties}>
       <ProfileCard c={c} presence={pres} bio={d.data?.bio} extra={!isMe && <QuickMsg login={c.login} />} foot={<>
         <button className="btn pri" onClick={() => { closeCard(); navigate(`/u/${c.login}`); }}><Ic n="user" s={14} /> {t('View profile')}</button>
         {isMe ? <button className="btn" onClick={() => { closeCard(); navigate('/profile'); }}><Ic n="edit" s={14} /> {t('Edit profile')}</button>
           : <button className="btn" onClick={() => { closeCard(); navigate(`/chat?to=${c.login}`); }}><Ic n="at" s={14} /> {t('Mention')}</button>}
-        {canGive && <button className="ib" data-tip={d.data?.stats.premium_given ? t('Take Premium back') : t('Give Premium')} aria-label={t('Give Premium')} onClick={give}><Ic n="gem" s={16} /></button>}
       </>} />
     </div>
   );

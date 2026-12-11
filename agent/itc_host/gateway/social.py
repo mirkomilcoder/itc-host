@@ -45,7 +45,8 @@ STACK_MAX = 6
 PRESENCE = ("online", "idle", "dnd", "invisible")
 ACCENT_LEVEL = 2   # one profile colour
 THEME_LEVEL = 4    # a two-colour gradient theme for the whole card
-# Premium is the top tier of cosmetics: earned at Platina, or given by the owner/an admin to a friend.
+# Premium is the top tier of cosmetics, earned at Platina by each person's own work. Nobody grants it, the owner
+# and admins included: being an admin is about running the platform and changes nothing on a profile.
 STATUS_MAX, EMOJI_MAX, BIO_MAX = 80, 16, 5000
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -165,7 +166,7 @@ class Social:
             "CREATE INDEX IF NOT EXISTS chat_ch ON chat(ch, id);"
             "CREATE TABLE IF NOT EXISTS chat_reactions (msg INTEGER, gh_id INTEGER, e TEXT, PRIMARY KEY (msg, gh_id, e));"
             "CREATE TABLE IF NOT EXISTS project_stars (project INTEGER, gh_id INTEGER, ts INTEGER, PRIMARY KEY (project, gh_id));"
-            "CREATE TABLE IF NOT EXISTS social_premium (gh_id INTEGER PRIMARY KEY, by_id INTEGER, at INTEGER);"
+            "DROP TABLE IF EXISTS social_premium;"  # Premium used to be given by hand; now it is only earned
             # the audit log is pruned after 180 days; the contribution graph keeps its own daily counts
             "CREATE TABLE IF NOT EXISTS social_days (gh_id INTEGER, day TEXT, kind TEXT, n INTEGER,"
             " PRIMARY KEY (gh_id, day, kind));"
@@ -439,20 +440,7 @@ class Social:
     def messages_by(self, gh_id: int) -> int:
         return self.db.execute("SELECT COUNT(*) FROM chat WHERE gh_id=? AND deleted=0", (gh_id,)).fetchone()[0]
 
-    # ---- premium given by the owner or an admin
-
-    def premium(self, gh_id: int) -> dict | None:
-        r = self.db.execute("SELECT by_id, at FROM social_premium WHERE gh_id=?", (gh_id,)).fetchone()
-        return {"by": r[0], "at": r[1]} if r else None
-
-    def set_premium(self, gh_id: int, on: bool, by_id: int) -> None:
-        if on:
-            self.db.execute("INSERT OR REPLACE INTO social_premium VALUES (?,?,?)", (gh_id, by_id, int(self.now())))
-        else:
-            self.db.execute("DELETE FROM social_premium WHERE gh_id=?", (gh_id,))
-        self._stats.pop(gh_id, None)
-
-    def stats(self, gh_id: int, top: bool = False) -> dict:
+    def stats(self, gh_id: int) -> dict:
         """Totals, streaks, XP and level — cached for a minute (the chat asks for every author)."""
         hit = self._stats.get(gh_id)
         if hit and self.now() - hit[0] < 60:
@@ -477,11 +465,10 @@ class Social:
                   "uptime_days": up[0] if up else 0}
             self._stats[gh_id] = (self.now(), st)
         lv = level_of(st["xp"])
-        given = self.premium(gh_id) is not None
-        premium = top or given or lv["n"] >= PREMIUM_LEVEL
-        # premium unlocks every cosmetic; the owner has them too. The real level is still what is shown.
+        premium = lv["n"] >= PREMIUM_LEVEL
+        # earned premium unlocks every cosmetic; the level shown is still the real one
         lv = {**lv, "perks": MAX_LEVEL if premium else lv["n"]}
-        return {**st, "level": lv, "premium": premium, "premium_given": given}
+        return {**st, "level": lv, "premium": premium}
 
     def forget_stats(self, gh_id: int) -> None:
         self._stats.pop(gh_id, None)
