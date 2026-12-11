@@ -28,12 +28,15 @@ XP_ACTIVE_DAY = 5
 # what each cosmetic needs (level number, 1-based). The web panel draws them; the server only says who may.
 BANNERS = {"midnight": 1, "ocean": 1, "sunset": 1, "forest": 2, "aurora": 2, "synthwave": 3, "nebula": 4,
            "stars": 4, "waves": 5, "matrix": 5, "inferno": 6, "prism": 7}
-DECORATIONS = {"none": 1, "ring": 2, "pulse": 3, "neon": 3, "orbit": 4, "flame": 5, "sakura": 5, "crown": 6,
-               "hologram": 6, "galaxy": 7}
-NAME_FX = {"none": 1, "gradient": 3, "glow": 5, "rainbow": 6}
-# full-card particle effects shown when someone opens the profile (Discord calls these profile effects)
-EFFECTS = {"none": 1, "sparkles": 3, "snow": 3, "fireflies": 4, "sakura": 5, "hearts": 5, "confetti": 6, "embers": 6,
-           "kitty": 6, "astronaut": 7, "starfall": 7}
+DECORATIONS = {"none": 1, "ring": 2, "pulse": 3, "neon": 3, "orbit": 4, "bloom": 4, "flame": 5, "sakura": 5,
+               "aurora": 5, "crown": 6, "hologram": 6, "thunder": 6, "galaxy": 7}
+NAME_FX = {"none": 1, "gradient": 3, "toon": 3, "pop": 4, "glow": 5, "chrome": 5, "rainbow": 6}
+# full-card effects shown when someone opens the profile (Discord calls these profile effects)
+EFFECTS = {"none": 1, "sparkles": 3, "snow": 3, "fireflies": 4, "butterflies": 4, "sakura": 5, "hearts": 5, "koi": 5,
+           "crystals": 5, "confetti": 6, "embers": 6, "aurora": 6, "storm": 6, "kitty": 6, "warp": 7, "astronaut": 7,
+           "phoenix": 7, "starfall": 7}
+# a decorative border around the whole profile card (Discord calls these profile frames)
+FRAMES = {"none": 1, "frost": 3, "circuit": 4, "neon": 5, "gilded": 6, "cosmic": 7}
 # your own banner picture (a still or an animated GIF / WebP), like Discord Nitro: a Premium perk
 CUSTOM_BANNER_LEVEL = PREMIUM_LEVEL = 5
 BANNER_MAX = 4 * 1024 * 1024
@@ -45,7 +48,8 @@ STACK_MAX = 6
 PRESENCE = ("online", "idle", "dnd", "invisible")
 ACCENT_LEVEL = 2   # one profile colour
 THEME_LEVEL = 4    # a two-colour gradient theme for the whole card
-# Premium is the top tier of cosmetics: earned at Platina, or given by the owner/an admin to a friend.
+# Premium is the top tier of cosmetics, earned at Platina by each person's own work. Nobody grants it, the owner
+# and admins included: being an admin is about running the platform and changes nothing on a profile.
 STATUS_MAX, EMOJI_MAX, BIO_MAX = 80, 16, 5000
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -165,7 +169,7 @@ class Social:
             "CREATE INDEX IF NOT EXISTS chat_ch ON chat(ch, id);"
             "CREATE TABLE IF NOT EXISTS chat_reactions (msg INTEGER, gh_id INTEGER, e TEXT, PRIMARY KEY (msg, gh_id, e));"
             "CREATE TABLE IF NOT EXISTS project_stars (project INTEGER, gh_id INTEGER, ts INTEGER, PRIMARY KEY (project, gh_id));"
-            "CREATE TABLE IF NOT EXISTS social_premium (gh_id INTEGER PRIMARY KEY, by_id INTEGER, at INTEGER);"
+            "DROP TABLE IF EXISTS social_premium;"  # Premium used to be given by hand; now it is only earned
             # the audit log is pruned after 180 days; the contribution graph keeps its own daily counts
             "CREATE TABLE IF NOT EXISTS social_days (gh_id INTEGER, day TEXT, kind TEXT, n INTEGER,"
             " PRIMARY KEY (gh_id, day, kind));"
@@ -241,6 +245,7 @@ class Social:
                 "decoration": doc.get("decoration") if doc.get("decoration") in DECORATIONS else "none",
                 "name_fx": doc.get("name_fx") if doc.get("name_fx") in NAME_FX else "none",
                 "effect": doc.get("effect") if doc.get("effect") in EFFECTS else "none",
+                "frame": doc.get("frame") if doc.get("frame") in FRAMES else "none",
                 "accent": doc.get("accent") if HEX.match(str(doc.get("accent", ""))) else "",
                 "accent2": doc.get("accent2") if HEX.match(str(doc.get("accent2", ""))) else "",
                 "stack": [x for x in doc.get("stack", []) if x in STACK][:STACK_MAX] if isinstance(doc.get("stack"), list) else [],
@@ -259,7 +264,8 @@ class Social:
             if patch["presence"] not in PRESENCE:
                 raise ValueError("presence")
             cur["presence"] = patch["presence"]
-        for key, table in (("banner", BANNERS), ("decoration", DECORATIONS), ("name_fx", NAME_FX), ("effect", EFFECTS)):
+        for key, table in (("banner", BANNERS), ("decoration", DECORATIONS), ("name_fx", NAME_FX), ("effect", EFFECTS),
+                           ("frame", FRAMES)):
             if key in patch:
                 v = patch[key]
                 if v not in table:
@@ -439,20 +445,7 @@ class Social:
     def messages_by(self, gh_id: int) -> int:
         return self.db.execute("SELECT COUNT(*) FROM chat WHERE gh_id=? AND deleted=0", (gh_id,)).fetchone()[0]
 
-    # ---- premium given by the owner or an admin
-
-    def premium(self, gh_id: int) -> dict | None:
-        r = self.db.execute("SELECT by_id, at FROM social_premium WHERE gh_id=?", (gh_id,)).fetchone()
-        return {"by": r[0], "at": r[1]} if r else None
-
-    def set_premium(self, gh_id: int, on: bool, by_id: int) -> None:
-        if on:
-            self.db.execute("INSERT OR REPLACE INTO social_premium VALUES (?,?,?)", (gh_id, by_id, int(self.now())))
-        else:
-            self.db.execute("DELETE FROM social_premium WHERE gh_id=?", (gh_id,))
-        self._stats.pop(gh_id, None)
-
-    def stats(self, gh_id: int, top: bool = False) -> dict:
+    def stats(self, gh_id: int) -> dict:
         """Totals, streaks, XP and level — cached for a minute (the chat asks for every author)."""
         hit = self._stats.get(gh_id)
         if hit and self.now() - hit[0] < 60:
@@ -477,11 +470,10 @@ class Social:
                   "uptime_days": up[0] if up else 0}
             self._stats[gh_id] = (self.now(), st)
         lv = level_of(st["xp"])
-        given = self.premium(gh_id) is not None
-        premium = top or given or lv["n"] >= PREMIUM_LEVEL
-        # premium unlocks every cosmetic; the owner has them too. The real level is still what is shown.
+        premium = lv["n"] >= PREMIUM_LEVEL
+        # earned premium unlocks every cosmetic; the level shown is still the real one
         lv = {**lv, "perks": MAX_LEVEL if premium else lv["n"]}
-        return {**st, "level": lv, "premium": premium, "premium_given": given}
+        return {**st, "level": lv, "premium": premium}
 
     def forget_stats(self, gh_id: int) -> None:
         self._stats.pop(gh_id, None)
@@ -619,6 +611,7 @@ def public_card(u: dict, prof: dict, st: dict, role: str, early: bool) -> dict[s
             "role": role, "level": st["level"], "streak": st["streak"],
             "status_text": prof["status_text"], "status_emoji": prof["status_emoji"],
             "banner": prof["banner"], "decoration": prof["decoration"], "name_fx": prof["name_fx"], "effect": prof["effect"],
+            "frame": prof["frame"],
             "accent": prof["accent"], "accent2": prof["accent2"], "premium": st.get("premium", False),
             "stack": prof["stack"],
             # an uploaded banner shows only while its owner still has the perk

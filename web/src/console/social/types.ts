@@ -3,25 +3,25 @@ export type Presence = 'online' | 'idle' | 'dnd' | 'invisible' | 'offline';
 export interface Level { n: number; key: string; name: string; xp: number; floor: number; next: number | null; perks: number }
 export interface Card {
   gh_id: number; login: string; name: string; avatar: string; role: string; level: Level; streak: number;
-  status_text: string; status_emoji: string; banner: string; decoration: string; name_fx: string; effect: string;
+  status_text: string; status_emoji: string; banner: string; decoration: string; name_fx: string; effect: string; frame: string;
   accent: string; accent2: string; premium: boolean; badges: string[]; presence?: Presence; xp?: number;
   stack: string[]; banner_img: string;
 }
 export interface Profile {
   bio: string; status_text: string; status_emoji: string; presence: Exclude<Presence, 'offline'>;
-  banner: string; decoration: string; name_fx: string; effect: string; accent: string; accent2: string;
+  banner: string; decoration: string; name_fx: string; effect: string; frame: string; accent: string; accent2: string;
   stack: string[]; banner_img: string;
 }
 export type Kind = 'commit' | 'deploy' | 'project' | 'service' | 'database';
 export interface Stats {
   totals: Record<Kind, number>; active_days: number; streak: number; longest: number; xp: number; messages: number; today: number;
-  level: Level; premium: boolean; premium_given: boolean;
+  level: Level; premium: boolean;
   challenges: number; champion_weeks: number; night: number; uptime_days: number;
 }
 export type Days = Record<string, Partial<Record<Kind, number>>>;
 export interface Catalog {
   levels: { n: number; xp: number; key: string; name: string }[];
-  banners: Record<string, number>; decorations: Record<string, number>; name_fx: Record<string, number>; effects: Record<string, number>;
+  banners: Record<string, number>; decorations: Record<string, number>; name_fx: Record<string, number>; effects: Record<string, number>; frames: Record<string, number>;
   accent: number; theme: number; premium: number; xp: Record<string, number>; channels: string[]; reactions: string[];
   custom_banner: number; banner_max: number; stack: string[]; stack_max: number;
 }

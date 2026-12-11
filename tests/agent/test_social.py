@@ -28,6 +28,13 @@ def run(tmp_path, scenario):
     asyncio.run(main())
 
 
+def recent_commits(per_day=100, days=5):
+    """Enough of a person's own commits (in the last few days) to reach Platina, where Premium is earned."""
+    import time as _t
+    ds = [socmod.day_of(_t.time() - i * 86400) for i in range(days)]
+    return {d: per_day for d in ds}, min(ds)
+
+
 def who(app, gh_id=42, login="mirkomilcoder"):
     tok = app[gw.K_SESSIONS].create(gh_id, login, login, "", "1.1.1.1", "t")
     csrf = app[gw.K_SESSIONS].get(tok).csrf
@@ -87,7 +94,15 @@ def test_perks_are_level_gated(tmp_path):
     p = s.set_profile(1, {"banner": "prism", "effect": "starfall", "accent": "#FF00AA", "bio": "# Salom\n<b>x</b>"}, level=7)
     assert p["banner"] == "prism" and p["accent"] == "#ff00aa"
     assert p["bio"] == "# Salom\n<b>x</b>"  # kept as text; the panel never renders it as HTML
-    s.set_premium(2, True, 42)
+    with pytest.raises(PermissionError):
+        s.set_profile(1, {"frame": "cosmic"}, level=1)
+    with pytest.raises(ValueError):
+        s.set_profile(1, {"frame": "x"}, level=7)
+    assert s.set_profile(1, {"frame": "frost", "effect": "koi", "decoration": "thunder", "name_fx": "chrome"},
+                         level=7)["frame"] == "frost"
+    assert s.profile(1)["effect"] == "koi"
+    assert not s.stats(2)["premium"]
+    s.set_commits(2, *recent_commits())  # 2000 XP of own work: Platina
     assert s.stats(2)["premium"] and s.stats(2)["level"]["perks"] == socmod.MAX_LEVEL
     assert "premium" in socmod.badges(s.stats(2), "developer", False)
 
@@ -112,7 +127,7 @@ def test_social_needs_login_and_csrf(tmp_path):
     run(tmp_path, s)
 
 
-def test_profile_locks_and_owner_perks(tmp_path):
+def test_profile_locks_and_earned_perks(tmp_path):
     async def s(app, c):
         d = who(app, DEV, "dev1")
         r = await c.post("/api/social/me/profile", json={"banner": "prism"}, **d)
@@ -122,7 +137,10 @@ def test_profile_locks_and_owner_perks(tmp_path):
         assert r.status == 200
         r = await c.post("/api/social/me/profile", json={"presence": "away-ish"}, **d)
         assert r.status == 400
-        o = who(app)  # the server owner has every perk
+        o = who(app)  # the server owner earns perks like everyone else
+        r = await c.post("/api/social/me/profile", json={"banner": "prism"}, **o)
+        assert r.status == 403
+        app[gw.K_SOCIAL].set_commits(42, *recent_commits())
         r = await c.post("/api/social/me/profile", json={"banner": "prism", "decoration": "galaxy",
                                                          "effect": "starfall", "accent": "#7c5cff", "accent2": "#00e1ff"}, **o)
         assert r.status == 200
@@ -133,16 +151,16 @@ def test_profile_locks_and_owner_perks(tmp_path):
     run(tmp_path, s)
 
 
-def test_premium_is_given_by_owner_only(tmp_path):
+def test_nobody_grants_premium_not_even_the_owner(tmp_path):
     async def s(app, c):
-        d = who(app, DEV, "dev1")
-        assert (await c.post(f"/api/social/premium/{OTHER}", json={"on": True}, **d)).status == 403
         o = who(app)
-        assert (await c.post(f"/api/social/premium/{OTHER}", json={"on": True}, **o)).status == 200
-        d2 = who(app, OTHER, "dev2")
-        r = await c.post("/api/social/me/profile", json={"banner": "prism", "effect": "starfall"}, **d2)
-        assert r.status == 200
-        assert (await c.post("/api/social/premium/999", json={"on": True}, **o)).status == 404
+        # the old grant route is gone, and the owner's card follows their own level like everyone's
+        assert (await c.post(f"/api/social/premium/{OTHER}", json={"on": True}, **o)).status in (404, 405)
+        me = await (await c.get("/api/social/me", **o)).json()
+        assert me["card"]["premium"] is False and me["stats"]["premium"] is False
+        assert me["stats"]["level"]["perks"] == me["stats"]["level"]["n"] == 1
+        r = await c.post("/api/social/me/profile", json={"banner": "prism"}, **o)
+        assert r.status == 403
     run(tmp_path, s)
 
 
@@ -294,7 +312,7 @@ def test_custom_banner_is_premium_and_must_be_an_image(tmp_path):
     async def s(app, c):
         d, d2 = who(app, DEV, "dev1"), who(app, OTHER, "dev2")
         assert (await c.post("/api/social/me/banner", data=gif, **d)).status == 403  # level 1: locked
-        app[gw.K_SOCIAL].set_premium(DEV, True, 42)
+        app[gw.K_SOCIAL].set_commits(DEV, *recent_commits())
         assert (await c.post("/api/social/me/banner", data=b"<svg onload=alert(1)>", **d)).status == 400
         assert (await c.post("/api/social/me/banner", data=b"GIF89a" + b"x" * (socmod.BANNER_MAX + 1), **d)).status == 413
         r = await c.post("/api/social/me/banner", data=gif, **d)
@@ -307,7 +325,7 @@ def test_custom_banner_is_premium_and_must_be_an_image(tmp_path):
         await c.post("/api/social/me/profile", json={"banner_img": "gif:1"}, **d)
         assert (await (await c.get("/api/social/me", **d)).json())["card"]["banner_img"] == url
         # losing the perk hides it
-        app[gw.K_SOCIAL].set_premium(DEV, False, 42)
+        app[gw.K_SOCIAL].set_commits(DEV, {}, "2000-01-01")
         assert (await (await c.get("/api/social/me", **d)).json())["card"]["banner_img"] == ""
         assert (await c.get(url, cookies={})).status in (401, 403)
     run(tmp_path, s)

@@ -8,7 +8,7 @@ import { useT } from '../i18n';
 import { useRoute } from '../nav';
 import { toast, usePrefs } from '../store';
 import { ago } from '../fmt';
-import { BADGES, Banner, DecoAv, Effect, LevelBar, NameFx, StackRow, themeStyle } from '../social/cosmetics';
+import { BADGES, Banner, DecoAv, Effect, Frame, LevelBar, NameFx, StackRow, themeStyle } from '../social/cosmetics';
 import { Heatmap } from '../social/Heatmap';
 import { Markdown } from '../social/Markdown';
 import { putCards, useLive } from '../social/live';
@@ -44,6 +44,7 @@ export default function User() {
       <section className="uhero deal">
         <Banner k={c.banner} img={c.banner_img} className="uhb" />
         <Effect k={c.effect} />
+        <Frame k={c.frame} />
         <div className="uhin">
           <div className="uhav"><DecoAv c={c} sz={128} deco={c.decoration} presence={d.data.presence} ring="var(--bg)" /></div>
           <div className="uhtx">

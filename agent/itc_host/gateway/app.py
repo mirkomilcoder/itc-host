@@ -2467,7 +2467,7 @@ def _members(app: web.Application) -> dict[int, dict]:
 def _card(app: web.Application, u: dict, role: str | None = None) -> dict:
     soc = app[K_SOCIAL]
     role = role or social_role(app, u["gh_id"]) or "developer"
-    st = soc.stats(u["gh_id"], top=role == "owner")
+    st = soc.stats(u["gh_id"])
     return socmod.public_card(u, soc.profile(u["gh_id"]), st, role, soc.early(u["gh_id"]))
 
 
@@ -2481,7 +2481,7 @@ def _catalog() -> dict:
     """What can be unlocked and at which level, so the panel draws the road and the locks."""
     return {"levels": [{"n": i + 1, "xp": need, "key": key, "name": name} for i, (need, key, name) in enumerate(socmod.LEVELS)],
             "banners": socmod.BANNERS, "decorations": socmod.DECORATIONS, "name_fx": socmod.NAME_FX,
-            "effects": socmod.EFFECTS, "accent": socmod.ACCENT_LEVEL, "theme": socmod.THEME_LEVEL,
+            "effects": socmod.EFFECTS, "frames": socmod.FRAMES, "accent": socmod.ACCENT_LEVEL, "theme": socmod.THEME_LEVEL,
             "premium": socmod.PREMIUM_LEVEL, "xp": {**socmod.XP, "active_day": socmod.XP_ACTIVE_DAY},
             "channels": list(socmod.CHANNELS), "reactions": list(socmod.REACTIONS),
             "custom_banner": socmod.CUSTOM_BANNER_LEVEL, "banner_max": socmod.BANNER_MAX, "stack": list(socmod.STACK),
@@ -2500,7 +2500,7 @@ async def social_me(req: web.Request) -> web.Response:
     u = soc.user(s.gh_id)
     sync = soc.synced_at(s.gh_id)
     return web.json_response({
-        "card": _card(app, u), "profile": soc.profile(s.gh_id), "stats": soc.stats(s.gh_id, top=s.gh_id in app[K_CFG].allowed_ids),
+        "card": _card(app, u), "profile": soc.profile(s.gh_id), "stats": soc.stats(s.gh_id),
         "days": soc.days(s.gh_id), "catalog": _catalog(),
         "github": {"linked": bool(app[K_GH].token(s.gh_id)), "synced_at": sync[0] if sync else None,
                    "ok": sync[1] if sync else None}})
@@ -2513,7 +2513,7 @@ async def social_me_profile(req: web.Request) -> web.Response:
     _me_touch(req)
     doc = await _json(req)
     soc = req.app[K_SOCIAL]
-    st = soc.stats(s.gh_id, top=s.gh_id in req.app[K_CFG].allowed_ids)
+    st = soc.stats(s.gh_id)
     try:
         # banner_img is set only by the upload route below, after it checked the file
         prof = soc.set_profile(s.gh_id, {k: doc[k] for k in doc if isinstance(k, str) and k != "banner_img"},
@@ -2552,7 +2552,7 @@ async def social_me_banner(req: web.Request) -> web.Response:
     soc = req.app[K_SOCIAL]
     if not req.app[K_SOCIAL_LIMIT].allow(f"banner:{s.gh_id}"):
         raise jerr(web.HTTPTooManyRequests, "rate")
-    st = soc.stats(s.gh_id, top=s.gh_id in req.app[K_CFG].allowed_ids)
+    st = soc.stats(s.gh_id)
     if st["level"]["perks"] < socmod.CUSTOM_BANNER_LEVEL:
         raise jerr(web.HTTPForbidden, "locked:banner_img")
     if req.content_length is not None and req.content_length > socmod.BANNER_MAX:
@@ -2688,7 +2688,7 @@ async def social_user(req: web.Request) -> web.Response:
     if u is None:
         raise jerr(web.HTTPNotFound, "user")
     prof = soc.profile(u["gh_id"])
-    st = soc.stats(u["gh_id"], top=u["role"] == "owner")
+    st = soc.stats(u["gh_id"])
     online = u["gh_id"] in _online(app)
     return web.json_response({
         "card": _card(app, u, u["role"]), "bio": prof["bio"], "stats": st, "days": soc.days(u["gh_id"]),
@@ -2748,21 +2748,6 @@ async def project_visibility(req: web.Request) -> web.Response:
     if "description" in doc:
         req.app[K_GROUPS].set_description(p["id"], socmod.clean_text(doc["description"], 280, multiline=False))
     return web.json_response({"ok": True, "project": _project_view(req, req.app[K_GROUPS].get(p["id"]))})
-
-
-async def social_premium(req: web.Request) -> web.Response:
-    """The server owner or a super admin gives a friend Premium (every cosmetic) — or takes it back."""
-    if req[K_ROLE] != "admin" or req[K_LEVEL] not in ("owner", "super"):
-        raise jerr(web.HTTPForbidden, "super")
-    gh_id = int(req.match_info["gh_id"])
-    if gh_id not in _members(req.app):
-        raise jerr(web.HTTPNotFound, "user")
-    on = bool((await _json(req)).get("on"))
-    req.app[K_SOCIAL].set_premium(gh_id, on, req[K_SESS].gh_id)
-    audit(req, "social.premium", str(gh_id), "on" if on else "off")
-    u = req.app[K_SOCIAL].user(gh_id)
-    await _social_send(req.app, {"t": "user", "card": _card(req.app, u)})
-    return web.json_response({"ok": True})
 
 
 # ---- the global chat
@@ -2836,12 +2821,12 @@ async def social_chat_post(req: web.Request) -> web.Response:
         raise jerr(web.HTTPTooManyRequests, "duplicate")
     reply_to = doc.get("reply_to")
     reply_to = int(reply_to) if isinstance(reply_to, int) and not isinstance(reply_to, bool) else None
-    before = soc.stats(s.gh_id, top=s.gh_id in req.app[K_CFG].allowed_ids)["level"]["n"]
+    before = soc.stats(s.gh_id)["level"]["n"]
     mid = soc.post(ch, s.gh_id, body, reply_to)
     soc.forget_stats(s.gh_id)
     m = _msg_view(req.app, soc.message(mid), {})
     await _social_send(req.app, {"t": "msg", "m": m, "authors": _authors(req.app, {s.gh_id})})
-    after = soc.stats(s.gh_id, top=s.gh_id in req.app[K_CFG].allowed_ids)["level"]["n"]
+    after = soc.stats(s.gh_id)["level"]["n"]
     if after > before:
         await _social_send(req.app, {"t": "levelup", "gh_id": s.gh_id, "level": after})
     return web.json_response({"ok": True, "message": m})
@@ -3192,7 +3177,6 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/social/users", social_users)
     r.add_get("/api/social/explore", social_explore)
     r.add_post("/api/social/projects/{pid:[0-9]+}/star", social_star)
-    r.add_post("/api/social/premium/{gh_id:[0-9]+}", social_premium)
     r.add_get("/api/social/chat", social_chat)
     r.add_post("/api/social/chat", social_chat_post)
     r.add_post("/api/social/chat/{mid:[0-9]+}/edit", social_chat_edit)
