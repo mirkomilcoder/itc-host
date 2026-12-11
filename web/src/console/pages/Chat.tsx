@@ -70,6 +70,12 @@ export default function Chat() {
   const [showMembers, setShowMembers] = useState(() => window.innerWidth > 1180);
   const [side, setSide] = useState<'members' | 'feed'>('members');
   const [nav, setNav] = useState(false);
+  useEffect(() => {
+    if (!nav) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setNav(false); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [nav]);
   const [feedNew, setFeedNew] = useState(false);
   const [, force] = useState(0);
   useCardsVersion();

@@ -604,3 +604,5 @@
 /* People: invite a friend */
 
 .cx .plink{color:var(--tx);padding:0;border-radius:4px}.cx .plink:hover b{text-decoration:underline}
+/* On touch screens the small icon buttons in the chat grow to a finger-sized 40px target. */
+@media (pointer:coarse){.cx .chat .ib{width:40px;height:40px}.cx .chmem{min-height:44px}.cx .chch{min-height:40px}}
