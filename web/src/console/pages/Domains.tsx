@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { navigate } from '../../ui';
 import { Empty, Ic, copyText } from '../kit';
-import { useT } from '../i18n';
+import { useT, tx } from '../i18n';
 import { useWorkspace } from '../model';
 import { goProject } from '../nav';
 
@@ -20,7 +20,7 @@ export default function Domains() {
   const openSvc = (r: Row) => (r.gid ? goProject(r.gid) : navigate(`/projects/${r.app}`));
   const head = <div className="row w" style={{ gap: 14, alignItems: 'flex-end' }}><div style={{ flex: 1, minWidth: 0 }}><h1>{t('Domains')}</h1><p className="mut" style={{ marginTop: 6 }}>{t('Every address your services answer on. HTTPS is set up and renewed for you.')}</p></div></div>;
   if (!ws.loaded) return <div className="wrap">{head}<div className="skl" style={{ height: 160, marginTop: 20 }} /></div>;
-  if (!rows.length) return <div className="wrap">{head}<div className="card" style={{ marginTop: 20 }}><Empty i="globe" t="No addresses yet" p="Deploy a web service and it gets an HTTPS address. Your own domain is added in the service’s settings." /></div></div>;
+  if (!rows.length) return <div className="wrap">{head}<div className="card" style={{ marginTop: 20 }}><Empty i="globe" t={tx("No addresses yet")} p={tx("Deploy a web service and it gets an HTTPS address. Your own domain is added in the service’s settings.")} /></div></div>;
   return (
     <div className="wrap">{head}
       <div className="dhow"><div><span className="hn">1</span><b>{t('Add a domain')}</b><small>{t('In the service’s settings.')}</small></div><span className="ha"><Ic n="chev" s={16} /></span><div><span className="hn">2</span><b>{t('Point DNS')}</b><small>{t('A CNAME to the service address.')}</small></div><span className="ha"><Ic n="chev" s={16} /></span><div><span className="hn">3</span><b>{t('HTTPS, automatically')}</b><small>{t('Live in a few minutes.')}</small></div></div>
@@ -32,17 +32,17 @@ export default function Domains() {
           <article key={r.host} className={`dcard2 ${tone}`}>
             <div className="dhd" role="button" tabIndex={0} aria-expanded={o} onClick={() => setOpen(o ? null : r.host)} onKeyDown={(e) => e.key === 'Enter' && setOpen(o ? null : r.host)}>
               <span className="dfav"><Ic n="globe" s={19} /></span>
-              <div className="dname"><b>{r.host}</b><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{r.primary && <span className="tag ac">Primary</span>}<span className={`dst ${tone}`}>{r.live ? <i className="live" /> : <Ic n="alert" s={13} />}{r.live ? 'Live' : 'Not serving'}</span></div></div>
+              <div className="dname"><b>{r.host}</b><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{r.primary && <span className="tag ac">{t('Primary')}</span>}<span className={`dst ${tone}`}>{r.live ? <i className="live" /> : <Ic n="alert" s={13} />}{tx(r.live ? 'Live' : 'Not serving')}</span></div></div>
               <div className="dpath">{steps.map(([l, st], i) => <span key={l} style={{ display: 'contents' }}>{i > 0 && <span className={`dl2 ${st === 'ok' ? 'ok' : ''}`} />}<span className={`dstep ${st}`}>{st === 'ok' ? <Ic n="check" s={12} /> : st === 'run' ? <span className="spin" style={{ width: 10, height: 10, borderWidth: 1.5 }} /> : null}</span><span className="dsl">{l}</span></span>)}</div>
               <span className="dsvc"><Ic n="globe" s={15} />{r.app}</span><span className={`dch ${o ? 'o' : ''}`}><Ic n="chevd" s={16} /></span>
             </div>
             {o && <div className="dbx fadein">
-              <p className={`dmsg ${tone}`}><Ic n={r.live ? 'check' : 'info'} s={16} />{r.live ? 'Visitors reach this service over HTTPS.' : 'The service is not serving right now. Open it to see the last deploy.'}</p>
-              <div className="row w" style={{ gap: 10 }}><a className="btn sm" href={`https://${r.host}`} target="_blank" rel="noopener noreferrer"><Ic n="ext" s={13} /> Open</a><button className="btn sm" onClick={() => { void copyText(`https://${r.host}`, 'Address copied'); }}><Ic n="copy" s={13} /> Copy</button><button className="btn sm" onClick={() => openSvc(r)}>Open service</button></div>
+              <p className={`dmsg ${tone}`}><Ic n={r.live ? 'check' : 'info'} s={16} />{tx(r.live ? 'Visitors reach this service over HTTPS.' : 'The service is not serving right now. Open it to see the last deploy.')}</p>
+              <div className="row w" style={{ gap: 10 }}><a className="btn sm" href={`https://${r.host}`} target="_blank" rel="noopener noreferrer"><Ic n="ext" s={13} /> Open</a><button className="btn sm" onClick={() => { void copyText(`https://${r.host}`, 'Address copied'); }}><Ic n="copy" s={13} /> Copy</button><button className="btn sm" onClick={() => openSvc(r)}>{t('Open service')}</button></div>
               {r.live && <div className="row w dim sm" style={{ gap: 16, marginTop: 10 }}><span><Ic n="lock" s={13} /> Certificate renews automatically</span><span><Ic n="zap" s={13} /> HTTP redirects to HTTPS</span></div>}
             </div>}
           </article>);
-      })}{!shown.length && <p className="dim">Nothing in this filter.</p>}</div>
+      })}{!shown.length && <p className="dim">{t('Nothing in this filter.')}</p>}</div>
     </div>
   );
 }
