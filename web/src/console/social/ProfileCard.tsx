@@ -12,7 +12,7 @@ import { Ic } from '../kit';
 import { useT } from '../i18n';
 import { toast } from '../store';
 import { tiny } from '../tiny';
-import { Banner, BadgeRow, DecoAv, Effect, LevelBar, NameFx, StackRow, TIER, themeStyle } from './cosmetics';
+import { Banner, BadgeRow, DecoAv, Effect, Frame, LevelBar, NameFx, StackRow, TIER, themeStyle } from './cosmetics';
 import { Markdown } from './Markdown';
 import { cards, putCards, useCardsVersion, useOnline } from './live';
 import type { Card, Presence, UserPage } from './types';
@@ -27,6 +27,7 @@ export function ProfileCard({ c, presence, bio, extra, foot, still = false, anim
     <div className={`pcard ${c.accent ? 'themed' : ''} ${anim ? 'deal' : ''}`} style={themeStyle(c)}>
       <Banner k={c.banner} img={still ? undefined : c.banner_img} still={still} className="pcb" />
       <Effect k={still ? 'none' : c.effect} />
+      <Frame k={c.frame} />
       <div className="pcin">
         <div className="pcav"><DecoAv c={c} sz={84} deco={c.decoration} presence={presence} ring="var(--pcbg)" /></div>
         <div className="pcbadges"><BadgeRow list={c.badges} t={t} size={24} /></div>

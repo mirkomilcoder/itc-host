@@ -94,6 +94,13 @@ def test_perks_are_level_gated(tmp_path):
     p = s.set_profile(1, {"banner": "prism", "effect": "starfall", "accent": "#FF00AA", "bio": "# Salom\n<b>x</b>"}, level=7)
     assert p["banner"] == "prism" and p["accent"] == "#ff00aa"
     assert p["bio"] == "# Salom\n<b>x</b>"  # kept as text; the panel never renders it as HTML
+    with pytest.raises(PermissionError):
+        s.set_profile(1, {"frame": "cosmic"}, level=1)
+    with pytest.raises(ValueError):
+        s.set_profile(1, {"frame": "x"}, level=7)
+    assert s.set_profile(1, {"frame": "frost", "effect": "koi", "decoration": "thunder", "name_fx": "chrome"},
+                         level=7)["frame"] == "frost"
+    assert s.profile(1)["effect"] == "koi"
     assert not s.stats(2)["premium"]
     s.set_commits(2, *recent_commits())  # 2000 XP of own work: Platina
     assert s.stats(2)["premium"] and s.stats(2)["level"]["perks"] == socmod.MAX_LEVEL

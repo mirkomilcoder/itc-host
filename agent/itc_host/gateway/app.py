@@ -2481,7 +2481,7 @@ def _catalog() -> dict:
     """What can be unlocked and at which level, so the panel draws the road and the locks."""
     return {"levels": [{"n": i + 1, "xp": need, "key": key, "name": name} for i, (need, key, name) in enumerate(socmod.LEVELS)],
             "banners": socmod.BANNERS, "decorations": socmod.DECORATIONS, "name_fx": socmod.NAME_FX,
-            "effects": socmod.EFFECTS, "accent": socmod.ACCENT_LEVEL, "theme": socmod.THEME_LEVEL,
+            "effects": socmod.EFFECTS, "frames": socmod.FRAMES, "accent": socmod.ACCENT_LEVEL, "theme": socmod.THEME_LEVEL,
             "premium": socmod.PREMIUM_LEVEL, "xp": {**socmod.XP, "active_day": socmod.XP_ACTIVE_DAY},
             "channels": list(socmod.CHANNELS), "reactions": list(socmod.REACTIONS),
             "custom_banner": socmod.CUSTOM_BANNER_LEVEL, "banner_max": socmod.BANNER_MAX, "stack": list(socmod.STACK),

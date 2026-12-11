@@ -13,12 +13,18 @@ export const BANNERS: Record<string, { name: string; live: boolean }> = {
   nebula: { name: 'Nebula', live: true }, stars: { name: 'Starfield', live: true }, waves: { name: 'Waves', live: true },
   matrix: { name: 'Matrix', live: true }, inferno: { name: 'Inferno', live: true }, prism: { name: 'Prism', live: true },
 };
-export const DECORATIONS: Record<string, string> = { none: 'None', ring: 'Halo', pulse: 'Pulse', neon: 'Neon', orbit: 'Orbit', flame: 'Flame', sakura: 'Sakura wreath', crown: 'Crown', hologram: 'Hologram', galaxy: 'Galaxy' };
-export const NAME_FX: Record<string, string> = { none: 'Plain', gradient: 'Gradient', glow: 'Neon glow', rainbow: 'Rainbow' };
-export const EFFECTS: Record<string, string> = {
-  none: 'None', sparkles: 'Sparkles', snow: 'Snowfall', fireflies: 'Fireflies', sakura: 'Sakura', hearts: 'Hearts', confetti: 'Confetti',
-  embers: 'Embers', kitty: 'Space cat', astronaut: 'Astronaut', starfall: 'Starfall',
+export const DECORATIONS: Record<string, string> = {
+  none: 'None', ring: 'Halo', pulse: 'Pulse', neon: 'Neon', orbit: 'Orbit', bloom: 'Bloom', flame: 'Flame', sakura: 'Sakura wreath',
+  aurora: 'Aurora halo', crown: 'Crown', hologram: 'Hologram', thunder: 'Thunder ring', galaxy: 'Galaxy',
 };
+export const NAME_FX: Record<string, string> = { none: 'Plain', gradient: 'Gradient', toon: 'Toon', pop: 'Pop', glow: 'Neon glow', chrome: 'Chrome', rainbow: 'Rainbow' };
+export const EFFECTS: Record<string, string> = {
+  none: 'None', sparkles: 'Sparkles', snow: 'Snowfall', fireflies: 'Fireflies', butterflies: 'Butterflies', sakura: 'Sakura', hearts: 'Hearts',
+  koi: 'Koi pond', crystals: 'Crystals', confetti: 'Confetti', embers: 'Embers', aurora: 'Northern lights', storm: 'Thunderstorm',
+  kitty: 'Space cat', warp: 'Hyperspace', astronaut: 'Astronaut', phoenix: 'Phoenix', starfall: 'Starfall',
+};
+/** A border around the whole card (Discord's profile frames). */
+export const FRAMES: Record<string, string> = { none: 'None', frost: 'Frost', circuit: 'Circuit', neon: 'Neon', gilded: 'Gilded', cosmic: 'Cosmic' };
 /** Level tiers: colour and gem per tier (the same order as the server's LEVELS). */
 export const TIER: Record<string, { c: string; c2: string }> = {
   newbie: { c: '#8b93a7', c2: '#c3c8d4' }, bronze: { c: '#c07a3c', c2: '#f0b27a' }, silver: { c: '#9aa7bd', c2: '#e6ecf5' },
@@ -42,7 +48,8 @@ export function DecoAv({ c, sz, deco, presence, ring = 'var(--s1)' }: { c: Pick<
   return (
     <span className={`dav ${d ? 'd-' + d : ''}`} style={{ '--sz': `${sz}px`, '--ring': ring } as CSSProperties}>
       {d && <span className="dav-fx" aria-hidden="true">{d === 'orbit' || d === 'galaxy' ? <><b /><b /><b /></> : d === 'crown' ? <Ic n="crown" s={Math.round(sz * 0.36)} />
-        : d === 'flame' ? <><b /><b /></> : d === 'sakura' ? Array.from({ length: 7 }, (_, i) => <b key={i} style={{ '--k': i } as CSSProperties} />) : d === 'hologram' ? <><b /><b /></> : null}</span>}
+        : d === 'flame' || d === 'hologram' || d === 'aurora' ? <><b /><b /></> : d === 'sakura' ? Array.from({ length: 7 }, (_, i) => <b key={i} style={{ '--k': i } as CSSProperties} />)
+        : d === 'bloom' ? Array.from({ length: 8 }, (_, i) => <b key={i} style={{ '--k': i } as CSSProperties} />) : d === 'thunder' ? <ThunderRing /> : null}</span>}
       <Av u={c} sz={sz} />
       {presence && <PresenceDot p={presence} sz={Math.max(10, Math.round(sz * 0.26))} />}
     </span>
@@ -60,24 +67,76 @@ export function NameFx({ c, children }: { c: Pick<Card, 'name_fx' | 'accent' | '
   return <span className={`nfx ${fx ? 'nf-' + fx : ''}`} style={st}>{children}</span>;
 }
 
-/** Particles over the whole card, the Discord "profile effect". Positions are fixed per index, so it never jumps. */
-export const Effect = memo(function Effect({ k }: { k: string }) {
-  if (!k || k === 'none' || !EFFECTS[k]) return null;
-  if (k === 'kitty' || k === 'astronaut') return <div className={`pfx e-${k}`} aria-hidden="true"><Sprite k={k} />{Array.from({ length: 9 }, (_, i) => <i key={i} style={{ '--k': i, '--x': `${(i * 37) % 100}%`, '--y': `${(i * 53) % 100}%`, '--d': `${-i * 0.7}s` } as CSSProperties} />)}</div>;
-  const n = k === 'starfall' ? 7 : k === 'fireflies' ? 12 : 16;
-  return (
-    <div className={`pfx e-${k}`} aria-hidden="true">
-      {Array.from({ length: n }, (_, i) => {
-        const r = (m: number) => ((i * 9301 + 49297 * (m + 1)) % 233280) / 233280; // stable pseudo-random
-        return <i key={i} style={{ '--x': `${Math.round(r(1) * 100)}%`, '--y': `${Math.round(r(2) * 100)}%`, '--d': `${(-r(3) * 8).toFixed(2)}s`,
-          '--t': `${(4 + r(4) * 5).toFixed(2)}s`, '--s': (0.6 + r(5) * 0.9).toFixed(2), '--h': Math.round(r(6) * 360) } as CSSProperties}>{k === 'hearts' ? '♥' : null}</i>;
-      })}
-    </div>
-  );
+/** A border drawn over the edge of the whole card (it sits on top, so it can glow over the banner). */
+export const Frame = memo(function Frame({ k }: { k?: string }) {
+  if (!k || k === 'none' || !FRAMES[k]) return null;
+  return <span className={`pfr fr-${k}`} aria-hidden="true">{k === 'gilded' || k === 'circuit' ? <><b /><b /><b /><b /></> : null}</span>;
 });
 
+/** Stable pseudo-random numbers per particle, so an effect looks the same every time it opens. */
+const rnd = (i: number, m: number) => ((i * 9301 + 49297 * (m + 1)) % 233280) / 233280;
+
+/** Particles in three depths: far ones are small, slow and soft, near ones big, quick and sharp. */
+function parts(n: number, inner?: (i: number) => ReactNode, slow = 1) {
+  return Array.from({ length: n }, (_, i) => {
+    const z = i % 3;
+    return <i key={i} className={`z${z}`} style={{ '--x': `${Math.round(rnd(i, 1) * 100)}%`, '--y': `${Math.round(rnd(i, 2) * 100)}%`,
+      '--d': `${(-rnd(i, 3) * 9).toFixed(2)}s`, '--t': `${((4 + rnd(i, 4) * 5) * (1.45 - z * 0.25) * slow).toFixed(2)}s`,
+      '--s': ((0.5 + z * 0.3) * (0.8 + rnd(i, 5) * 0.4)).toFixed(2), '--h': Math.round(rnd(i, 6) * 360),
+      '--a': `${Math.round((i / n) * 360 + rnd(i, 7) * 12)}deg` } as CSSProperties}>{inner?.(i)}</i>;
+  });
+}
+
+const Butterfly = () => (
+  <svg viewBox="0 0 40 30"><g className="w"><path d="M20 15 C10 -2 -2 4 3 13 C-1 22 10 30 20 16 Z" /></g>
+    <g transform="translate(40 0) scale(-1 1)"><g className="w"><path d="M20 15 C10 -2 -2 4 3 13 C-1 22 10 30 20 16 Z" /></g></g>
+    <ellipse cx="20" cy="15.5" rx="1.4" ry="6.5" fill="#2a1d3a" /></svg>
+);
+const Koi = ({ c }: { c: string }) => (
+  <svg viewBox="0 0 64 26"><path className="ktl" d="M46 13 L62 3 Q57 13 62 23 Z" fill={c} opacity=".85" />
+    <path d="M3 13 C14 1 36 2 48 13 C36 24 14 25 3 13 Z" fill="#fff8f0" /><path d="M12 7 C20 4 28 6 30 11 C24 13 16 12 12 7 Z M30 16 C36 14 42 15 44 18 C38 21 33 20 30 16 Z" fill={c} />
+    <path d="M24 5 L30 -1 L33 6 Z M24 21 L30 27 L33 20 Z" fill={c} opacity=".6" /><circle cx="9" cy="11.5" r="1.4" fill="#2b1d16" /></svg>
+);
+
+/** The Discord "profile effect": a layered animation over the whole card. Positions are fixed per index, so it never jumps. */
+export const Effect = memo(function Effect({ k }: { k: string }) {
+  if (!k || k === 'none' || !EFFECTS[k]) return null;
+  const body = (() => {
+    switch (k) {
+      case 'kitty': case 'astronaut': return <><Sprite k={k} />{parts(9)}</>;
+      case 'phoenix': return <><b className="heat" /><b className="wisp" /><b className="wisp" /><b className="wisp" /><Sprite k="phoenix" />{parts(16)}</>;
+      case 'butterflies': return parts(7, () => <Butterfly />, 1.3);
+      case 'koi': return <><b className="pond" /><span className="koi k1"><Koi c="#ff6a3d" /></span><span className="koi k2"><Koi c="#f5b52a" /></span>{parts(6)}</>;
+      case 'aurora': return <><b className="rb" /><b className="rb" /><b className="rb" />{parts(14)}</>;
+      case 'storm': return <><b className="flash" /><svg className="bolt" viewBox="0 0 60 200"><polyline points="34,0 22,62 36,66 16,130 30,134 8,200" /></svg>{parts(26, undefined, 0.25)}</>;
+      case 'warp': return <><b className="core" />{parts(30, undefined, 0.35)}</>;
+      case 'crystals': return parts(9, undefined, 1.4);
+      case 'hearts': return parts(16, () => '♥');
+      default: return parts(k === 'starfall' ? 7 : k === 'fireflies' ? 12 : 16);
+    }
+  })();
+  return <div className={`pfx e-${k}`} aria-hidden="true">{body}</div>;
+});
+
+/** The decoration of the thunder ring: a jagged arc that crawls around the avatar. */
+function ThunderRing() {
+  const zig = (r1: number, r2: number, from: number, n: number) => Array.from({ length: n + 1 }, (_, i) => {
+    const a = ((from + i * 9) * Math.PI) / 180, r = i % 2 ? r2 : r1;
+    return `${(50 + Math.cos(a) * r).toFixed(1)},${(50 + Math.sin(a) * r).toFixed(1)}`;
+  }).join(' ');
+  return <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" /><polyline className="z1" points={zig(44, 50, -30, 9)} /><polyline className="z2" points={zig(45, 51, 110, 8)} /><polyline className="z3" points={zig(43, 50, 230, 9)} /></svg>;
+}
+
 /** The big animated figure of the hero effects: drawn in SVG, so it stays sharp and light. */
-function Sprite({ k }: { k: 'kitty' | 'astronaut' }) {
+function Sprite({ k }: { k: 'kitty' | 'astronaut' | 'phoenix' }) {
+  if (k === 'phoenix') return (
+    <svg className="sprite phoenix" viewBox="0 0 160 120">
+      <defs><linearGradient id="phx" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stopColor="#ff3d00" /><stop offset=".55" stopColor="#ff9a1f" /><stop offset="1" stopColor="#ffe9a3" /></linearGradient></defs>
+      <g className="pwl"><path d="M80 60 C60 30 30 18 4 22 C22 30 30 40 34 50 C22 48 14 52 8 60 C30 58 52 64 80 66 Z" fill="url(#phx)" /></g>
+      <g className="pwr"><path d="M80 60 C100 30 130 18 156 22 C138 30 130 40 126 50 C138 48 146 52 152 60 C130 58 108 64 80 66 Z" fill="url(#phx)" /></g>
+      <path className="ptl" d="M74 70 C70 92 62 104 52 116 C66 108 76 98 80 86 C84 98 94 108 108 116 C98 104 90 92 86 70 Z" fill="url(#phx)" opacity=".9" />
+      <path d="M80 44 C88 44 92 52 90 62 C88 72 72 72 70 62 C68 52 72 44 80 44 Z" fill="#ffd36b" /><path d="M80 38 L86 46 L80 44 L74 46 Z" fill="#ffe9a3" /><circle cx="80" cy="52" r="1.8" fill="#5a1300" />
+    </svg>);
   if (k === 'kitty') return (
     <svg className="sprite kitty" viewBox="0 0 120 120">
       <defs><radialGradient id="kg" cx="50%" cy="40%" r="60%"><stop offset="0" stopColor="#ffd39a" /><stop offset="1" stopColor="#f08a3e" /></radialGradient></defs>
