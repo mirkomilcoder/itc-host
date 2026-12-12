@@ -1,6 +1,7 @@
 """Community: profiles, levels and perks, activity, public/secret projects and the global chat."""
 
 import asyncio
+import json
 import sqlite3
 import time
 
@@ -80,32 +81,43 @@ def test_activity_counts_survive_audit_pruning(tmp_path):
     assert Social(db, now=lambda: now).stats(5)["totals"]["deploy"] == 1
 
 
-def test_perks_are_level_gated(tmp_path):
+def test_only_the_banner_and_rain_can_be_set(tmp_path):
     db = sqlite3.connect(tmp_path / "p.db", isolation_level=None)
     s = Social(db)
-    with pytest.raises(PermissionError):
-        s.set_profile(1, {"banner": "prism"}, level=1)
-    with pytest.raises(PermissionError):
-        s.set_profile(1, {"accent": "#ff00aa"}, level=1)
-    with pytest.raises(ValueError):
-        s.set_profile(1, {"banner": "javascript:alert(1)"}, level=7)
-    with pytest.raises(ValueError):
-        s.set_profile(1, {"accent": "red;}"}, level=7)
-    p = s.set_profile(1, {"banner": "prism", "effect": "starfall", "accent": "#FF00AA", "bio": "# Salom\n<b>x</b>"}, level=7)
-    assert p["banner"] == "prism" and p["accent"] == "#ff00aa"
+    # every banner and every rain is open to everyone, whatever their level
+    p = s.set_profile(1, {"banner": "prism", "effect": "neonrain", "bio": "# Salom\n<b>x</b>"}, level=1)
+    assert p["banner"] == "prism" and p["effect"] == "neonrain"
     assert p["bio"] == "# Salom\n<b>x</b>"  # kept as text; the panel never renders it as HTML
-    with pytest.raises(PermissionError):
-        s.set_profile(1, {"frame": "cosmic"}, level=1)
+    for e in ("none", "rain", "storm", "neonrain"):
+        assert s.set_profile(1, {"effect": e})["effect"] == e
     with pytest.raises(ValueError):
-        s.set_profile(1, {"frame": "x"}, level=7)
-    assert s.set_profile(1, {"frame": "frost", "effect": "koi", "decoration": "thunder", "name_fx": "chrome"},
-                         level=7)["frame"] == "frost"
-    assert s.profile(1)["effect"] == "koi"
+        s.set_profile(1, {"effect": "sakura"})  # the old effects are no longer offered
+    with pytest.raises(ValueError):
+        s.set_profile(1, {"banner": "javascript:alert(1)"})
+    # the removed settings (status, presence, frames, colours …) are ignored, not saved
+    s.set_profile(1, {"status_text": "x", "presence": "dnd", "frame": "frost", "accent": "#ff00aa"})
+    raw = json.loads(db.execute("SELECT doc FROM social_profile WHERE gh_id=1").fetchone()[0])
+    assert "status_text" not in raw and "frame" not in raw and "accent" not in raw and "presence" not in raw
     s.set_commits(2, *recent_commits())  # 2000 XP of own work: Platina
     st = s.stats(2)
-    # no Premium tier: a level opens its own cosmetics and nothing above it
-    assert "premium" not in st and st["level"]["n"] == 5 and st["level"]["perks"] == 5
-    assert "premium" not in socmod.badges(st, "developer", False)
+    assert "premium" not in st and st["level"]["n"] == 5
+
+
+def test_old_cosmetics_stay_stored_but_are_not_shown(tmp_path):
+    db = sqlite3.connect(tmp_path / "p.db", isolation_level=None)
+    s = Social(db)
+    old = {"banner": "waves", "status_text": "Kod yozyapman", "status_emoji": "💻", "presence": "dnd",
+           "decoration": "flame", "frame": "frost", "effect": "sakura", "accent": "#7c5cff", "bio": "Salom"}
+    db.execute("INSERT INTO social_profile (gh_id, doc, updated_at) VALUES (1, ?, 0)", (json.dumps(old),))
+    s.set_profile(1, {"bio": "Yangi"})
+    raw = json.loads(db.execute("SELECT doc FROM social_profile WHERE gh_id=1").fetchone()[0])
+    # a save changes only what it was given: the old values are still there to bring back
+    assert raw["bio"] == "Yangi" and raw["status_text"] == "Kod yozyapman" and raw["frame"] == "frost"
+    u = {"gh_id": 1, "login": "a", "name": "A", "avatar": ""}
+    card = socmod.public_card(u, s.profile(1), s.stats(1), "developer", False)
+    assert card["banner"] == "waves" and card["effect"] == "none"  # sakura is not one of the three rains
+    assert card["status_text"] == "" and card["frame"] == "none" and card["decoration"] == "none"
+    assert card["accent"] == "" and card["badges"] == [] and card["streak"] == 0
 
 
 # ---------------------------------------------------------------- HTTP
@@ -124,48 +136,36 @@ def test_social_needs_login_and_csrf(tmp_path):
         assert r.status == 200  # developers reach the community
         body = await r.json()
         assert body["card"]["login"] == "dev1" and body["card"]["level"]["n"] == 1
-        assert body["catalog"]["banners"]["prism"] == 7
+        assert body["catalog"]["banners"]["prism"] == 1
     run(tmp_path, s)
 
 
-def test_profile_locks_and_earned_perks(tmp_path):
+def test_profile_saves_without_levels(tmp_path):
     async def s(app, c):
         d = who(app, DEV, "dev1")
-        r = await c.post("/api/social/me/profile", json={"banner": "prism"}, **d)
-        assert r.status == 403 and (await r.json())["error"] == "locked:banner"
-        r = await c.post("/api/social/me/profile", json={"status_text": "Kod yozyapman", "status_emoji": "💻",
-                                                         "presence": "dnd", "bio": "Salom!"}, **d)
-        assert r.status == 200
-        r = await c.post("/api/social/me/profile", json={"presence": "away-ish"}, **d)
+        r = await c.post("/api/social/me/profile", json={"banner": "prism", "effect": "rain", "bio": "Salom!"}, **d)
+        assert r.status == 200  # level 1 is enough for everything
+        r = await c.post("/api/social/me/profile", json={"effect": "sakura"}, **d)
         assert r.status == 400
-        o = who(app)  # the server owner earns perks like everyone else
-        r = await c.post("/api/social/me/profile", json={"banner": "prism"}, **o)
-        assert r.status == 403
-        app[gw.K_SOCIAL].set_commits(42, *recent_commits())  # Platina: level 5 cosmetics, not the level 7 ones
-        r = await c.post("/api/social/me/profile", json={"banner": "waves", "decoration": "flame",
-                                                         "effect": "sakura", "accent": "#7c5cff", "accent2": "#00e1ff"}, **o)
-        assert r.status == 200
-        assert (await c.post("/api/social/me/profile", json={"banner": "prism"}, **o)).status == 403
+        r = await c.post("/api/social/me/profile", json={"status_text": "Kod yozyapman", "presence": "dnd"}, **d)
+        assert r.status == 200  # ignored
+        o = who(app)
         r = await c.get("/api/social/u/dev1", **o)
         body = await r.json()
-        assert r.status == 200 and body["bio"] == "Salom!" and body["card"]["status_text"] == "Kod yozyapman"
+        assert r.status == 200 and body["bio"] == "Salom!" and body["card"]["status_text"] == ""
+        assert body["card"]["banner"] == "prism" and body["card"]["effect"] == "rain"
         assert (await c.get("/api/social/u/nobody", **o)).status == 404
     run(tmp_path, s)
-
-
 def test_no_premium_and_nobody_grants_levels(tmp_path):
     async def s(app, c):
         o = who(app)
-        # the old grant route is gone, and the owner's card follows their own level like everyone's
+        # the old grant route is gone
         assert (await c.post(f"/api/social/premium/{OTHER}", json={"on": True}, **o)).status in (404, 405)
         me = await (await c.get("/api/social/me", **o)).json()
         assert "premium" not in me["card"] and "premium" not in me["stats"] and "premium" not in me["catalog"]
-        assert me["stats"]["level"]["perks"] == me["stats"]["level"]["n"] == 1
-        r = await c.post("/api/social/me/profile", json={"banner": "prism"}, **o)
-        assert r.status == 403
+        assert set(me["catalog"]["effects"]) == {"none", "rain", "storm", "neonrain"}
+        assert set(me["catalog"]["banners"].values()) == {1}
     run(tmp_path, s)
-
-
 def test_public_and_secret_projects(tmp_path):
     async def s(app, c):
         d, d2 = who(app, DEV, "dev1"), who(app, OTHER, "dev2")
@@ -319,18 +319,24 @@ def test_old_channels_and_reactions_stay_in_the_database(tmp_path):
     assert s.stars_on([old, star]) == {star: [6]}  # only stars are shown
 
 
-def test_users_list_and_invisible(tmp_path):
+def test_users_list_is_online_or_offline(tmp_path):
     async def s(app, c):
         d = who(app, DEV, "dev1")
-        await c.post("/api/social/me/profile", json={"presence": "invisible"}, **d)
+        # an "invisible" or "busy" choice saved before this change no longer hides or labels anyone
+        db = app[gw.K_SOCIAL].db
+        db.execute("INSERT INTO social_profile (gh_id, doc, updated_at) VALUES (?, ?, 0) ON CONFLICT(gh_id)"
+                   " DO UPDATE SET doc=excluded.doc", (DEV, '{"presence": "invisible"}'))
         app[gw.K_PRESENCE].join(DEV)
         r = await c.get("/api/social/users", **who(app, OTHER, "dev2"))
         users = {u["login"]: u for u in (await r.json())["users"]}
         assert {"dev1", "dev2"} <= set(users)
-        assert users["dev1"]["presence"] == "offline"  # invisible looks offline to others
+        assert users["dev1"]["presence"] == "online"
+        r = await c.get("/api/social/u/dev1", **who(app, OTHER, "dev2"))
+        assert (await r.json())["presence"] == "online"
         app[gw.K_PEOPLE].update(DEV, {}, True)  # disabled: gone from the community
         r = await c.get("/api/social/users", **who(app, OTHER, "dev2"))
         assert "dev1" not in {u["login"] for u in (await r.json())["users"]}
+        assert d
     run(tmp_path, s)
 
 
@@ -381,15 +387,14 @@ def test_weekly_challenges_give_xp_once(tmp_path):
     assert s.week_xp(5) > 0 and s.stats(5)["xp"] > before
 
 
-def test_custom_banner_is_level_gated_and_must_be_an_image(tmp_path):
+def test_custom_banner_is_open_and_must_be_an_image(tmp_path):
     gif = b"GIF89a" + b"\x00" * 64
     async def s(app, c):
         d, d2 = who(app, DEV, "dev1"), who(app, OTHER, "dev2")
-        assert (await c.post("/api/social/me/banner", data=gif, **d)).status == 403  # level 1: locked
-        app[gw.K_SOCIAL].set_commits(DEV, *recent_commits())
         assert (await c.post("/api/social/me/banner", data=b"<svg onload=alert(1)>", **d)).status == 400
         assert (await c.post("/api/social/me/banner", data=b"GIF89a" + b"x" * (socmod.BANNER_MAX + 1), **d)).status == 413
-        r = await c.post("/api/social/me/banner", data=gif, **d)
+        r = await c.post("/api/social/me/banner", data=gif, **d)  # level 1: allowed
+        assert r.status == 200
         url = (await r.json())["card"]["banner_img"]
         assert url.startswith(f"/api/social/media/banner/{DEV}/")
         r = await c.get(url, **d2)
@@ -398,13 +403,8 @@ def test_custom_banner_is_level_gated_and_must_be_an_image(tmp_path):
         # it cannot be pointed somewhere else through the profile route
         await c.post("/api/social/me/profile", json={"banner_img": "gif:1"}, **d)
         assert (await (await c.get("/api/social/me", **d)).json())["card"]["banner_img"] == url
-        # losing the perk hides it
-        app[gw.K_SOCIAL].set_commits(DEV, {}, "2000-01-01")
-        assert (await (await c.get("/api/social/me", **d)).json())["card"]["banner_img"] == ""
         assert (await c.get(url, cookies={})).status in (401, 403)
     run(tmp_path, s)
-
-
 def test_stars_are_for_other_peoples_projects(tmp_path):
     async def s(app, c):
         d = who(app, DEV, "dev1")

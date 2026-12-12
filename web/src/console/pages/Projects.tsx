@@ -161,7 +161,7 @@ export default function Projects() {
       <div className="pgrid">
         {list.map((p, i) => (
           <div key={p.id} className="pc2 pc3" role="link" tabIndex={0} onClick={() => openProj(p)} onKeyDown={(e) => e.key === 'Enter' && openProj(p)} style={{ ['--h' as string]: PHUE[i % PHUE.length] }}>
-            <div className="ph"><span className="pav3">{p.name[0].toUpperCase()}</span><span style={{ flex: 1, minWidth: 0 }}><h3>{p.name}</h3><small>{p.group && <span className={`vtag ${p.group.visibility === 'public' ? 'pub' : ''}`} data-tip={p.group.visibility === 'public' ? 'Everyone can see it on your profile' : 'Only you and people you share services with'}><Ic n={p.group.visibility === 'public' ? 'globe' : 'lock'} s={11} />{p.group.visibility === 'public' ? t('Public') : t('Secret')}</span>}{p.last ? 'Deployed ' + ago(p.last) : 'No deploys yet'}</small></span>
+            <div className="ph"><span className="pav3">{p.name[0].toUpperCase()}</span><span style={{ flex: 1, minWidth: 0 }}><h3>{p.name}</h3><small>{p.last ? 'Deployed ' + ago(p.last) : 'No deploys yet'}</small></span>
               <button className="ib sm star" aria-label={tx("Project actions")} onClick={(e) => { e.stopPropagation(); projMenu(e.currentTarget, p, ws.reload); }}><Ic n="more" s={16} /></button></div>
             <div className="pv2"><MiniPreview p={p} /><span className="pst"><i className={dotOf(p.status)} /><em>{p.envs[0]?.name.toLowerCase() || 'production'}</em>{online(p)}</span></div>
           </div>

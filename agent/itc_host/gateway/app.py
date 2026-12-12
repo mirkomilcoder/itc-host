@@ -2489,16 +2489,15 @@ def _card(app: web.Application, u: dict, role: str | None = None) -> dict:
 
 
 def _online(app: web.Application) -> list[int]:
-    """Online and not invisible: a person hidden by their own choice shows as offline to everyone else."""
-    soc = app[K_SOCIAL]
-    return [i for i in app[K_PRESENCE].online() if soc.profile(i)["presence"] != "invisible"]
+    """Who has the panel open. There is no chosen status any more (busy, invisible …): online or offline."""
+    return list(app[K_PRESENCE].online())
 
 
 def _catalog() -> dict:
     """What can be unlocked and at which level, so the panel draws the road and the locks."""
     return {"levels": [{"n": i + 1, "xp": need, "key": key, "name": name} for i, (need, key, name) in enumerate(socmod.LEVELS)],
-            "banners": socmod.BANNERS, "decorations": socmod.DECORATIONS, "name_fx": socmod.NAME_FX,
-            "effects": socmod.EFFECTS, "frames": socmod.FRAMES, "accent": socmod.ACCENT_LEVEL, "theme": socmod.THEME_LEVEL,
+            "banners": {k: 1 for k in socmod.BANNERS}, "decorations": socmod.DECORATIONS, "name_fx": socmod.NAME_FX,
+            "effects": {k: 1 for k in socmod.RAINS}, "frames": socmod.FRAMES, "accent": socmod.ACCENT_LEVEL, "theme": socmod.THEME_LEVEL,
             "xp": {**socmod.XP, "active_day": socmod.XP_ACTIVE_DAY},
             "channels": list(socmod.CHANNELS), "star": socmod.STAR,
             "custom_banner": socmod.CUSTOM_BANNER_LEVEL, "banner_max": socmod.BANNER_MAX, "stack": list(socmod.STACK),
@@ -2563,15 +2562,12 @@ def _image_kind(head: bytes) -> str | None:
 
 
 async def social_me_banner(req: web.Request) -> web.Response:
-    """Upload your own banner (a still or animated GIF / WebP / PNG / JPEG, up to 4 MB). Opens at CUSTOM_BANNER_LEVEL."""
+    """Upload your own banner (a still or animated GIF / WebP / PNG / JPEG, up to 4 MB). Open to everyone."""
     s: Session = req[K_SESS]
     _me_touch(req)
     soc = req.app[K_SOCIAL]
     if not req.app[K_SOCIAL_LIMIT].allow(f"banner:{s.gh_id}"):
         raise jerr(web.HTTPTooManyRequests, "rate")
-    st = soc.stats(s.gh_id)
-    if st["level"]["perks"] < socmod.CUSTOM_BANNER_LEVEL:
-        raise jerr(web.HTTPForbidden, "locked:banner_img")
     if req.content_length is not None and req.content_length > socmod.BANNER_MAX:
         raise web.HTTPRequestEntityTooLarge(max_size=socmod.BANNER_MAX, actual_size=req.content_length,
                                              text='{"error":"too_big"}', content_type="application/json")
@@ -2591,7 +2587,7 @@ async def social_me_banner(req: web.Request) -> web.Response:
     tmp.write_bytes(bytes(data))
     os.chmod(tmp, 0o600)
     tmp.replace(d / f"banner-{s.gh_id}.{kind}")
-    soc.set_profile(s.gh_id, {"banner_img": f"{kind}:{int(time.time())}"}, st["level"]["perks"])
+    soc.set_profile(s.gh_id, {"banner_img": f"{kind}:{int(time.time())}"})
     audit(req, "social.banner", "", f"{kind}, {len(data)} bytes")
     card = _card(req.app, soc.user(s.gh_id))
     await _social_send(req.app, {"t": "user", "card": card})
@@ -2709,7 +2705,7 @@ async def social_user(req: web.Request) -> web.Response:
     online = u["gh_id"] in _online(app)
     return web.json_response({
         "card": _card(app, u, u["role"]), "bio": prof["bio"], "stats": st, "days": soc.days(u["gh_id"]),
-        "presence": (prof["presence"] if prof["presence"] != "invisible" else "offline") if online else "offline",
+        "presence": "online" if online else "offline",
         "joined": u["first_seen"], "last_seen": None if online else app[K_PRESENCE].seen.get(u["gh_id"]) or u["last_seen"],
         "projects": await _public_projects(app, req[K_SESS].gh_id, u["gh_id"]),
         "me": u["gh_id"] == req[K_SESS].gh_id})
@@ -2724,11 +2720,10 @@ async def social_users(req: web.Request) -> web.Response:
     out = []
     for u in _members(app).values():
         c = _card(app, u, u["role"])
-        pres = soc.profile(u["gh_id"])["presence"]
-        c["presence"] = (pres if pres != "invisible" else "offline") if u["gh_id"] in online else "offline"
+        c["presence"] = "online" if u["gh_id"] in online else "offline"
         c["xp"] = c["level"]["xp"]
         out.append(c)
-    out.sort(key=lambda c: -c["xp"])
+    out.sort(key=lambda c: (c["presence"] != "online", (c["name"] or c["login"]).lower()))
     return web.json_response({"users": out})
 
 
@@ -2873,14 +2868,10 @@ async def social_chat_post(req: web.Request) -> web.Response:
         raise jerr(web.HTTPTooManyRequests, "duplicate")
     reply_to = doc.get("reply_to")
     reply_to = int(reply_to) if isinstance(reply_to, int) and not isinstance(reply_to, bool) else None
-    before = soc.stats(s.gh_id)["level"]["n"]
     mid = soc.post(ch, s.gh_id, body, reply_to)
     soc.forget_stats(s.gh_id)
     m = _msg_view(req.app, soc.message(mid), {})
     await _social_send(req.app, {"t": "msg", "m": m, "authors": _authors(req.app, {s.gh_id})}, _audience(ch))
-    after = soc.stats(s.gh_id)["level"]["n"]
-    if after > before:
-        await _social_send(req.app, {"t": "levelup", "gh_id": s.gh_id, "level": after})
     return web.json_response({"ok": True, "message": m})
 
 

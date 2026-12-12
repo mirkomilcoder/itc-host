@@ -1,7 +1,7 @@
 import Select from '../../Select';
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlarmClock, Box, Copy, Cpu, GitBranch, Github, Globe, HardDrive, Info, KeyRound, RefreshCw, Save, Search, Square, Trash2, TriangleAlert, Variable, Webhook, type LucideIcon,
+  AlarmClock, Box, Copy, Cpu, GitBranch, Github, Globe, HardDrive, Info, KeyRound, Network, RefreshCw, Save, Search, Square, Trash2, TriangleAlert, Variable, Webhook, type LucideIcon,
 } from 'lucide-react';
 import { get, post } from '../../api';
 import { useSession } from '../../App';
@@ -12,6 +12,7 @@ import { MoveDialog, placeOf } from '../groups';
 import type { ProjectCtx } from '../Project';
 import { Block, Confirm, Flash, Row } from './parts';
 import { CronList } from '../DevTools';
+import ProjectDomains from './ProjectDomains';
 
 const TYPES: [string, string][] = [
   ['', 'Avtomatik aniqlash'], ['django', 'Django'], ['fastapi', 'FastAPI'], ['flask', 'Flask'], ['node', 'Node.js (server)'],
@@ -27,7 +28,7 @@ const volOk = (v: string) => PATH_OK.test(v) && !v.split('/').includes('..') && 
 // Railway's order: where the code comes from first, the dangerous part last
 // Render's settings page: a small icon list on the left that follows you as you scroll
 const SECTIONS: [string, string, LucideIcon][] = [
-  ['source', 'Manba', GitBranch], ['build', 'Build', Box], ['network', 'Tarmoq', Globe], ['resources', 'Resurslar', Cpu],
+  ['source', 'Manba', GitBranch], ['build', 'Build', Box], ['network', 'Tarmoq', Network], ['domains', 'Domenlar', Globe], ['resources', 'Resurslar', Cpu],
   ['disk', 'Disk', HardDrive], ['env', "O'zgaruvchilar", Variable], ['cron', 'Rejali ishlar', AlarmClock], ['general', 'Umumiy', Info], ['danger', 'Xavfli zona', TriangleAlert],
 ];
 
@@ -260,8 +261,10 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
             <input className="input input-sm mono" aria-invalid={!HEALTH_OK.test(f.health_path)} aria-label="Health tekshiruv yo'li" placeholder="/health" value={f.health_path}
               onChange={(e) => setF({ ...f, health_path: e.target.value.trim() })} spellCheck={false} style={{ maxWidth: 260 }} />
           </Row>
-          <Row label="Domenlar" help={a.url ? a.url.replace(/^https?:\/\//, '') : undefined}><button className="linkish" onClick={() => c.go('domains')}>Domenlarni sozlash →</button></Row>
         </Block></div>
+
+        {/* the service's addresses in full: its subdomain, the owner's own domains with their DNS records and status */}
+        <div id="s-domains" className="stack" style={{ gap: 16 }}><ProjectDomains c={c} /></div>
 
         <div id="s-resources"><Block title="Resurs rejasi" sub={lim ? `Ulushingiz: ${memText(maxMem)} RAM · ${maxCpu} yadro CPU — barcha servislaringiz uchun birga` : undefined}>
           <div className="plan-pick" role="radiogroup" aria-label="Resurs rejasi">

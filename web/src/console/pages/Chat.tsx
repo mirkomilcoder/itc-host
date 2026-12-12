@@ -3,7 +3,7 @@
  * middle, members on the right. A message takes one kind of mark, a star.
  * Live over one WebSocket; everything a person writes is shown as text (see social/Markdown inline()).
  */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as RKE } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKE } from 'react';
 import { get, post } from '../../api';
 import { useData } from '../../data';
 import { useSession } from '../../session';
@@ -11,7 +11,7 @@ import { navigate } from '../../ui';
 import { Ic } from '../kit';
 import { useT } from '../i18n';
 import { confirmBox, toast, usePrefs } from '../store';
-import { DecoAv, LevelPill, NameFx, TIER } from '../social/cosmetics';
+import { DecoAv } from '../social/cosmetics';
 import { inline } from '../social/Markdown';
 import { cards, putCards, sendLive, useCardsVersion, useConnected, useLive, useOnline, type LiveEvent } from '../social/live';
 import { openCard, presenceOf, ROLE_LABEL } from '../social/ProfileCard';
@@ -34,7 +34,6 @@ const dayLabel = (ts: number, lang: string, t: (s: string) => string) => {
 const clock = (ts: number) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 interface ChanState { msgs: Msg[]; more: boolean; loaded: boolean }
-interface Notice { id: string; ch: string; ts: number; text: string; gh_id: number }
 
 function useClickAway(open: boolean, close: () => void, sel: string) {
   useEffect(() => {
@@ -60,7 +59,6 @@ export default function Chat() {
   const [quoted, setQuoted] = useState<Record<number, Msg>>({});
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [typing, setTyping] = useState<Record<string, Record<number, number>>>({});
-  const [notices, setNotices] = useState<Notice[]>([]);
   const [reply, setReply] = useState<Msg | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState(() => { const to = new URLSearchParams(location.search).get('to'); return to ? `@${to} ` : ''; });
@@ -122,9 +120,6 @@ export default function Chat() {
         : ev.t === 'edit' ? { ...ev.m, stars: x.stars } : ev.t === 'star' ? { ...x, stars: ev.stars } : { ...x, deleted: true, body: '', stars: [] }) } });
     } else if (ev.t === 'typing' && ev.gh_id !== me.id) {
       setTyping((ty) => ({ ...ty, [ev.ch]: { ...(ty[ev.ch] || {}), [ev.gh_id]: Date.now() + 6000 } }));
-    } else if (ev.t === 'levelup') {
-      const c = cards.get(ev.gh_id);
-      setNotices((n) => [...n.slice(-4), { id: `${ev.gh_id}-${ev.level}-${Date.now()}`, ch: chRef.current, ts: Date.now() / 1000, gh_id: ev.gh_id, text: `${c ? '@' + c.login : t('Someone')} ${t('reached level')} ${ev.level}!` }]);
     }
   }, [me.id, t]);
   useLive(onLive);
@@ -137,7 +132,7 @@ export default function Chat() {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [msgs.length, ch, notices.length]);
+  }, [msgs.length, ch]);
   const onScroll = () => {
     const el = scroller.current!;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -202,11 +197,11 @@ export default function Chat() {
   const chTitle = peer ? (peerCard?.name || '…') : t('Global chat');
   const chTopic = peer ? t('Private conversation. Only the two of you see it.') : t('Talk about anything with everyone on the server.');
 
-  // members: online first, then by role and level
+  // members: online first, then by role and name
   const rank: Record<string, number> = { owner: 0, super: 1, admin: 2, developer: 3 };
   const all = (members.data?.users || []).map((u) => cards.get(u.gh_id) || u);
-  const on = all.filter((u) => presenceOf(u, online) !== 'offline').sort((a, b) => rank[a.role] - rank[b.role] || b.level.xp - a.level.xp);
-  const off = all.filter((u) => presenceOf(u, online) === 'offline').sort((a, b) => b.level.xp - a.level.xp);
+  const on = all.filter((u) => presenceOf(u, online) !== 'offline').sort((a, b) => rank[a.role] - rank[b.role] || a.name.localeCompare(b.name));
+  const off = all.filter((u) => presenceOf(u, online) === 'offline').sort((a, b) => a.name.localeCompare(b.name));
 
   const rows: JSX.Element[] = [];
   let prev: Msg | null = null;
@@ -219,17 +214,15 @@ export default function Chat() {
     const qa = q ? cards.get(q.author) : null;
     const mine = m.author === me.id;
     const mentionsMe = !mine && new RegExp(`(^|\\s)@${me.login}(\\b|$)`, 'i').test(m.body);
-    const tier = a ? TIER[a.level.key] : undefined;
     rows.push(
       <div key={m.id} id={`m${m.id}`} className={`chm ${grouped ? 'grp' : ''} ${mentionsMe ? 'ment' : ''} ${editing === m.id ? 'editing' : ''} ${m.deleted ? 'gone' : ''}`}>
         {q && <div className="chq"><span className="chqline" /><button className="chqa" onClick={(e) => qa && openCard(qa, e.currentTarget)}>{qa && <DecoAv c={qa} sz={16} />}<b>{qa?.name || '…'}</b></button><button className="chqt" onClick={() => document.getElementById(`m${q.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>{q.deleted ? <i>{t('Message deleted')}</i> : q.body.slice(0, 120)}</button></div>}
         <div className="chmr">
           {grouped ? <span className="chtime">{clock(m.ts)}</span>
-            : <button className="chav" onClick={(e) => a && openCard(a, e.currentTarget)} aria-label={a?.name}>{a ? <DecoAv c={a} sz={40} deco={a.decoration} /> : <span className="skl" style={{ width: 40, height: 40, borderRadius: '50%' }} />}</button>}
+            : <button className="chav" onClick={(e) => a && openCard(a, e.currentTarget)} aria-label={a?.name}>{a ? <DecoAv c={a} sz={40} /> : <span className="skl" style={{ width: 40, height: 40, borderRadius: '50%' }} />}</button>}
           <div className="chmb">
             {!grouped && <div className="chmh">
-              <button className="chname" style={{ '--tc': tier?.c } as CSSProperties} title={t('Shift+click to mention')} onClick={(e) => { if (!a) return; if (e.shiftKey) mention(a.login); else openCard(a, e.currentTarget); }}>{a ? <NameFx c={a}>{a.name}</NameFx> : '…'}</button>
-              {a && <LevelPill l={a.level} sm />}
+              <button className="chname" title={t('Shift+click to mention')} onClick={(e) => { if (!a) return; if (e.shiftKey) mention(a.login); else openCard(a, e.currentTarget); }}>{a ? a.name : '…'}</button>
               {a && a.role !== 'developer' && <span className={`chrole r-${a.role}`}>{t(ROLE_LABEL[a.role])}</span>}
               <time title={new Date(m.ts * 1000).toLocaleString()}>{dayLabel(m.ts, lang, t) === t('Today') ? '' : dayLabel(m.ts, lang, t) + ' '}{clock(m.ts)}</time>
             </div>}
@@ -249,16 +242,15 @@ export default function Chat() {
     );
     prev = m;
   }
-  for (const n of notices.filter((x) => x.ch === ch)) rows.push(<div key={n.id} className="chsys"><span className="lvlup"><Ic n="sparkles" s={15} /></span>{n.text}</div>);
 
   const memberRow = (u: Card) => {
     const p = presenceOf(u, online);
     return (
       <div key={u.gh_id} className="chmemw">
       <button className={`chmem ${p === 'offline' ? 'off' : ''}`} onClick={(e) => openCard(u, e.currentTarget)}>
-        <DecoAv c={u} sz={34} deco={p === 'offline' ? undefined : u.decoration} presence={p} ring="var(--chside)" />
-        <span className="chmemt"><span className="row" style={{ gap: 6 }}><b style={{ '--tc': TIER[u.level.key]?.c } as CSSProperties}><NameFx c={u}>{u.name}</NameFx></b>{u.role === 'owner' && <span className="crown"><Ic n="crown" s={12} /></span>}</span>
-          <small>{u.status_emoji} {u.status_text || (u.streak > 0 ? `🔥 ${u.streak} ${t(u.streak === 1 ? 'day streak' : 'days streak')}` : `${t('Level')} ${u.level.n} · ${u.level.name}`)}</small></span>
+        <DecoAv c={u} sz={34} presence={p} ring="var(--chside)" />
+        <span className="chmemt"><span className="row" style={{ gap: 6 }}><b>{u.name}</b>{u.role === 'owner' && <span className="crown"><Ic n="crown" s={12} /></span>}</span>
+          <small>@{u.login}</small></span>
       </button>
       {u.gh_id !== me.id && <button className="ib sm chdmbtn" aria-label={`${t('Private message')}: ${u.name}`} data-tip={t('Private message')} onClick={() => openDm(u.gh_id)}><Ic n="chat" s={15} /></button>}
       </div>
@@ -330,31 +322,21 @@ function renderBody(body: string, me: string, onMention: (l: string) => void) {
     : <Fragment key={i}>{p.split('\n').map((line, j, arr) => <Fragment key={j}>{inline(line, { me, onMention }, `c${i}-${j}`)}{j < arr.length - 1 && <br />}</Fragment>)}</Fragment>);
 }
 
-/** Bottom of the channel list: me, my status, quick presence switch (like Discord's user panel). */
+/** Bottom of the channel list: me, with a way to my profile and its settings. */
 function MeBar() {
   const t = useT();
   const me = useSession().user;
   useCardsVersion();
   const online = useOnline();
   const c = cards.get(me.id);
-  const [open, setOpen] = useState(false);
-  useClickAway(open, () => setOpen(false), '.mebar');
-  const set = async (presence: string) => {
-    setOpen(false);
-    try { await post('/api/social/me/profile', { presence }); if (c) putCards([{ ...c, presence: presence as Card['presence'] }]); } catch { toast(t('Could not change status'), 'err'); }
-  };
   const p = c ? presenceOf(c, online) : 'online';
   return (
     <div className="mebar">
-      <button className="mebtn" onClick={() => setOpen(!open)}>
-        {c ? <DecoAv c={c} sz={34} deco={c.decoration} presence={p} ring="var(--chside2)" /> : null}
-        <span className="chmemt"><b>{c?.name || me.name || me.login}</b><small>{c?.status_text || t({ online: 'Online', idle: 'Idle', dnd: 'Do not disturb', invisible: 'Invisible', offline: 'Online' }[p])}</small></span>
+      <button className="mebtn" onClick={() => navigate(`/u/${me.login}`)}>
+        {c ? <DecoAv c={c} sz={34} presence={p} ring="var(--chside2)" /> : null}
+        <span className="chmemt"><b>{c?.name || me.name || me.login}</b><small>{t('Online')}</small></span>
       </button>
       <button className="ib" aria-label={t('Profile settings')} data-tip={t('Profile settings')} onClick={() => navigate('/profile')}><Ic n="gear" s={17} /></button>
-      {open && <div className="mepop">
-        {(['online', 'idle', 'dnd', 'invisible'] as const).map((k) => <button key={k} onClick={() => set(k)}><span className={`pdot p-${k}`} style={{ width: 12, height: 12 }} /><span><b>{t({ online: 'Online', idle: 'Idle', dnd: 'Do not disturb', invisible: 'Invisible' }[k])}</b>{k === 'dnd' && <small>{t('You still see messages, quietly.')}</small>}{k === 'invisible' && <small>{t('You look offline to others.')}</small>}</span></button>)}
-        <hr /><button onClick={() => { setOpen(false); navigate(`/u/${me.login}`); }}><Ic n="user" s={15} /><span><b>{t('View my profile')}</b></span></button>
-      </div>}
     </div>
   );
 }
