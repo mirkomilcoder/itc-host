@@ -796,8 +796,8 @@ def register(api: Any, state: Any) -> None:
 
     metrics_cache: dict[tuple[str, str], tuple[float, Any]] = {}
 
-    @api.route("GET", "/v1/apps/{name}/metrics")
-    async def metrics(p: Peer, q: dict[str, str], _b: Any) -> Any:
+    @api.route("GET", "/v1/apps/{name}/traffic")
+    async def traffic(p: Peer, q: dict[str, str], _b: Any) -> Any:
         a = get_app(q["name"], p)
         rng = q.get("range") or "24h"
         if rng not in METRICS_RANGES:

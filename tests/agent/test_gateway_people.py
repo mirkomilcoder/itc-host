@@ -663,5 +663,5 @@ def test_help_requests_reach_super_admins_only(tmp_path):
 
 def test_metrika_rights_for_project_members():
     acts = gw.DEV_APP_ACTIONS
-    assert acts[("GET", "metrics")] == "view" and acts[("GET", "seo")] == "view"
+    assert acts[("GET", "traffic")] == "view" and ("GET", "metrics") not in acts and acts[("GET", "seo")] == "view"
     assert acts[("POST", "seo")] == "owner" and acts[("POST", "seo/check")] == "view"

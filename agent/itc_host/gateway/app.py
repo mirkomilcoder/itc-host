@@ -114,7 +114,7 @@ DEV_APP_ACTIONS = {
     ("GET", "domains"): "view", ("POST", "domains/check"): "deploy",
     ("POST", "domains"): "owner", ("POST", "domains/remove"): "owner",
     # Metrika: everyone on the project sees its traffic; the Google ownership file is the owner's
-    ("GET", "metrics"): "view", ("GET", "seo"): "view", ("POST", "seo/check"): "view", ("POST", "seo"): "owner",
+    ("GET", "traffic"): "view", ("GET", "seo"): "view", ("POST", "seo/check"): "view", ("POST", "seo"): "owner",
 }
 DEV_MAX_APPS = 10
 # Service sizes a developer chooses from (RAM MB, CPU cores) — same list as web/src/plans.ts.

@@ -192,3 +192,20 @@ def test_helpdesk(tmp_path):
         desk.set_status(r["id"], "bogus", "x")
     with pytest.raises(ValueError):
         desk.add(77, "d", "", "shop", "bogus", "")
+
+
+def test_traffic_route_keeps_the_cpu_metrics_route():
+    """Metrika lives on /traffic; the service CPU/memory chart keeps /metrics, and no route can replace another."""
+    from unittest.mock import MagicMock
+
+    import pytest
+
+    from itc_host.api import Api, build_api
+
+    routes = build_api(MagicMock()).routes
+    assert routes[("GET", "/v1/apps/{name}/metrics")][1].__name__ == "app_metrics"
+    assert routes[("GET", "/v1/apps/{name}/traffic")][1].__name__ == "traffic"
+    api = Api()
+    api.route("GET", "/x")(lambda *_: None)
+    with pytest.raises(ValueError):
+        api.route("GET", "/x")(lambda *_: None)
