@@ -1,5 +1,5 @@
 /**
- * One WebSocket for the whole community (chat messages, reactions, typing, who is online, profile changes).
+ * One WebSocket for the whole community (chat messages, stars, typing, who is online, profile changes).
  * Opened when a community screen mounts, kept while any of them is open, reconnects with back-off.
  */
 import { useEffect, useSyncExternalStore } from 'react';
@@ -10,7 +10,7 @@ export type LiveEvent =
   | { t: 'msg'; m: import('./types').Msg; authors: Record<string, Card> }
   | { t: 'edit'; m: import('./types').Msg }
   | { t: 'del'; id: number; ch: string }
-  | { t: 'react'; id: number; ch: string; reactions: import('./types').Reaction[] }
+  | { t: 'star'; id: number; ch: string; stars: number[] }
   | { t: 'typing'; ch: string; gh_id: number }
   | { t: 'levelup'; gh_id: number; level: number }
   | { t: 'user'; card: Card }

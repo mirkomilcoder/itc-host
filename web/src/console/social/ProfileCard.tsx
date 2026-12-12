@@ -32,7 +32,7 @@ export function ProfileCard({ c, presence, bio, extra, foot, still = false, anim
         <div className="pcav"><DecoAv c={c} sz={84} deco={c.decoration} presence={presence} ring="var(--pcbg)" /></div>
         <div className="pcbadges"><BadgeRow list={c.badges} t={t} size={24} /></div>
         <div className="pcbody">
-          <h3 className="pcname"><NameFx c={c}>{c.name}</NameFx>{c.premium && <span className="prem" data-tip={t('Premium')}><Ic n="gem" s={14} /></span>}</h3>
+          <h3 className="pcname"><NameFx c={c}>{c.name}</NameFx></h3>
           <div className="pclogin"><span>@{c.login}</span>{(c.status_text || c.status_emoji) && <><i>•</i><span className="pcst">{c.status_emoji && <em>{c.status_emoji}</em>}{c.status_text}</span></>}</div>
           <div className="pcsec">
             <LevelBar l={c.level} />
@@ -43,7 +43,6 @@ export function ProfileCard({ c, presence, bio, extra, foot, still = false, anim
           <div className="pcroles">
             <span className={`rolep r-${c.role}`}><i />{t(ROLE_LABEL[c.role] || 'Developer')}</span>
             <span className="rolep" style={{ '--rc': (TIER[c.level.key] || TIER.newbie).c } as CSSProperties}><i />{c.level.name}</span>
-            {c.premium && <span className="rolep" style={{ '--rc': '#ff73fa' } as CSSProperties}><i />Premium</span>}
             {c.badges.includes('champion') && <span className="rolep" style={{ '--rc': '#f0b232' } as CSSProperties}><i />{t('Weekly champion')}</span>}
           </div>
           {extra}
@@ -101,17 +100,17 @@ function Popout({ o }: { o: Open }) {
   const isMe = c.gh_id === me.id;
   return (
     <div className="pcpop" ref={ref} role="dialog" aria-label={c.name} style={{ left: pos?.left ?? -9999, top: pos?.top ?? 0, visibility: pos ? 'visible' : 'hidden' } as CSSProperties}>
-      <ProfileCard c={c} presence={pres} bio={d.data?.bio} extra={!isMe && <QuickMsg login={c.login} />} foot={<>
+      <ProfileCard c={c} presence={pres} bio={d.data?.bio} extra={!isMe && <QuickMsg login={c.login} peer={c.gh_id} />} foot={<>
         <button className="btn pri" onClick={() => { closeCard(); navigate(`/u/${c.login}`); }}><Ic n="user" s={14} /> {t('View profile')}</button>
         {isMe ? <button className="btn" onClick={() => { closeCard(); navigate('/profile'); }}><Ic n="edit" s={14} /> {t('Edit profile')}</button>
-          : <button className="btn" onClick={() => { closeCard(); navigate(`/chat?to=${c.login}`); }}><Ic n="at" s={14} /> {t('Mention')}</button>}
+          : <button className="btn" onClick={() => { closeCard(); navigate(`/chat?dm=${c.gh_id}`); }}><Ic n="chat" s={14} /> {t('Private message')}</button>}
       </>} />
     </div>
   );
 }
 
-/** "Message @x": posts a mention in the general channel, the way Discord's popout box starts a conversation. */
-function QuickMsg({ login }: { login: string }) {
+/** "Message @x": a private message to them, the way Discord's popout box starts a conversation. */
+function QuickMsg({ login, peer }: { login: string; peer: number }) {
   const t = useT();
   const [v, setV] = useState('');
   const [busy, setBusy] = useState(false);
@@ -119,7 +118,7 @@ function QuickMsg({ login }: { login: string }) {
     const body = v.trim();
     if (!body || busy) return;
     setBusy(true);
-    try { await post('/api/social/chat', { ch: 'umumiy', body: `@${login} ${body}` }); setV(''); toast(t('Sent to #general'), 'ok'); }
+    try { await post('/api/social/chat', { peer, body }); setV(''); toast(t('Sent as a private message'), 'ok'); }
     catch { toast(t('Could not send the message'), 'warn'); }
     finally { setBusy(false); }
   };

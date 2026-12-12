@@ -27,12 +27,11 @@ const Pages = {
   crons: lazy(() => import('./pages/Crons')),
   account: lazy(() => import('./pages/Account')),
   chat: lazy(() => import('./pages/Chat')),
-  explore: lazy(() => import('./pages/Explore')),
   user: lazy(() => import('./pages/User')),
 };
 const ProjectView = lazy(() => import('./project/ProjectView'));
 
-const G: Record<string, View> = { h: 'chat', e: 'explore', p: 'projects', t: 'templates', a: 'activity', u: 'usage', m: 'team', d: 'databases', v: 'volumes', o: 'domains', c: 'crons', s: 'account' };
+const G: Record<string, View> = { h: 'chat', p: 'projects', t: 'templates', a: 'activity', u: 'usage', m: 'team', d: 'databases', v: 'volumes', o: 'domains', c: 'crons', s: 'account' };
 
 function Fallback() { return <div className="dwrap"><div className="skl" style={{ width: 170, height: 34 }} /><div className="skl" style={{ height: 46, margin: '30px 0' }} /><div className="skl" style={{ height: 300 }} /></div>; }
 
@@ -67,7 +66,7 @@ export default function ConsoleApp({ onLogout }: { onLogout: () => void }) {
   let body: ReactNode;
   let view: View = r?.view ?? 'projects';
   if (!r) return null;
-  const vk = r.view === 'project' ? `p${r.gid}|${r.ptab}` : r.view === 'account' ? 'account' : r.view === 'user' ? `u/${r.login}` : r.view === 'explore' ? `explore/${r.tab || ''}` : r.view; // account tabs animate only their own panel
+  const vk = r.view === 'project' ? `p${r.gid}|${r.ptab}` : r.view === 'account' ? 'account' : r.view === 'user' ? `u/${r.login}` : r.view; // account tabs animate only their own panel
   if (r.view === 'project') body = <Suspense fallback={<Fallback />}><ProjectView gid={r.gid!} ptab={r.ptab!} sid={r.sid} /></Suspense>;
   else {
     const Page = r.view === 'projects' ? Projects : Pages[r.view as keyof typeof Pages];

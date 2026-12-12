@@ -29,7 +29,7 @@ def run(tmp_path, scenario):
 
 
 def recent_commits(per_day=100, days=5):
-    """Enough of a person's own commits (in the last few days) to reach Platina, where Premium is earned."""
+    """Enough of a person's own commits (in the last few days) to reach Platina (level 5)."""
     import time as _t
     ds = [socmod.day_of(_t.time() - i * 86400) for i in range(days)]
     return {d: per_day for d in ds}, min(ds)
@@ -101,10 +101,11 @@ def test_perks_are_level_gated(tmp_path):
     assert s.set_profile(1, {"frame": "frost", "effect": "koi", "decoration": "thunder", "name_fx": "chrome"},
                          level=7)["frame"] == "frost"
     assert s.profile(1)["effect"] == "koi"
-    assert not s.stats(2)["premium"]
     s.set_commits(2, *recent_commits())  # 2000 XP of own work: Platina
-    assert s.stats(2)["premium"] and s.stats(2)["level"]["perks"] == socmod.MAX_LEVEL
-    assert "premium" in socmod.badges(s.stats(2), "developer", False)
+    st = s.stats(2)
+    # no Premium tier: a level opens its own cosmetics and nothing above it
+    assert "premium" not in st and st["level"]["n"] == 5 and st["level"]["perks"] == 5
+    assert "premium" not in socmod.badges(st, "developer", False)
 
 
 # ---------------------------------------------------------------- HTTP
@@ -140,10 +141,11 @@ def test_profile_locks_and_earned_perks(tmp_path):
         o = who(app)  # the server owner earns perks like everyone else
         r = await c.post("/api/social/me/profile", json={"banner": "prism"}, **o)
         assert r.status == 403
-        app[gw.K_SOCIAL].set_commits(42, *recent_commits())
-        r = await c.post("/api/social/me/profile", json={"banner": "prism", "decoration": "galaxy",
-                                                         "effect": "starfall", "accent": "#7c5cff", "accent2": "#00e1ff"}, **o)
+        app[gw.K_SOCIAL].set_commits(42, *recent_commits())  # Platina: level 5 cosmetics, not the level 7 ones
+        r = await c.post("/api/social/me/profile", json={"banner": "waves", "decoration": "flame",
+                                                         "effect": "sakura", "accent": "#7c5cff", "accent2": "#00e1ff"}, **o)
         assert r.status == 200
+        assert (await c.post("/api/social/me/profile", json={"banner": "prism"}, **o)).status == 403
         r = await c.get("/api/social/u/dev1", **o)
         body = await r.json()
         assert r.status == 200 and body["bio"] == "Salom!" and body["card"]["status_text"] == "Kod yozyapman"
@@ -151,13 +153,13 @@ def test_profile_locks_and_earned_perks(tmp_path):
     run(tmp_path, s)
 
 
-def test_nobody_grants_premium_not_even_the_owner(tmp_path):
+def test_no_premium_and_nobody_grants_levels(tmp_path):
     async def s(app, c):
         o = who(app)
         # the old grant route is gone, and the owner's card follows their own level like everyone's
         assert (await c.post(f"/api/social/premium/{OTHER}", json={"on": True}, **o)).status in (404, 405)
         me = await (await c.get("/api/social/me", **o)).json()
-        assert me["card"]["premium"] is False and me["stats"]["premium"] is False
+        assert "premium" not in me["card"] and "premium" not in me["stats"] and "premium" not in me["catalog"]
         assert me["stats"]["level"]["perks"] == me["stats"]["level"]["n"] == 1
         r = await c.post("/api/social/me/profile", json={"banner": "prism"}, **o)
         assert r.status == 403
@@ -173,9 +175,12 @@ def test_public_and_secret_projects(tmp_path):
         r = await c.post("/api/projects", json={"name": "Maxfiy"}, **d)
         sec = (await r.json())["project"]
         assert sec["visibility"] == "secret"  # secret unless they say otherwise
-        r = await c.get("/api/social/explore", **d2)
+        r = await c.get("/api/social/u/dev1", **d2)  # someone's profile lists their public projects only
         names = [p["name"] for p in (await r.json())["projects"]]
         assert names == ["Ochiq"]
+        for gone in ("/api/social/explore", "/api/social/leaderboard"):  # no Explore page or top list any more
+            r = await c.get(gone, **d2)
+            assert r.status == 404 or not r.headers["Content-Type"].startswith("application/json")
         assert (await c.get(f"/api/projects/{sec['id']}", **d2)).status == 404
         # only the owner (or staff) changes it
         assert (await c.post(f"/api/projects/{sec['id']}/visibility", json={"visibility": "public"}, **d2)).status == 404
@@ -184,7 +189,7 @@ def test_public_and_secret_projects(tmp_path):
         assert (await c.post(f"/api/projects/{sec['id']}/visibility", json={"visibility": "public"}, **d)).status == 200
         r = await c.post(f"/api/social/projects/{pub['id']}/star", json={}, **d2)
         assert (await r.json())["starred"] is True
-        r = await c.get("/api/social/explore", **d2)
+        r = await c.get("/api/social/u/dev1", **d2)
         got = {p["name"]: p for p in (await r.json())["projects"]}
         assert set(got) == {"Ochiq", "Maxfiy"} and got["Ochiq"]["stars"] == 1 and got["Ochiq"]["starred"]
         assert (await c.post(f"/api/projects/{pub['id']}/visibility", json={"visibility": "secret"}, **d)).status == 200
@@ -212,20 +217,28 @@ def test_chat_flow_and_guards(tmp_path):
         assert (await c.post(f"/api/social/chat/{m1['id']}/edit", json={"body": "x"}, **d2)).status == 403
         assert (await c.post(f"/api/social/chat/{m1['id']}/delete", json={}, **d2)).status == 403
         assert (await c.post(f"/api/social/chat/{m1['id']}/edit", json={"body": "tuzatildi"}, **d)).status == 200
-        assert (await c.post(f"/api/social/chat/{m2['id']}/react", json={"e": "🔥"}, **d)).status == 200
-        assert (await c.post(f"/api/social/chat/{m2['id']}/react", json={"e": "<img>"}, **d)).status == 400
+        r = await c.post(f"/api/social/chat/{m2['id']}/star", json={}, **d)
+        assert r.status == 200 and (await r.json())["starred"] is True
+        assert (await c.post(f"/api/social/chat/{m2['id']}/react", json={"e": "🔥"}, **d)).status in (404, 405)  # no emoji
         r = await c.get("/api/social/chat?ch=umumiy", **d2)
         body = await r.json()
         assert [m["body"] for m in body["messages"]] == ["tuzatildi", "javob"]
-        assert body["messages"][0]["edited"] and body["messages"][1]["reactions"] == [{"e": "🔥", "ids": [DEV]}]
+        assert body["messages"][0]["edited"] and body["messages"][1]["stars"] == [DEV]
+        assert "reactions" not in body["messages"][1]
+        r = await c.post(f"/api/social/chat/{m2['id']}/star", json={}, **d)  # a second press takes it back
+        assert (await r.json()) == {"ok": True, "starred": False, "stars": []}
         assert set(body["authors"]) == {str(DEV), str(OTHER)}
         assert (await c.post(f"/api/social/chat/{m2['id']}/delete", json={}, **o)).status == 200
         body = await (await c.get(f"/api/social/chat?ch=umumiy&after={m1['id'] - 1}", **d)).json()
         assert body["messages"][1]["deleted"] and body["messages"][1]["body"] == ""
+        # only one room now: the old channels are refused
+        for old in ("yordam", "loyihalar"):
+            assert (await c.post("/api/social/chat", json={"ch": old, "body": "x"}, **d)).status == 400
+            assert (await c.get(f"/api/social/chat?ch={old}", **d)).status == 400
         # duplicates and floods are refused
-        assert (await c.post("/api/social/chat", json={"ch": "yordam", "body": "a"}, **d)).status == 200
-        assert (await c.post("/api/social/chat", json={"ch": "yordam", "body": "a"}, **d)).status == 429
-        codes = [(await c.post("/api/social/chat", json={"ch": "yordam", "body": f"m{i}"}, **d)).status for i in range(10)]
+        assert (await c.post("/api/social/chat", json={"ch": "umumiy", "body": "a"}, **d)).status == 200
+        assert (await c.post("/api/social/chat", json={"ch": "umumiy", "body": "a"}, **d)).status == 429
+        codes = [(await c.post("/api/social/chat", json={"ch": "umumiy", "body": f"m{i}"}, **d)).status for i in range(10)]
         assert 429 in codes
     run(tmp_path, s)
 
@@ -244,6 +257,66 @@ def test_chat_websocket_checks_origin_and_pushes(tmp_path):
         assert ev["t"] == "msg" and ev["m"]["body"] == "jonli" and str(OTHER) in ev["authors"]
         await ws.close()
     run(tmp_path, s)
+
+
+def test_private_messages_reach_only_their_two_people(tmp_path):
+    THIRD = 79
+
+    async def s(app, c):
+        app[gw.K_PEOPLE].add(THIRD, "dev3", "Dev Three", "", "mirkomilcoder")
+        d, d2, d3, o = who(app, DEV, "dev1"), who(app, OTHER, "dev2"), who(app, THIRD, "dev3"), who(app)
+        await c.get("/api/social/me", **d3)
+        ws2 = await c.ws_connect("/api/social/ws", headers={"Origin": ORIGIN, "Cookie": f"{gw.COOKIE}={d2['cookies'][gw.COOKIE]}"})
+        ws3 = await c.ws_connect("/api/social/ws", headers={"Origin": ORIGIN, "Cookie": f"{gw.COOKIE}={d3['cookies'][gw.COOKIE]}"})
+        assert (await ws2.receive_json(timeout=2))["t"] == "online" and (await ws3.receive_json(timeout=2))["t"] == "online"
+        # start a conversation by the other person's id; its name is the same whoever writes first
+        r = await c.post("/api/social/chat", json={"peer": OTHER, "body": "salom, shaxsiy"}, **d)
+        m = (await r.json())["message"]
+        assert r.status == 200 and m["ch"] == socmod.dm_channel(OTHER, DEV) == f"dm:{DEV}:{OTHER}"
+        ev = await ws2.receive_json(timeout=2)
+        assert ev["t"] == "msg" and ev["m"]["body"] == "salom, shaxsiy"
+        # the third person's socket hears nothing of it; the next thing it gets is a global message
+        await c.post("/api/social/chat", json={"ch": "umumiy", "body": "hammaga"}, **d)
+        assert (await ws3.receive_json(timeout=2))["m"]["body"] == "hammaga"
+        assert (await ws2.receive_json(timeout=2))["m"]["body"] == "hammaga"
+        # the other person answers in the same room, by name or by id
+        assert (await c.post("/api/social/chat", json={"ch": m["ch"], "body": "va alaykum"}, **d2)).status == 200
+        body = await (await c.get("/api/social/chat", params={"peer": str(DEV)}, **d2)).json()
+        assert body["ch"] == m["ch"] and [x["body"] for x in body["messages"]] == ["salom, shaxsiy", "va alaykum"]
+        # nobody else reads, writes, stars or deletes in it, staff included
+        for who_ in (d3, o):
+            assert (await c.get("/api/social/chat", params={"ch": m["ch"]}, **who_)).status == 403
+            assert (await c.post("/api/social/chat", json={"ch": m["ch"], "body": "x"}, **who_)).status == 403
+            assert (await c.post(f"/api/social/chat/{m['id']}/star", json={}, **who_)).status == 404
+            assert (await c.post(f"/api/social/chat/{m['id']}/delete", json={}, **who_)).status == 404
+        assert (await c.post(f"/api/social/chat/{m['id']}/star", json={}, **d2)).status == 200
+        # a conversation with yourself, someone unknown or a made-up room name is refused
+        assert (await c.post("/api/social/chat", json={"peer": DEV, "body": "x"}, **d)).status == 400
+        assert (await c.post("/api/social/chat", json={"peer": 999, "body": "x"}, **d)).status == 400
+        assert (await c.post("/api/social/chat", json={"ch": f"dm:{OTHER}:{DEV}", "body": "x"}, **d)).status == 400
+        # each person's list of conversations, newest first, with the other person's card
+        dms = await (await c.get("/api/social/dms", **d)).json()
+        assert [x["peer"] for x in dms["conversations"]] == [OTHER] and dms["conversations"][0]["last"]["body"] == "va alaykum"
+        assert str(OTHER) in dms["authors"]
+        assert (await (await c.get("/api/social/dms", **d3)).json())["conversations"] == []
+        # private messages never show in the global room
+        glob = await (await c.get("/api/social/chat?ch=umumiy", **d3)).json()
+        assert [x["body"] for x in glob["messages"]] == ["hammaga"]
+        await ws2.close()
+        await ws3.close()
+    run(tmp_path, s)
+
+
+def test_old_channels_and_reactions_stay_in_the_database(tmp_path):
+    db = sqlite3.connect(tmp_path / "p.db", isolation_level=None)
+    s = Social(db)
+    old = s.post("yordam", 5, "eski savol", None)  # written before the channels were merged
+    s.react(old, 6, "🔥")
+    star = s.post("umumiy", 5, "yangi", None)
+    s.react(star, 6, socmod.STAR)
+    s.react(star, 7, "🔥")
+    assert s.message(old)["body"] == "eski savol" and s.reactions([old]) == {old: [{"e": "🔥", "ids": [6]}]}
+    assert s.stars_on([old, star]) == {star: [6]}  # only stars are shown
 
 
 def test_users_list_and_invisible(tmp_path):
@@ -277,9 +350,10 @@ def test_feed_hides_secret_names_and_takes_reactions(tmp_path):
         assert ("project", "Maxfiy") in [(i["kind"], i["target"]) for i in mine]  # your own lines keep their names
         fid = items[0]["id"]
         assert (await c.post(f"/api/social/feed/{fid}/react", json={"e": "<b>"}, **d2)).status == 400
-        r = await c.post(f"/api/social/feed/{fid}/react", json={"e": "🚀"}, **d2)
-        assert (await r.json())["reactions"] == [{"e": "🚀", "ids": [OTHER]}]
-        assert (await c.post("/api/social/feed/999999/react", json={"e": "🚀"}, **d2)).status == 404
+        assert (await c.post(f"/api/social/feed/{fid}/react", json={"e": "🚀"}, **d2)).status == 400  # stars only
+        r = await c.post(f"/api/social/feed/{fid}/react", json={"e": socmod.STAR}, **d2)
+        assert (await r.json())["reactions"] == [{"e": socmod.STAR, "ids": [OTHER]}]
+        assert (await c.post("/api/social/feed/999999/react", json={"e": socmod.STAR}, **d2)).status == 404
     run(tmp_path, s)
 
 
@@ -307,7 +381,7 @@ def test_weekly_challenges_give_xp_once(tmp_path):
     assert s.week_xp(5) > 0 and s.stats(5)["xp"] > before
 
 
-def test_custom_banner_is_premium_and_must_be_an_image(tmp_path):
+def test_custom_banner_is_level_gated_and_must_be_an_image(tmp_path):
     gif = b"GIF89a" + b"\x00" * 64
     async def s(app, c):
         d, d2 = who(app, DEV, "dev1"), who(app, OTHER, "dev2")

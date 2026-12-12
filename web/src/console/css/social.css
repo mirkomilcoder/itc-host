@@ -762,3 +762,18 @@
 @keyframes wingl{from{transform:rotate(12deg)}to{transform:rotate(-14deg)}}
 @keyframes wingr{from{transform:rotate(-12deg)}to{transform:rotate(14deg)}}
 .cx .e-phoenix>i{top:auto;bottom:-10px;width:4px;height:4px;border-radius:50%;background:#ffd36b;box-shadow:0 0 8px 2px #ff6a00aa;animation:rise var(--t) ease-out infinite;animation-delay:var(--d)}
+
+/* private conversations in the left list, a message button on each member, the star */
+.cx .chdms{display:flex;flex-direction:column;overflow-y:auto;min-height:0}
+.cx .chch.chdm{height:44px}
+.cx .chdmt{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.cx .chdmt b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cx .chdmt small{font-size:12px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cx .chdmhint{margin:4px 18px;font-size:12.5px;color:var(--tx3);line-height:1.45}
+.cx .chmemw{display:flex;align-items:center;position:relative}
+.cx .chmemw .chdmbtn{position:absolute;right:6px;opacity:0;transition:opacity .12s}
+.cx .chmemw:hover .chdmbtn,.cx .chmemw .chdmbtn:focus-visible{opacity:1}
+@media (hover:none){.cx .chmemw .chdmbtn{opacity:1}}
+.cx .chact button.on,.cx .rx.on svg{color:#e3b341}
+.cx .chact button.on svg,.cx .rx.on svg{fill:#e3b341}
+.cx .rx svg{color:var(--tx3)}

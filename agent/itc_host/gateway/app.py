@@ -2485,8 +2485,8 @@ def _catalog() -> dict:
     return {"levels": [{"n": i + 1, "xp": need, "key": key, "name": name} for i, (need, key, name) in enumerate(socmod.LEVELS)],
             "banners": socmod.BANNERS, "decorations": socmod.DECORATIONS, "name_fx": socmod.NAME_FX,
             "effects": socmod.EFFECTS, "frames": socmod.FRAMES, "accent": socmod.ACCENT_LEVEL, "theme": socmod.THEME_LEVEL,
-            "premium": socmod.PREMIUM_LEVEL, "xp": {**socmod.XP, "active_day": socmod.XP_ACTIVE_DAY},
-            "channels": list(socmod.CHANNELS), "reactions": list(socmod.REACTIONS),
+            "xp": {**socmod.XP, "active_day": socmod.XP_ACTIVE_DAY},
+            "channels": list(socmod.CHANNELS), "star": socmod.STAR,
             "custom_banner": socmod.CUSTOM_BANNER_LEVEL, "banner_max": socmod.BANNER_MAX, "stack": list(socmod.STACK),
             "stack_max": socmod.STACK_MAX}
 
@@ -2549,7 +2549,7 @@ def _image_kind(head: bytes) -> str | None:
 
 
 async def social_me_banner(req: web.Request) -> web.Response:
-    """Upload your own banner (a still or animated GIF / WebP / PNG / JPEG, up to 4 MB). A Premium perk."""
+    """Upload your own banner (a still or animated GIF / WebP / PNG / JPEG, up to 4 MB). Opens at CUSTOM_BANNER_LEVEL."""
     s: Session = req[K_SESS]
     _me_touch(req)
     soc = req.app[K_SOCIAL]
@@ -2718,13 +2718,6 @@ async def social_users(req: web.Request) -> web.Response:
     return web.json_response({"users": out})
 
 
-async def social_explore(req: web.Request) -> web.Response:
-    _me_touch(req)
-    projects = await _public_projects(req.app, req[K_SESS].gh_id)
-    top = max(projects, key=lambda p: (p["stars_week"], p["stars"]), default=None)
-    return web.json_response({"projects": projects, "week": top["id"] if top and top["stars_week"] > 0 else None})
-
-
 async def social_star(req: web.Request) -> web.Response:
     s: Session = req[K_SESS]
     if not req.app[K_SOCIAL_LIMIT].allow(f"star:{s.gh_id}"):
@@ -2753,12 +2746,12 @@ async def project_visibility(req: web.Request) -> web.Response:
     return web.json_response({"ok": True, "project": _project_view(req, req.app[K_GROUPS].get(p["id"]))})
 
 
-# ---- the global chat
+# ---- the chat: one global room for everyone and private conversations between two people
 
-def _msg_view(app: web.Application, m: dict, reactions: dict[int, list[dict]]) -> dict:
+def _msg_view(app: web.Application, m: dict, stars: dict[int, list[int]]) -> dict:
     return {"id": m["id"], "ch": m["ch"], "author": m["gh_id"], "body": "" if m["deleted"] else m["body"],
             "reply_to": m["reply_to"], "ts": m["ts"], "edited": m["edited"], "deleted": bool(m["deleted"]),
-            "reactions": reactions.get(m["id"], [])}
+            "stars": stars.get(m["id"], [])}
 
 
 def _authors(app: web.Application, ids: set[int]) -> dict[str, dict]:
@@ -2770,16 +2763,45 @@ def _authors(app: web.Application, ids: set[int]) -> dict[str, dict]:
     return out
 
 
-def _channel(raw: object) -> str:
+def _can_see(ch: str, gh_id: int) -> bool:
+    """The global room is everyone's; a private conversation only its two people's (staff included)."""
+    if ch in socmod.CHANNELS:
+        return True
+    pair = socmod.dm_pair(ch)
+    return bool(pair) and gh_id in pair
+
+
+def _channel(req: web.Request, raw: object, peer: object = None) -> str:
+    """The room a request is about: the global one, or a private one named by "dm:a:b" or by the other person's id."""
+    me = req[K_SESS].gh_id
+    if peer is not None and peer != "":
+        try:
+            other = int(peer)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            raise jerr(web.HTTPBadRequest, "peer")
+        if other == me or other not in _members(req.app):
+            raise jerr(web.HTTPBadRequest, "peer")
+        return socmod.dm_channel(me, other)
     ch = str(raw or "umumiy")
-    if ch not in socmod.CHANNELS:
+    if ch in socmod.CHANNELS:
+        return ch
+    pair = socmod.dm_pair(ch)
+    if not pair:
         raise jerr(web.HTTPBadRequest, "channel")
+    if me not in pair:
+        raise jerr(web.HTTPForbidden, "channel")
     return ch
+
+
+def _audience(ch: str) -> set[int] | None:
+    """Who may receive live events of a room: None = everyone connected."""
+    pair = socmod.dm_pair(ch)
+    return set(pair) if pair else None
 
 
 async def social_chat(req: web.Request) -> web.Response:
     _me_touch(req)
-    ch = _channel(req.query.get("ch"))
+    ch = _channel(req, req.query.get("ch"), req.query.get("peer"))
     try:
         before = int(req.query["before"]) if "before" in req.query else None
         after = int(req.query["after"]) if "after" in req.query else None
@@ -2791,17 +2813,30 @@ async def social_chat(req: web.Request) -> web.Response:
     # the messages they answer, so a reply shows its quote even when the original is older than the page
     want = {m["reply_to"] for m in rows if m["reply_to"]} - {m["id"] for m in rows}
     quoted = [q for q in (soc.message(i) for i in want) if q]
-    re_ = soc.reactions([m["id"] for m in rows])
+    st = soc.stars_on([m["id"] for m in rows])
     return web.json_response({
-        "messages": [_msg_view(req.app, m, re_) for m in rows],
+        "ch": ch,
+        "messages": [_msg_view(req.app, m, st) for m in rows],
         "quoted": [_msg_view(req.app, q, {}) for q in quoted],
         "authors": _authors(req.app, {m["gh_id"] for m in rows} | {q["gh_id"] for q in quoted}),
         "more": len(rows) == limit and after is None})
 
 
-async def _social_send(app: web.Application, event: dict) -> None:
+async def social_dms(req: web.Request) -> web.Response:
+    """My private conversations, newest first, with the other people's cards."""
+    _me_touch(req)
+    me = req[K_SESS].gh_id
+    members = _members(req.app)
+    convs = [c for c in req.app[K_SOCIAL].dms_of(me) if c["peer"] in members]
+    return web.json_response({"conversations": convs, "authors": _authors(req.app, {c["peer"] for c in convs})})
+
+
+async def _social_send(app: web.Application, event: dict, to: set[int] | None = None) -> None:
+    """A live event to everyone connected, or only to the people in `to` (a private conversation)."""
     msg = json.dumps(event)
-    for ws in list(app[K_SOCIAL_WS]):
+    for ws, who in list(app[K_SOCIAL_WS].items()):
+        if to is not None and who not in to:
+            continue
         try:
             await ws.send_str(msg)
         except Exception:  # noqa: BLE001 — a dead socket is cleaned up by its own handler
@@ -2814,7 +2849,7 @@ async def social_chat_post(req: web.Request) -> web.Response:
     if not req.app[K_CHAT_LIMIT].allow(str(s.gh_id)):
         raise jerr(web.HTTPTooManyRequests, "slow_down")
     doc = await _json(req)
-    ch = _channel(doc.get("ch"))
+    ch = _channel(req, doc.get("ch"), doc.get("peer"))
     body = socmod.clean_text(doc.get("body"), socmod.MSG_MAX)
     if not body:
         raise jerr(web.HTTPBadRequest, "empty")
@@ -2828,19 +2863,26 @@ async def social_chat_post(req: web.Request) -> web.Response:
     mid = soc.post(ch, s.gh_id, body, reply_to)
     soc.forget_stats(s.gh_id)
     m = _msg_view(req.app, soc.message(mid), {})
-    await _social_send(req.app, {"t": "msg", "m": m, "authors": _authors(req.app, {s.gh_id})})
+    await _social_send(req.app, {"t": "msg", "m": m, "authors": _authors(req.app, {s.gh_id})}, _audience(ch))
     after = soc.stats(s.gh_id)["level"]["n"]
     if after > before:
         await _social_send(req.app, {"t": "levelup", "gh_id": s.gh_id, "level": after})
     return web.json_response({"ok": True, "message": m})
 
 
-def _own_message(req: web.Request, staff_too: bool) -> dict:
+def _visible_message(req: web.Request) -> dict:
+    """A message this person can see (someone else's private conversation does not exist for them)."""
     m = req.app[K_SOCIAL].message(int(req.match_info["mid"]))
-    if not m or m["deleted"]:
+    if not m or m["deleted"] or not _can_see(m["ch"], req[K_SESS].gh_id):
         raise jerr(web.HTTPNotFound, "message")
+    return m
+
+
+def _own_message(req: web.Request, staff_too: bool) -> dict:
+    m = _visible_message(req)
     mine = m["gh_id"] == req[K_SESS].gh_id
-    if not mine and not (staff_too and req[K_ROLE] == "admin"):
+    # staff moderate the global room; a private conversation is only its two people's
+    if not mine and not (staff_too and req[K_ROLE] == "admin" and m["ch"] in socmod.CHANNELS):
         raise jerr(web.HTTPForbidden, "not_yours")
     return m
 
@@ -2855,7 +2897,7 @@ async def social_chat_edit(req: web.Request) -> web.Response:
     soc = req.app[K_SOCIAL]
     soc.edit(m["id"], body)
     m = soc.message(m["id"])
-    await _social_send(req.app, {"t": "edit", "m": _msg_view(req.app, m, soc.reactions([m["id"]]))})
+    await _social_send(req.app, {"t": "edit", "m": _msg_view(req.app, m, soc.stars_on([m["id"]]))}, _audience(m["ch"]))
     return web.json_response({"ok": True})
 
 
@@ -2864,25 +2906,21 @@ async def social_chat_delete(req: web.Request) -> web.Response:
     req.app[K_SOCIAL].delete(m["id"])
     if m["gh_id"] != req[K_SESS].gh_id:
         audit(req, "chat.delete", str(m["id"]), str(m["gh_id"]))
-    await _social_send(req.app, {"t": "del", "id": m["id"], "ch": m["ch"]})
+    await _social_send(req.app, {"t": "del", "id": m["id"], "ch": m["ch"]}, _audience(m["ch"]))
     return web.json_response({"ok": True})
 
 
-async def social_chat_react(req: web.Request) -> web.Response:
+async def social_chat_star(req: web.Request) -> web.Response:
+    """Star a message or take the star back (one kind of mark, like a GitHub star)."""
     s: Session = req[K_SESS]
     if not req.app[K_SOCIAL_LIMIT].allow(f"react:{s.gh_id}"):
         raise jerr(web.HTTPTooManyRequests, "rate")
     soc = req.app[K_SOCIAL]
-    m = soc.message(int(req.match_info["mid"]))
-    if not m or m["deleted"]:
-        raise jerr(web.HTTPNotFound, "message")
-    e = (await _json(req)).get("e")
-    if e not in socmod.REACTIONS:
-        raise jerr(web.HTTPBadRequest, "emoji")
-    soc.react(m["id"], s.gh_id, e)
-    await _social_send(req.app, {"t": "react", "id": m["id"], "ch": m["ch"],
-                                 "reactions": soc.reactions([m["id"]]).get(m["id"], [])})
-    return web.json_response({"ok": True})
+    m = _visible_message(req)
+    on = soc.react(m["id"], s.gh_id, socmod.STAR)
+    stars = soc.stars_on([m["id"]]).get(m["id"], [])
+    await _social_send(req.app, {"t": "star", "id": m["id"], "ch": m["ch"], "stars": stars}, _audience(m["ch"]))
+    return web.json_response({"ok": True, "starred": on, "stars": stars})
 
 
 async def social_ws(req: web.Request) -> web.WebSocketResponse:
@@ -2904,10 +2942,11 @@ async def social_ws(req: web.Request) -> web.WebSocketResponse:
                 doc = json.loads(msg.data)
             except ValueError:
                 continue
-            if isinstance(doc, dict) and doc.get("t") == "typing" and doc.get("ch") in socmod.CHANNELS:
+            if isinstance(doc, dict) and doc.get("t") == "typing" and isinstance(doc.get("ch"), str) \
+                    and _can_see(doc["ch"], s.gh_id):
                 if time.time() - last_typing >= 2:
                     last_typing = time.time()
-                    await _social_send(req.app, {"t": "typing", "ch": doc["ch"], "gh_id": s.gh_id})
+                    await _social_send(req.app, {"t": "typing", "ch": doc["ch"], "gh_id": s.gh_id}, _audience(doc["ch"]))
             elif isinstance(doc, dict) and doc.get("t") == "online":
                 await ws.send_str(json.dumps({"t": "online", "ids": _online(req.app)}))
     finally:
@@ -3001,18 +3040,6 @@ async def social_challenges(req: web.Request) -> web.Response:
     members = _members(req.app)
     champs = [_card(req.app, u, u["role"]) for gid, u in members.items() if done.get(gid, 0) >= socmod.WEEK_PICK]
     return web.json_response({**ch, "champions": champs})
-
-
-async def social_leaderboard(req: web.Request) -> web.Response:
-    """This week's XP: who is working the most right now (the all-time list is /api/social/users)."""
-    app, soc = req.app, req.app[K_SOCIAL]
-    rows = []
-    for gid, u in _members(app).items():
-        w = soc.week_xp(gid)
-        if w > 0:
-            rows.append({"card": _card(app, u, u["role"]), "week_xp": w})
-    rows.sort(key=lambda r: -r["week_xp"])
-    return web.json_response({"week": socmod.week_start(time.time()), "rows": rows[:50]})
 
 
 async def uptime_loop(app: web.Application) -> None:
@@ -3178,13 +3205,13 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/social/me/sync-github", social_me_sync)
     r.add_get("/api/social/u/{login:[A-Za-z0-9-]{1,39}}", social_user)
     r.add_get("/api/social/users", social_users)
-    r.add_get("/api/social/explore", social_explore)
     r.add_post("/api/social/projects/{pid:[0-9]+}/star", social_star)
     r.add_get("/api/social/chat", social_chat)
     r.add_post("/api/social/chat", social_chat_post)
     r.add_post("/api/social/chat/{mid:[0-9]+}/edit", social_chat_edit)
     r.add_post("/api/social/chat/{mid:[0-9]+}/delete", social_chat_delete)
-    r.add_post("/api/social/chat/{mid:[0-9]+}/react", social_chat_react)
+    r.add_post("/api/social/chat/{mid:[0-9]+}/star", social_chat_star)
+    r.add_get("/api/social/dms", social_dms)
     r.add_get("/api/social/ws", social_ws)
     r.add_get("/api/social/feed", social_feed)
     r.add_post("/api/social/me/banner", social_me_banner)
@@ -3192,7 +3219,6 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/social/media/banner/{gh_id:[0-9]{1,12}}/{v:[0-9]{1,12}}", social_media_banner)
     r.add_post("/api/social/feed/{fid:[0-9]{1,12}}/react", social_feed_react)
     r.add_get("/api/social/challenges", social_challenges)
-    r.add_get("/api/social/leaderboard", social_leaderboard)
     r.add_get("/api/logs", api_logs)
     r.add_get("/api/fs/list", api_fs_list)
     r.add_get("/api/fs/read", api_fs_read)

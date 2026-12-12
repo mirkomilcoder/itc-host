@@ -237,7 +237,6 @@ export const BADGES: Record<string, [string, string, string, string]> = {
   super: ['shield', 'Super admin', 'Full control of the panel.', 'ac'],
   admin: ['shield', 'Admin', 'Helps run the server.', 'ac'],
   developer: ['term', 'Developer', 'Builds and deploys on this server.', 'mut'],
-  premium: ['gem', 'Premium', 'Every cosmetic unlocked.', 'prem'],
   early: ['sparkles', 'Early member', 'One of the first ten people here.', 'pink'],
   streak7: ['flame', '7-day streak', 'Worked seven days in a row.', 'fire'],
   streak30: ['flame', '30-day streak', 'A whole month without a break.', 'fire'],

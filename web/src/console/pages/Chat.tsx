@@ -1,5 +1,6 @@
 /**
- * Global chat, Discord-style: channels on the left, the conversation in the middle, members on the right.
+ * Chat: one global room for everyone and private two-person conversations on the left, the conversation in the
+ * middle, members on the right. A message takes one kind of mark, a star.
  * Live over one WebSocket; everything a person writes is shown as text (see social/Markdown inline()).
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as RKE } from 'react';
@@ -14,19 +15,15 @@ import { DecoAv, LevelPill, NameFx, TIER } from '../social/cosmetics';
 import { inline } from '../social/Markdown';
 import { cards, putCards, sendLive, useCardsVersion, useConnected, useLive, useOnline, type LiveEvent } from '../social/live';
 import { openCard, presenceOf, ROLE_LABEL } from '../social/ProfileCard';
-import type { Card, Msg } from '../social/types';
-import { Feed } from '../social/Feed';
+import type { Card, Dm, Msg } from '../social/types';
 
-const CHANNELS: [string, string, string][] = [
-  ['umumiy', 'general', 'Talk about anything with everyone on the server.'],
-  ['yordam', 'help', 'Stuck on a deploy? Ask here, someone will help.'],
-  ['loyihalar', 'showcase', 'Show what you built. Links to your live projects welcome.'],
-];
-const QUICK = ['👍', '❤️', '😂', '🔥', '🎉', '😮', '😢', '🚀', '👀', '💯'];
+const GLOBAL = 'umumiy';
 const EMOJI = ['😀', '😂', '🥹', '😍', '😎', '🤔', '😴', '🤯', '🥳', '😭', '😤', '🙏', '👍', '👎', '👏', '🙌', '💪', '🫡', '❤️', '🔥', '✨', '🎉', '🚀', '💯', '👀', '✅', '❌', '⚡', '🐛', '☕', '💻', '🤖'];
 const GROUP_GAP = 7 * 60;
 
-const urlCh = () => { const c = new URLSearchParams(location.search).get('ch'); return CHANNELS.some(([k]) => k === c) ? c! : 'umumiy'; };
+const dmOf = (a: number, b: number) => `dm:${Math.min(a, b)}:${Math.max(a, b)}`;
+const peerOf = (ch: string, me: number) => { const m = /^dm:(\d+):(\d+)$/.exec(ch); return m ? (+m[1] === me ? +m[2] : +m[1]) : null; };
+const urlCh = (me: number) => { const p = Number(new URLSearchParams(location.search).get('dm')); return p > 0 && p !== me ? dmOf(me, p) : GLOBAL; };
 const dayLabel = (ts: number, lang: string, t: (s: string) => string) => {
   const d = new Date(ts * 1000), now = new Date();
   const y = new Date(now); y.setDate(now.getDate() - 1);
@@ -57,7 +54,8 @@ export default function Chat() {
   const t = useT();
   const { lang } = usePrefs();
   const me = useSession().user;
-  const [ch, setCh] = useState(urlCh);
+  const [ch, setCh] = useState(() => urlCh(me.id));
+  const [dms, setDms] = useState<Dm[]>([]);
   const [chans, setChans] = useState<Record<string, ChanState>>({});
   const [quoted, setQuoted] = useState<Record<number, Msg>>({});
   const [unread, setUnread] = useState<Record<string, number>>({});
@@ -66,9 +64,8 @@ export default function Chat() {
   const [reply, setReply] = useState<Msg | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState(() => { const to = new URLSearchParams(location.search).get('to'); return to ? `@${to} ` : ''; });
-  const [emo, setEmo] = useState<string | null>(null); // 'composer' | 'm<id>'
+  const [emo, setEmo] = useState(false);
   const [showMembers, setShowMembers] = useState(() => window.innerWidth > 1180);
-  const [side, setSide] = useState<'members' | 'feed'>('members');
   const [nav, setNav] = useState(false);
   useEffect(() => {
     if (!nav) return;
@@ -76,7 +73,6 @@ export default function Chat() {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [nav]);
-  const [feedNew, setFeedNew] = useState(false);
   const [, force] = useState(0);
   useCardsVersion();
   const online = useOnline();
@@ -87,10 +83,16 @@ export default function Chat() {
   const chRef = useRef(ch); chRef.current = ch;
   const members = useData<{ users: Card[] }>('/api/social/users', undefined, 60000);
   useEffect(() => { if (members.data) putCards(members.data.users); }, [members.data]);
+  const loadDms = useCallback(() => get<{ conversations: Dm[]; authors: Record<string, Card> }>('/api/social/dms').then((r) => {
+    putCards(r.authors); setDms(r.conversations);
+  }, () => undefined), []);
+  useEffect(() => { void loadDms(); }, [loadDms]);
+  const peer = peerOf(ch, me.id);
+  const openDm = (gh_id: number) => { setCh(dmOf(me.id, gh_id)); setNav(false); };
 
   // first page of a channel
   useEffect(() => {
-    history.replaceState(null, '', `/chat${ch !== 'umumiy' ? `?ch=${ch}` : ''}`);
+    history.replaceState(null, '', `/chat${peer ? `?dm=${peer}` : ''}`);
     setUnread((u) => ({ ...u, [ch]: 0 }));
     stick.current = true;
     if (chans[ch]?.loaded) return;
@@ -107,16 +109,19 @@ export default function Chat() {
       const m = ev.m;
       setChans((c) => c[m.ch]?.loaded && !c[m.ch].msgs.some((x) => x.id === m.id) ? { ...c, [m.ch]: { ...c[m.ch], msgs: [...c[m.ch].msgs, m] } } : c);
       setTyping((ty) => { const x = { ...(ty[m.ch] || {}) }; delete x[m.author]; return { ...ty, [m.ch]: x }; });
-      if (m.ch !== chRef.current) setUnread((u) => ({ ...u, [m.ch]: (u[m.ch] || 0) + 1 }));
-    } else if (ev.t === 'edit' || ev.t === 'react' || ev.t === 'del') {
+      if (m.ch !== chRef.current && m.author !== me.id) setUnread((u) => ({ ...u, [m.ch]: (u[m.ch] || 0) + 1 }));
+      if (m.ch.startsWith('dm:')) {  // a private message: that conversation moves to the top of the list
+        if (ev.authors) putCards(ev.authors);
+        const other = peerOf(m.ch, me.id);
+        if (other) setDms((d) => [{ ch: m.ch, peer: other, last: { id: m.id, author: m.author, body: m.body.slice(0, 140), ts: m.ts, deleted: false } }, ...d.filter((x) => x.ch !== m.ch)]);
+      }
+    } else if (ev.t === 'edit' || ev.t === 'star' || ev.t === 'del') {
       const ch_ = ev.t === 'edit' ? ev.m.ch : ev.ch;
       const id = ev.t === 'edit' ? ev.m.id : ev.id;
       setChans((c) => !c[ch_] ? c : { ...c, [ch_]: { ...c[ch_], msgs: c[ch_].msgs.map((x) => x.id !== id ? x
-        : ev.t === 'edit' ? { ...ev.m, reactions: x.reactions } : ev.t === 'react' ? { ...x, reactions: ev.reactions } : { ...x, deleted: true, body: '', reactions: [] }) } });
+        : ev.t === 'edit' ? { ...ev.m, stars: x.stars } : ev.t === 'star' ? { ...x, stars: ev.stars } : { ...x, deleted: true, body: '', stars: [] }) } });
     } else if (ev.t === 'typing' && ev.gh_id !== me.id) {
       setTyping((ty) => ({ ...ty, [ev.ch]: { ...(ty[ev.ch] || {}), [ev.gh_id]: Date.now() + 6000 } }));
-    } else if (ev.t === 'feed') {
-      setFeedNew(true);
     } else if (ev.t === 'levelup') {
       const c = cards.get(ev.gh_id);
       setNotices((n) => [...n.slice(-4), { id: `${ev.gh_id}-${ev.level}-${Date.now()}`, ch: chRef.current, ts: Date.now() / 1000, gh_id: ev.gh_id, text: `${c ? '@' + c.login : t('Someone')} ${t('reached level')} ${ev.level}!` }]);
@@ -162,6 +167,7 @@ export default function Chat() {
     try {
       const r = await post<{ message: Msg }>('/api/social/chat', { ch, body, reply_to: rt });
       setChans((c) => c[ch]?.msgs.some((x) => x.id === r.message.id) ? c : { ...c, [ch]: { ...c[ch], msgs: [...(c[ch]?.msgs || []), r.message] } });
+      if (peer) setDms((d) => [{ ch, peer, last: { id: r.message.id, author: me.id, body: body.slice(0, 140), ts: r.message.ts, deleted: false } }, ...d.filter((x) => x.ch !== ch)]);
     } catch (e) {
       setDraft(body);
       const m = e instanceof Error ? e.message : '';
@@ -176,7 +182,7 @@ export default function Chat() {
     if (!(await confirmBox({ title: t('Delete message?'), body: t('Everyone stops seeing it. This cannot be undone.'), ok: t('Delete'), danger: true }))) return;
     try { await post(`/api/social/chat/${m.id}/delete`, {}); } catch { toast(t('Could not delete'), 'err'); }
   };
-  const react = async (m: Msg, e: string) => { try { await post(`/api/social/chat/${m.id}/react`, { e }); } catch { toast(t('Could not react'), 'warn'); } };
+  const star = async (m: Msg) => { try { await post(`/api/social/chat/${m.id}/star`, {}); } catch { toast(t('Could not star'), 'warn'); } };
   const startEdit = (m: Msg) => { setEditing(m.id); setReply(null); setDraft(m.body); setTimeout(() => box.current?.focus()); };
   const keys = (e: RKE<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); return; }
@@ -192,7 +198,9 @@ export default function Chat() {
 
   const mention = (login: string) => { setDraft((d) => (d.endsWith(' ') || !d ? d : d + ' ') + `@${login} `); box.current?.focus(); };
   const typers = Object.entries(typing[ch] || {}).filter(([, until]) => until > Date.now()).map(([id]) => cards.get(+id)?.name || '…');
-  const [, chTitle, chTopic] = CHANNELS.find(([k]) => k === ch)!;
+  const peerCard = peer ? cards.get(peer) : undefined;
+  const chTitle = peer ? (peerCard?.name || '…') : t('Global chat');
+  const chTopic = peer ? t('Private conversation. Only the two of you see it.') : t('Talk about anything with everyone on the server.');
 
   // members: online first, then by role and level
   const rank: Record<string, number> = { owner: 0, super: 1, admin: 2, developer: 3 };
@@ -223,23 +231,19 @@ export default function Chat() {
               <button className="chname" style={{ '--tc': tier?.c } as CSSProperties} title={t('Shift+click to mention')} onClick={(e) => { if (!a) return; if (e.shiftKey) mention(a.login); else openCard(a, e.currentTarget); }}>{a ? <NameFx c={a}>{a.name}</NameFx> : '…'}</button>
               {a && <LevelPill l={a.level} sm />}
               {a && a.role !== 'developer' && <span className={`chrole r-${a.role}`}>{t(ROLE_LABEL[a.role])}</span>}
-              {a?.premium && <span className="prem sm" data-tip={t('Premium')}><Ic n="gem" s={11} /></span>}
               <time title={new Date(m.ts * 1000).toLocaleString()}>{dayLabel(m.ts, lang, t) === t('Today') ? '' : dayLabel(m.ts, lang, t) + ' '}{clock(m.ts)}</time>
             </div>}
             {m.deleted ? <div className="chtx dim"><i>{t('Message deleted')}</i></div>
               : <div className="chtx">{renderBody(m.body, me.login, (l) => { const c = [...cards.values()].find((x) => x.login.toLowerCase() === l.toLowerCase()); if (c) openCard(c, document.activeElement || document.body); else navigate(`/u/${l}`); })}{m.edited && <small className="ched" title={new Date(m.edited * 1000).toLocaleString()}> ({t('edited')})</small>}</div>}
-            {m.reactions.length > 0 && <div className="chrx">{m.reactions.map((r) => (
-              <button key={r.e} className={`rx ${r.ids.includes(me.id) ? 'on' : ''}`} onClick={() => react(m, r.e)} data-tip={r.ids.map((i) => cards.get(i)?.name || '…').join(', ')}><span>{r.e}</span><b key={r.ids.length}>{r.ids.length}</b></button>))}
-              <button className="rx add" aria-label={t('Add reaction')} onClick={() => setEmo(`m${m.id}`)}><Ic n="smile" s={14} /></button></div>}
+            {m.stars.length > 0 && <div className="chrx">
+              <button className={`rx ${m.stars.includes(me.id) ? 'on' : ''}`} aria-pressed={m.stars.includes(me.id)} onClick={() => star(m)} data-tip={m.stars.map((i) => cards.get(i)?.name || '…').join(', ')}><Ic n="star" s={13} /><b key={m.stars.length}>{m.stars.length}</b></button></div>}
           </div>
           {!m.deleted && <div className="chact">
-            {QUICK.slice(0, 3).map((e) => <button key={e} className="q" onClick={() => react(m, e)} aria-label={e}>{e}</button>)}
-            <button aria-label={t('Add reaction')} data-tip={t('Add reaction')} onClick={() => setEmo(`m${m.id}`)}><Ic n="smile" s={16} /></button>
+            <button className={m.stars.includes(me.id) ? 'on' : ''} aria-pressed={m.stars.includes(me.id)} aria-label={t(m.stars.includes(me.id) ? 'Unstar' : 'Star')} data-tip={t(m.stars.includes(me.id) ? 'Unstar' : 'Star')} onClick={() => star(m)}><Ic n="star" s={16} /></button>
             <button aria-label={t('Reply')} data-tip={t('Reply')} onClick={() => { setReply(m); setEditing(null); box.current?.focus(); }}><Ic n="reply" s={16} /></button>
             {mine && Date.now() / 1000 - m.ts < 900 && <button aria-label={t('Edit')} data-tip={t('Edit')} onClick={() => startEdit(m)}><Ic n="edit" s={15} /></button>}
-            {(mine || me.role === 'admin') && <button className="dng" aria-label={t('Delete')} data-tip={t('Delete')} onClick={() => del(m)}><Ic n="trash" s={15} /></button>}
+            {(mine || (me.role === 'admin' && !peer)) && <button className="dng" aria-label={t('Delete')} data-tip={t('Delete')} onClick={() => del(m)}><Ic n="trash" s={15} /></button>}
           </div>}
-          {emo === `m${m.id}` && <EmojiPop list={QUICK} cls="onmsg" onPick={(e) => react(m, e)} close={() => setEmo(null)} />}
         </div>
       </div>,
     );
@@ -250,11 +254,14 @@ export default function Chat() {
   const memberRow = (u: Card) => {
     const p = presenceOf(u, online);
     return (
-      <button key={u.gh_id} className={`chmem ${p === 'offline' ? 'off' : ''}`} onClick={(e) => openCard(u, e.currentTarget)}>
+      <div key={u.gh_id} className="chmemw">
+      <button className={`chmem ${p === 'offline' ? 'off' : ''}`} onClick={(e) => openCard(u, e.currentTarget)}>
         <DecoAv c={u} sz={34} deco={p === 'offline' ? undefined : u.decoration} presence={p} ring="var(--chside)" />
-        <span className="chmemt"><span className="row" style={{ gap: 6 }}><b style={{ '--tc': TIER[u.level.key]?.c } as CSSProperties}><NameFx c={u}>{u.name}</NameFx></b>{u.role === 'owner' && <span className="crown"><Ic n="crown" s={12} /></span>}{u.premium && <span className="prem sm"><Ic n="gem" s={10} /></span>}</span>
+        <span className="chmemt"><span className="row" style={{ gap: 6 }}><b style={{ '--tc': TIER[u.level.key]?.c } as CSSProperties}><NameFx c={u}>{u.name}</NameFx></b>{u.role === 'owner' && <span className="crown"><Ic n="crown" s={12} /></span>}</span>
           <small>{u.status_emoji} {u.status_text || (u.streak > 0 ? `🔥 ${u.streak} ${t(u.streak === 1 ? 'day streak' : 'days streak')}` : `${t('Level')} ${u.level.n} · ${u.level.name}`)}</small></span>
       </button>
+      {u.gh_id !== me.id && <button className="ib sm chdmbtn" aria-label={`${t('Private message')}: ${u.name}`} data-tip={t('Private message')} onClick={() => openDm(u.gh_id)}><Ic n="chat" s={15} /></button>}
+      </div>
     );
   };
 
@@ -263,23 +270,32 @@ export default function Chat() {
       {nav && <div className="chscrim" onClick={() => setNav(false)} />}
       <aside className="chside">
         <div className="chsh"><Ic n="chat" s={18} /><b>{t('Community')}</b>{!connected && <span className="chconn" data-tip={t('Reconnecting…')} />}</div>
-        <div className="chlab">{t('Text channels')}</div>
-        {CHANNELS.map(([k, name]) => (
-          <button key={k} className={`chch ${k === ch ? 'on' : ''} ${unread[k] ? 'unread' : ''}`} onClick={() => { setCh(k); setNav(false); }}>
-            <Ic n="hash" s={17} /><span>{t(name)}</span>{unread[k] ? <em>{unread[k] > 99 ? '99+' : unread[k]}</em> : null}
-          </button>))}
-        <div className="chlab">{t('Explore')}</div>
-        <button className="chch" onClick={() => navigate('/explore')}><Ic n="compass" s={17} /><span>{t('Public projects')}</span></button>
-        <button className="chch" onClick={() => navigate('/explore/people')}><Ic n="trophy" s={17} /><span>{t('Leaderboard')}</span></button>
+        <button className={`chch ${ch === GLOBAL ? 'on' : ''} ${unread[GLOBAL] ? 'unread' : ''}`} onClick={() => { setCh(GLOBAL); setNav(false); }}>
+          <Ic n="globe" s={17} /><span>{t('Global chat')}</span>{unread[GLOBAL] ? <em>{unread[GLOBAL] > 99 ? '99+' : unread[GLOBAL]}</em> : null}
+        </button>
+        <div className="chlab">{t('Private messages')}</div>
+        <div className="chdms">
+          {dms.map((d) => {
+            const u = cards.get(d.peer);
+            return (
+              <button key={d.ch} className={`chch chdm ${d.ch === ch ? 'on' : ''} ${unread[d.ch] ? 'unread' : ''}`} onClick={() => { setCh(d.ch); setNav(false); }}>
+                {u ? <DecoAv c={u} sz={24} presence={presenceOf(u, online)} ring="var(--chside)" /> : <Ic n="user" s={17} />}
+                <span className="chdmt"><b>{u?.name || '…'}</b><small>{d.last.deleted ? t('Message deleted') : `${d.last.author === me.id ? t('You') + ': ' : ''}${d.last.body}`}</small></span>
+                {unread[d.ch] ? <em>{unread[d.ch] > 99 ? '99+' : unread[d.ch]}</em> : null}
+              </button>);
+          })}
+          {peer && !dms.some((d) => d.ch === ch) && <button className="chch chdm on"><Ic n="user" s={17} /><span className="chdmt"><b>{peerCard?.name || '…'}</b><small>{t('New conversation')}</small></span></button>}
+          {!dms.length && !peer && <p className="chdmhint">{t('Open someone in Members and press the message button to write to them privately.')}</p>}
+        </div>
         <span className="sp" />
         <MeBar />
       </aside>
       <section className="chmain">
-        <header className="chhd"><button className="ib chnav" aria-label={t('Channels')} aria-expanded={nav} onClick={() => setNav(!nav)}><Ic n="menu" s={18} /></button><Ic n="hash" s={20} /><h2>{t(chTitle)}</h2><span className="chtopic">{t(chTopic)}</span><span className="sp" />
+        <header className="chhd"><button className="ib chnav" aria-label={t('Channels')} aria-expanded={nav} onClick={() => setNav(!nav)}><Ic n="menu" s={18} /></button>{peerCard ? <DecoAv c={peerCard} sz={24} /> : <Ic n={peer ? 'user' : 'globe'} s={20} />}<h2>{chTitle}</h2><span className="chtopic">{chTopic}</span><span className="sp" />
           <button className={`ib ${showMembers ? 'on' : ''}`} aria-label={t('Members')} data-tip={t('Members')} onClick={() => setShowMembers(!showMembers)}><Ic n="users" s={18} /></button></header>
         <div className="chscroll" ref={scroller} onScroll={onScroll}>
           {!state ? <div className="chload">{[0, 1, 2, 3].map((i) => <div key={i} className="chm"><div className="chmr"><span className="skl" style={{ width: 40, height: 40, borderRadius: '50%' }} /><div style={{ flex: 1 }}><div className="skl" style={{ width: 140, height: 12 }} /><div className="skl" style={{ width: `${40 + i * 12}%`, height: 12, marginTop: 8 }} /></div></div></div>)}</div> : <>
-            {!state.more && <div className="chwelcome"><span className="chwic"><Ic n="hash" s={34} /></span><h1>{t('Welcome to')} #{t(chTitle)}!</h1><p>{t(chTopic)}</p></div>}
+            {!state.more && <div className="chwelcome"><span className="chwic">{peerCard ? <DecoAv c={peerCard} sz={60} /> : <Ic n="globe" s={34} />}</span><h1>{peer ? chTitle : `${t('Welcome to')} ${chTitle}!`}</h1><p>{chTopic}</p></div>}
             {state.more && <div className="chmore"><span className="spin" /></div>}
             {rows}
           </>}
@@ -287,26 +303,20 @@ export default function Chat() {
         <div className="chcomp">
           {(reply || editing) && <div className="chreply">{editing ? <><Ic n="edit" s={14} /><span>{t('Editing message')}</span></> : <><Ic n="reply" s={14} /><span>{t('Replying to')} <b>{cards.get(reply!.author)?.name}</b></span></>}<span className="sp" /><small className="dim">Esc</small><button className="ib sm" aria-label={t('Cancel')} onClick={() => { setReply(null); if (editing) { setEditing(null); setDraft(''); } }}><Ic n="x" s={14} /></button></div>}
           <div className={`chbox ${reply || editing ? 'attached' : ''}`}>
-            <textarea ref={box} rows={1} maxLength={2000} value={draft} placeholder={`${t('Message')} #${t(chTitle)}`} aria-label={t('Message')} onChange={(e) => onDraft(e.target.value)} onKeyDown={keys} />
-            <button className="ib" aria-label={t('Emoji')} onClick={() => setEmo(emo === 'composer' ? null : 'composer')}><Ic n="smile" s={20} /></button>
+            <textarea ref={box} rows={1} maxLength={2000} value={draft} placeholder={peer ? `${t('Message')} @${peerCard?.login || ''}` : `${t('Message')} — ${chTitle}`} aria-label={t('Message')} onChange={(e) => onDraft(e.target.value)} onKeyDown={keys} />
+            <button className="ib" aria-label={t('Emoji')} onClick={() => setEmo(!emo)}><Ic n="smile" s={20} /></button>
             <button className={`chsend ${draft.trim() ? 'ready' : ''}`} aria-label={t('Send')} onClick={() => void send()}><Ic n="send" s={17} /></button>
-            {emo === 'composer' && <EmojiPop list={EMOJI} cls="composer" onPick={(e) => { setDraft((d) => d + e); box.current?.focus(); }} close={() => setEmo(null)} />}
+            {emo && <EmojiPop list={EMOJI} cls="composer" onPick={(e) => { setDraft((d) => d + e); box.current?.focus(); }} close={() => setEmo(false)} />}
           </div>
           <div className="chtyping">{typers.length > 0 && <><span className="dots"><i /><i /><i /></span><b>{typers.slice(0, 3).join(', ')}</b> {t(typers.length === 1 ? 'is typing…' : 'are typing…')}</>}
             {draft.length > 1800 && <span className="sp" />}{draft.length > 1800 && <small className={draft.length >= 2000 ? 'err' : 'dim'}>{2000 - draft.length}</small>}</div>
         </div>
       </section>
       {showMembers && <aside className="chmembers">
-        <div className="chtabs" role="tablist">
-          <button role="tab" aria-selected={side === 'members'} className={side === 'members' ? 'on' : ''} onClick={() => setSide('members')}><Ic n="users" s={14} />{t('Members')}</button>
-          <button role="tab" aria-selected={side === 'feed'} className={side === 'feed' ? 'on' : ''} onClick={() => { setSide('feed'); setFeedNew(false); }}><Ic n="rocket" s={14} />{t('Live feed')}{feedNew && side !== 'feed' && <em />}</button>
-        </div>
-        {side === 'feed' ? <Feed /> : <>
-          <div className="chlab">{t('Online')} — {on.length}</div>
-          {on.map(memberRow)}
-          {off.length > 0 && <div className="chlab">{t('Offline')} — {off.length}</div>}
-          {off.map(memberRow)}
-        </>}
+        <div className="chlab">{t('Online')} — {on.length}</div>
+        {on.map(memberRow)}
+        {off.length > 0 && <div className="chlab">{t('Offline')} — {off.length}</div>}
+        {off.map(memberRow)}
       </aside>}
     </div>
   );
