@@ -278,3 +278,23 @@ def test_guardian_alert_is_html_and_escaped():
     from itc_host.telegram import format_alert
     t = format_alert("srv", "crit", "Disk <90%>", "a & b")
     assert t.startswith("🔴 <b>Disk &lt;90%&gt;</b>") and "<blockquote>a &amp; b</blockquote>" in t and "<i>srv</i>" in t
+
+
+def test_domain_limit_alert_reaches_only_the_owner_and_super_admins(tmp_path):
+    async def go():
+        b = FakeBot(tmp_path)
+        SUPER, ADMIN = 50, 51
+        b.people.add_admin(SUPER, "sup", "Super", "", "boss", level="super")
+        b.people.add_admin(ADMIN, "adm", "Admin", "", "boss", level="admin", perms=[])
+        roles = {OWNER: "admin", SUPER: "admin", ADMIN: "admin", DEV: "developer"}
+        b.role_of = roles.get
+        for g, chat in ((OWNER, 1), (DEV, 2), (SUPER, 3), (ADMIN, 4)):
+            b.links.link(g, chat, str(g))
+        b.events = {"events": [{"id": 1, "severity": "info", "title": "old"}]}
+        await b._forward_events()
+        b.events = {"events": [{"id": 2, "kind": "problem", "severity": "warn", "check_id": "domains:limit",
+                                "title": "O'z domenlari 75 taga yetdi (100 tadan)", "detail": "Cloudflare 100 tagacha bepul"}]}
+        await b._forward_events()
+        got = {chat for chat, text in b.sent if "75 taga" in text}
+        assert got == {1, 3}
+    asyncio.run(go())

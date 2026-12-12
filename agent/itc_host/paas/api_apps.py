@@ -158,6 +158,7 @@ def _validate_settings(b: dict[str, Any], partial: bool = False) -> dict[str, An
 
 
 AUTODEPLOY_EVERY_S = 60  # git ls-remote per app: cheap; a push shows up within a minute
+DOMAINS_LIMIT_CHECK = "domains:limit"  # the event the super admins hear about when own domains near the free limit
 STATS_TTL_S = 10.0  # CPU/RAM per container in the app list: one `docker stats` per 10 s for everyone
 HOOKED_POLL_S = 600  # an app whose webhook works is polled every 10 min instead of every minute
 _polled: dict[str, float] = {}
@@ -767,6 +768,12 @@ def register(api: Any, state: Any) -> None:
         if not res.get("existing"):
             db.add_event("action", "info", f"Domen ulandi: {res['domain']['host']} → {a['name']}",
                          "DNS: CNAME → " + str(res["domain"].get("target") or ""), check_id=f"app:{a['name']}", actor=p.user)
+        if res.get("warn"):  # once per crossing; the bot sends it to the super admins
+            n, top = int(res.get("total") or 0), int(res.get("max") or 0)
+            db.add_event("problem", "warn", f"O'z domenlari {n} taga yetdi ({top} tadan)",
+                         f"Serverda {n} ta o'z domeni ulangan. Cloudflare {top} tagacha bepul; undan keyin har biri "
+                         f"oyiga pul turadi, panel esa {top} tadan ortig'ini ulamaydi. Keraksiz domenlarni loyihalarning "
+                         "Domenlar bo'limidan o'chirish mumkin.", check_id=DOMAINS_LIMIT_CHECK, actor="tunnel")
         return res
 
     @api.route("POST", "/v1/apps/{name}/domains/check", role="developer")
