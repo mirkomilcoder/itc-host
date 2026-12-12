@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import pwd
+import select
 import signal
 import struct
 import subprocess
@@ -33,32 +34,53 @@ def _set_size(fd: int, cols: int, rows: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    """Write everything (a big paste) to the non-blocking pty; wait briefly when the shell is not reading."""
+    view = memoryview(data)
+    while view:
+        try:
+            view = view[os.write(fd, view):]
+        except BlockingIOError:
+            select.select([], [fd], [], 1)
+
+
 async def run_terminal(ws, who: str, argv: list[str] | None = None) -> None:
     """Bridge one aiohttp WebSocketResponse to a fresh shell. Returns when either side closes."""
     global _active
     if _active >= MAX_SESSIONS:
         await ws.close(code=4429, message=b"too many terminals")
         return
-    _active += 1
     pw = pwd.getpwuid(os.getuid())
-    master, slave = os.openpty()
-    _set_size(master, 120, 32)
     env = {
         "HOME": pw.pw_dir, "USER": pw.pw_name, "LOGNAME": pw.pw_name, "SHELL": pw.pw_shell or "/bin/bash",
         "TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": os.environ.get("LANG", "C.UTF-8"),
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     }
-    proc = subprocess.Popen(
-        argv or [pw.pw_shell or "/bin/bash", "-l"], stdin=slave, stdout=slave, stderr=slave,
-        cwd=pw.pw_dir, env=env, start_new_session=True, close_fds=True,
-    )
-    os.close(slave)
+    master, slave = os.openpty()
+    try:
+        _set_size(master, 120, 32)
+        proc = subprocess.Popen(
+            argv or [pw.pw_shell or "/bin/bash", "-l"], stdin=slave, stdout=slave, stderr=slave,
+            cwd=pw.pw_dir, env=env, start_new_session=True, close_fds=True,
+        )
+    except OSError:
+        os.close(master)
+        log.exception("terminal for %s could not start", who)
+        await ws.close(code=1011, message=b"shell failed to start")
+        return
+    finally:
+        os.close(slave)
+    _active += 1
     os.set_blocking(master, False)
     log.info("terminal opened by %s (pid %s)", who, proc.pid)
     loop = asyncio.get_running_loop()
-    out_q: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=256)
+    # bounded: when the browser is slower than the shell, stop reading the pty (the shell then waits)
+    # instead of dropping output — dropped bytes break escape sequences and garble the screen
+    out_q: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=64)
+    reading = True
 
     def on_readable() -> None:
+        nonlocal reading
         try:
             data = os.read(master, 65536)
         except BlockingIOError:
@@ -67,16 +89,23 @@ async def run_terminal(ws, who: str, argv: list[str] | None = None) -> None:
             data = b""
         if not data:
             loop.remove_reader(master)
+            reading = False
             out_q.put_nowait(None)
             return
-        if not out_q.full():
-            out_q.put_nowait(data)
+        out_q.put_nowait(data)
+        if out_q.full():
+            loop.remove_reader(master)
+            reading = False
 
     loop.add_reader(master, on_readable)
 
     async def pump_out() -> None:
+        nonlocal reading
         while (chunk := await out_q.get()) is not None:
             await ws.send_bytes(chunk)
+            if not reading and out_q.qsize() < out_q.maxsize // 2:
+                reading = True
+                loop.add_reader(master, on_readable)
         await ws.close()
 
     pump = asyncio.create_task(pump_out())
@@ -94,10 +123,18 @@ async def run_terminal(ws, who: str, argv: list[str] | None = None) -> None:
                 m = json.loads(msg.data)
             except ValueError:
                 continue
+            if not isinstance(m, dict):
+                continue
             if m.get("t") == "i" and isinstance(m.get("d"), str):
-                os.write(master, m["d"].encode())
+                try:
+                    await loop.run_in_executor(None, _write_all, master, m["d"].encode())
+                except OSError:  # the shell has exited
+                    break
             elif m.get("t") == "r":
-                _set_size(master, m.get("c", 120), m.get("r", 32))
+                try:
+                    _set_size(master, m.get("c", 120), m.get("r", 32))
+                except (TypeError, ValueError, OSError):
+                    continue
     finally:
         _active -= 1
         pump.cancel()
@@ -116,5 +153,6 @@ async def run_terminal(ws, who: str, argv: list[str] | None = None) -> None:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+            await asyncio.to_thread(proc.wait)  # reap it: no zombie per closed terminal
         os.close(master)
         log.info("terminal closed by %s", who)

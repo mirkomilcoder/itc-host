@@ -58,3 +58,13 @@
 .cx.adm .notice.warn{background:var(--warns);color:var(--warn)}.cx.adm .notice.err{background:var(--errs);color:var(--err)}.cx.adm .notice.ok{background:var(--oks);color:var(--ok)}
 @media (max-width:760px){.cx .alog .ln{grid-template-columns:110px 48px minmax(0,1fr)}.cx .alog .ln>span:nth-child(3){display:none}}
 .cx .lg.lgin{display:flex;flex-direction:column;gap:16px;grid-template-columns:none;width:100%;position:static;inset:auto;min-height:0;background:transparent;border-radius:12px}
+/* Phones: the project top bar shrinks instead of widening the page; the project's pages stay reachable as a bottom bar */
+@media (max-width:900px){
+ .cx .ptop{gap:4px;padding:0 10px;min-width:0;overflow:hidden}.cx .ptop>*{min-width:0;flex-shrink:1}.cx .ptop .vsep{display:none}
+ .cx .ptop .pdd{max-width:42vw;overflow:hidden;white-space:nowrap}
+ .cx:not(.ui-dock):not(.ui-orbit) .rail{display:flex;position:fixed;left:0;right:0;bottom:0;top:auto;z-index:30;flex-direction:row;justify-content:space-around;gap:0;height:60px;padding:0 4px env(safe-area-inset-bottom);background:var(--bg);border-top:1px solid var(--line)}
+ .cx.ui-dock .rail,.cx.ui-orbit .rail{display:flex}
+ .cx .rail button{width:44px;height:44px}.cx .rail .rind{display:none}.cx .rail .bot{margin:0}
+ .cx:not(.ui-dock):not(.ui-orbit) .pbody{padding-bottom:60px}
+ .cx .phsearch{width:100%!important;order:3}
+}

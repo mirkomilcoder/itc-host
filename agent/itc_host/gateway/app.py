@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import html
 import ipaddress
 import json
 import secrets
@@ -124,10 +125,21 @@ def client_ip(req: web.Request) -> str:
     return ip
 
 
+_background: set[asyncio.Task] = set()
+
+
+def spawn(coro) -> asyncio.Task:
+    """Fire-and-forget (Telegram notices): keep a reference so the task is not garbage-collected mid-run."""
+    task = asyncio.create_task(coro)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+    return task
+
+
 def html_redirect(to: str) -> web.Response:
     """Navigate with a same-site meta refresh so the SameSite=Strict cookie is sent on the next request."""
     body = (
-        '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' + to + '">'
+        '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' + html.escape(to) + '">'
         '<title>ITC-HOST</title><body style="background:#0B0916"></body>'
     )
     return web.Response(text=body, content_type="text/html", headers={"Cache-Control": "no-store"})
@@ -593,7 +605,7 @@ async def api_me_github_disconnect(req: web.Request) -> web.Response:
 def notify_login(req: web.Request, gh_id: int, ip: str) -> None:
     ua = req.headers.get("User-Agent", "")
     dev = "telefon" if any(k in ua for k in ("iPhone", "Android", "Mobile")) else "kompyuter"
-    asyncio.create_task(req.app[K_BOT].notify_login(gh_id, f"{dev}, IP {ip}, {req[K_SITE].origin}"))
+    spawn(req.app[K_BOT].notify_login(gh_id, f"{dev}, IP {ip}, {req[K_SITE].origin}"))
 
 
 async def auth_telegram_webapp(req: web.Request) -> web.Response:
@@ -907,8 +919,10 @@ async def api_cron_run(req: web.Request) -> web.Response:
     if job["running"]:
         raise jerr(web.HTTPConflict, "running")
     audit(req, "cron.run", job["app"], job["name"])
+    tasks = req.app[K_TASKS]
     t = asyncio.create_task(req.app[K_CRON].run(job["id"], cron_runner, req.app[K_BOT].notify_cron))
-    req.app[K_TASKS].append(t)
+    tasks.append(t)  # cancelled on shutdown; dropped from the list once done (it grew with every manual run)
+    t.add_done_callback(lambda done: tasks.remove(done) if done in tasks else None)
     await asyncio.sleep(0.2)
     return web.json_response({"job": req.app[K_CRON].get(job["id"])})
 
@@ -1257,7 +1271,7 @@ async def api_mcp(req: web.Request) -> web.StreamResponse:
         if req.app[K_TOKENS].connected(tok["id"], ip, client):
             # a sign-in like any other: in the login history and, for its owner, on Telegram — marked "MCP"
             req.app[K_PEOPLE].log(tok["gh_id"], login, "login.mcp", f"{role} · MCP · {client}", tok["name"][:80], ip=ip)
-            asyncio.create_task(req.app[K_BOT].notify_login(tok["gh_id"], f"{client}, token «{tok['name']}», IP {ip}", mcp=True))
+            spawn(req.app[K_BOT].notify_login(tok["gh_id"], f"{client}, token «{tok['name']}», IP {ip}", mcp=True))
         return _rpc(mid, {
             "protocolVersion": want if want in MCP_VERSIONS else MCP_VERSIONS[0],
             "capabilities": {"tools": {"listChanged": False}},
@@ -1615,7 +1629,7 @@ def may_manage(req: web.Request, level: str) -> None:
 
 
 def room_for(req: web.Request, level: str) -> None:
-    cfg, people = req.app[K_CFG], req.app[K_PEOPLE]
+    people = req.app[K_PEOPLE]
     if level == "super" and len(people.admins("super")) >= MAX_EXTRA_SUPERS:
         raise jerr(web.HTTPConflict, "admins_full")
     if level == "admin" and len(people.admins("admin")) >= MAX_STAFF_ADMINS:
@@ -2347,7 +2361,7 @@ async def api_terminal_unlock(req: web.Request) -> web.Response:
     pw = None
     audit(req, "terminal.unlock", "owner", ok=bool(ok))
     where = f"IP {client_ip(req)}, {req[K_SITE].origin}"
-    asyncio.create_task(req.app[K_BOT].notify_terminal(s.gh_id, where, bool(ok)))
+    spawn(req.app[K_BOT].notify_terminal(s.gh_id, where, bool(ok)))
     if not ok:
         raise jerr(web.HTTPForbidden, "password")
     return web.json_response({"ticket": req.app[K_TERM_TICKETS].issue(_term_key(s))}, headers={"Cache-Control": "no-store"})

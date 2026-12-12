@@ -438,7 +438,7 @@ class Bot:
             user = json.loads(pairs.get("user", "{}"))
         except ValueError:
             raise ValueError("bad")
-        if not 0 <= age + 60 < WEBAPP_TTL or not isinstance(user.get("id"), int):
+        if not 0 <= age + 60 < WEBAPP_TTL or not isinstance(user, dict) or not isinstance(user.get("id"), int):
             raise ValueError("expired")
         now = time.monotonic()
         self.used = {h: t for h, t in self.used.items() if t > now}
