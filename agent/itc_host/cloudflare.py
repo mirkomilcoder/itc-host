@@ -17,6 +17,8 @@ Token permissions needed. Either kind of token works:
     Account · Access: Apps and Policies · Edit
     Account · Access: Organizations, Identity Providers, and Groups · Read
     Zone · DNS · Edit   and   Zone · Zone · Read   (for the hosting domain)
+    Optional, for Metrika (each project's traffic, read with the GraphQL Analytics API):
+    Zone · Analytics · Read   (all zones, or the projects' domain and the SaaS zone)
     Optional, for the outage alert (a Worker that watches the panel from outside):
     Account · Workers Scripts · Edit   and   Account · Workers KV Storage · Edit
 

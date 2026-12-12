@@ -159,6 +159,8 @@ def _validate_settings(b: dict[str, Any], partial: bool = False) -> dict[str, An
 
 AUTODEPLOY_EVERY_S = 60  # git ls-remote per app: cheap; a push shows up within a minute
 DOMAINS_LIMIT_CHECK = "domains:limit"  # the event the super admins hear about when own domains near the free limit
+METRICS_RANGES = ("6h", "24h", "7d", "30d")
+METRICS_TTL_S = 60.0  # Cloudflare's analytics lag a minute anyway; one query per project and range a minute
 STATS_TTL_S = 10.0  # CPU/RAM per container in the app list: one `docker stats` per 10 s for everyone
 HOOKED_POLL_S = 600  # an app whose webhook works is polled every 10 min instead of every minute
 _polled: dict[str, float] = {}
@@ -789,6 +791,75 @@ def register(api: Any, state: Any) -> None:
         res = await h("tunnel.custom", {"op": "remove", "app": a["name"], "host": host}, timeout=180)
         db.add_event("action", "info", f"Domen uzildi: {res['removed']} ({a['name']})", check_id=f"app:{a['name']}", actor=p.user)
         return res
+
+    # ---- Metrika: the project's traffic from Cloudflare analytics (counted by its own hostnames only)
+
+    metrics_cache: dict[tuple[str, str], tuple[float, Any]] = {}
+
+    @api.route("GET", "/v1/apps/{name}/traffic")
+    async def traffic(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        a = get_app(q["name"], p)
+        rng = q.get("range") or "24h"
+        if rng not in METRICS_RANGES:
+            raise HttpError(400, "vaqt oralig'i: " + ", ".join(METRICS_RANGES))
+        key = (a["name"], rng)
+        hit = metrics_cache.get(key)
+        if hit and time.time() - hit[0] < METRICS_TTL_S and q.get("fresh") != "1":
+            return hit[1]
+        res = await h("tunnel.analytics", {"app": a["name"], "range": rng}, timeout=90)
+        if len(metrics_cache) > 500:
+            metrics_cache.clear()
+        metrics_cache[key] = (time.time(), res)
+        return res
+
+    # ---- Google Search: the ownership file the router serves, and a readiness check
+
+    def seo_host(a: dict[str, Any]) -> str:
+        from .. import cloudflare
+        st = cloudflare.load_state()
+        dom = cloudflare.apps_domain(st)
+        if not dom:
+            raise HttpError(400, "server hali domenga ulanmagan")
+        active = {x for x, c in (st.get("custom") or {}).items() if c.get("app") == a["name"] and c.get("status") == "active"}
+        hosts = cloudflare.app_hosts(a["name"], dom, st)
+        pending = set(cloudflare.custom_of(a["name"], st)) - active
+        return next((x for x in hosts[1:] if x not in pending), hosts[0])  # their own domain when it works
+
+    @api.route("GET", "/v1/apps/{name}/seo")
+    async def seo_get(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        a = get_app(q["name"], p)
+        files = (await h("app.seo", {"app": a["name"], "op": "get"}, timeout=30)).get("google") or []
+        host = seo_host(a)
+        return {"google": files, "host": host, "url": f"https://{host}/", "live": a.get("status") == "running"}
+
+    @api.route("POST", "/v1/apps/{name}/seo", role="developer")
+    async def seo_set(p: Peer, q: dict[str, str], b: Any) -> Any:
+        from . import seo
+        a = get_app(q["name"], p)
+        b = b if isinstance(b, dict) else {}
+        cur = (await h("app.seo", {"app": a["name"], "op": "get"}, timeout=30)).get("google") or []
+        if "remove" in b:
+            files = [f for f in cur if f != str(b.get("remove"))]
+        else:
+            try:
+                code = seo.parse_code(b.get("code"))
+            except seo.CodeError as e:
+                raise HttpError(400, str(e))
+            files = [*cur, code] if code not in cur else cur
+        res = await h("app.seo", {"app": a["name"], "op": "set", "google": files}, timeout=60)
+        if files != cur:
+            what = "qo'shildi" if len(files) > len(cur) else "olib tashlandi"
+            db.add_event("action", "info", f"Google tasdiqlash fayli {what}: {a['name']}",
+                         check_id=f"app:{a['name']}", actor=p.user)
+        return res
+
+    @api.route("POST", "/v1/apps/{name}/seo/check", role="developer")
+    async def seo_check(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        from . import seo
+        a = get_app(q["name"], p)
+        files = (await h("app.seo", {"app": a["name"], "op": "get"}, timeout=30)).get("google") or []
+        host = seo_host(a)
+        return await loop_call(lambda: seo.check(host, files))
 
     @api.route("POST", "/v1/apps/{name}/delete", role="admin")
     async def delete(p: Peer, q: dict[str, str], b: Any) -> Any:

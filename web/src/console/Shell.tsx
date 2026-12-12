@@ -28,7 +28,7 @@ function NavSection({ children }: { children: ReactNode }) {
   return <div className="dsec" ref={ref}><span className="dind" style={{ top: top ?? 0, opacity: top == null ? 0 : 1 }} />{children}</div>;
 }
 
-const KEYS: Record<string, string> = { chat: 'h', projects: 'p', templates: 't', activity: 'a', usage: 'u', team: 'm', databases: 'd', volumes: 'v', domains: 'o', crons: 'c' };
+const KEYS: Record<string, string> = { chat: 'h', projects: 'p', templates: 't', activity: 'a', usage: 'u', metrics: 'm', databases: 'd', volumes: 'v', domains: 'o', crons: 'c' };
 
 export function Sidebar({ view }: { view: View }) {
   const t = useT();
@@ -49,7 +49,7 @@ export function Sidebar({ view }: { view: View }) {
       </button>
       <NavSection>{dn('projects', 'Projects', 'grid')}{dn('templates', 'Templates', 'layers')}</NavSection>
       <NavSection>{dn('chat', 'Chat', 'chat')}</NavSection>
-      <NavSection>{dn('activity', 'Activity', 'activity')}{dn('usage', 'Usage', 'chart')}{dn('team', 'People', 'users')}</NavSection>
+      <NavSection>{dn('activity', 'Activity', 'activity')}{dn('usage', 'Usage', 'gauge')}{dn('metrics', 'Analytics', 'chart')}</NavSection>
       <NavSection>{dn('databases', 'Databases', 'db')}{dn('volumes', 'Volumes', 'disk')}{dn('domains', 'Domains', 'globe')}{dn('crons', 'Cron jobs', 'clock')}</NavSection>
       {u.role === 'admin' && (
         <button className="dadm" title="Admin paneliga" onClick={() => navigate('/admin')}>

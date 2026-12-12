@@ -33,7 +33,7 @@ export function shortcutsSheet() {
 }
 
 const NAV: [View, string, string, string?][] = [['chat', 'Chat', 'chat', 'G H'], ['projects', 'Projects', 'grid', 'G P'], ['templates', 'Templates', 'layers', 'G T'], ['activity', 'Activity', 'activity', 'G A'], ['usage', 'Usage', 'chart', 'G U'],
-  ['team', 'People', 'users', 'G M'], ['databases', 'Databases', 'db', 'G D'], ['volumes', 'Volumes', 'disk', 'G V'], ['domains', 'Domains', 'globe', 'G O'], ['crons', 'Cron jobs', 'clock', 'G C'], ['account', 'Account settings', 'gear', 'G S']];
+  ['metrics', 'Analytics', 'chart', 'G M'], ['databases', 'Databases', 'db', 'G D'], ['volumes', 'Volumes', 'disk', 'G V'], ['domains', 'Domains', 'globe', 'G O'], ['crons', 'Cron jobs', 'clock', 'G C'], ['account', 'Account settings', 'gear', 'G S']];
 
 export function Palette({ onNew }: { onNew: () => void }) {
   const open = paletteOpen.use();

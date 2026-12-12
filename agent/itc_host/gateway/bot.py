@@ -746,6 +746,26 @@ class Bot:
         staff = self.people.staff(gh_id)
         return staff is None or staff[0] == "super"
 
+    def _super_chats(self) -> list[int]:
+        return [c for g, c in self.links.all().items() if self.role_of(g) == "admin" and self._is_super(g)]
+
+    async def notify_help(self, r: dict) -> int:
+        """A user's «admin qilsin» request goes to every super admin linked to the bot; how many chats got it."""
+        if not self._active():
+            return 0
+        who = r.get("name") or r.get("login") or "?"
+        text = (f"🙋 <b>Yordam so'rovi</b> · #{e(r.get('id'))}\n"
+                f"<b>{e(r.get('topic_title') or r.get('topic'))}</b> — loyiha <code>{e(r.get('app'))}</code>\n"
+                f"Kim: {e(who)} (@{e(r.get('login'))})")
+        if r.get("text"):
+            text += f"\n\n{e(r['text'])}"
+        url = self.panel_url()
+        buttons = [[{"text": "So'rovlarni ochish", "url": url.rstrip("/") + "/admin/help"}]] if url.startswith("https://") else None
+        chats = self._super_chats()
+        for c in chats:
+            await self.send(c, text, buttons)
+        return len(chats)
+
     def _admin_chats(self) -> list[int]:
         return [c for g, c in self.links.all().items() if self.role_of(g) == "admin"]
 
