@@ -203,10 +203,11 @@ DIGEST_AT = 4  # more notes than this for one chat in one pass become a single s
 class Note:
     """One Telegram notice made from a panel event."""
 
-    __slots__ = ("level", "pref", "head", "app", "detail")
+    __slots__ = ("level", "pref", "head", "app", "detail", "supers")
 
-    def __init__(self, level: str, pref: str, head: str, app: str = "", detail: str = ""):
+    def __init__(self, level: str, pref: str, head: str, app: str = "", detail: str = "", supers: bool = False):
         self.level, self.pref, self.head, self.app, self.detail = level, pref, head, app, detail
+        self.supers = supers  # only for the owner and the super admins (e.g. Cloudflare limits that cost money)
 
     def html(self) -> str:
         text = f"{SEV_ICON.get(self.level, '•')} <b>{e(self.head)}</b>"
@@ -231,9 +232,14 @@ APP_NOTES: list[tuple[str, str, str, str]] = [
 ]
 
 
+DOMAINS_LIMIT = "domains:limit"  # paas.api_apps: owners' own domains reached the warning mark
+
+
 def classify(ev: dict) -> Note | None:
     title, detail, sev = str(ev.get("title") or ""), str(ev.get("detail") or ""), ev.get("severity", "info")
     cid = str(ev.get("check_id") or "")
+    if cid == DOMAINS_LIMIT:
+        return Note("warn", "alerts", title, detail=detail, supers=True)
     if cid.startswith("app:"):
         for prefix, level, pref, head in APP_NOTES:
             if title.startswith(prefix):
@@ -735,6 +741,11 @@ class Bot:
                 log.exception("event forwarding failed")
             await asyncio.sleep(20)
 
+    def _is_super(self, gh_id: int) -> bool:
+        """The owner (staff through gateway.env, not in the admins table) or a super admin."""
+        staff = self.people.staff(gh_id)
+        return staff is None or staff[0] == "super"
+
     def _admin_chats(self) -> list[int]:
         return [c for g, c in self.links.all().items() if self.role_of(g) == "admin"]
 
@@ -785,6 +796,8 @@ class Bot:
                 who = {g for g in links if self.role_of(g) and self.people.role_in(note.app, g) is not None}
                 if note.level == "crit" and note.pref == "alerts":
                     who |= admins
+            elif note.supers:
+                who = {g for g in admins if self._is_super(g)}
             else:
                 who = set(admins)  # server health is for admins only
             for g in who:

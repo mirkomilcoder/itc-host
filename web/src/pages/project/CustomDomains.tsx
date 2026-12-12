@@ -11,7 +11,11 @@ export interface CustomDomain {
   host: string; status: 'active' | 'pending' | 'failed'; ssl: string; target: string; error: string;
   txt?: { name: string; value: string } | null; added?: number; checked?: number; apex: boolean;
 }
-interface List { domains: CustomDomain[]; target: string; configured: boolean; per_app: number }
+interface List {
+  domains: CustomDomain[]; target: string; configured: boolean; per_app: number;
+  // the whole server's own domains (Cloudflare's free 100) and Cloudflare's fallback origin, once it is set
+  total?: number; max?: number; fallback?: string; fallback_error?: string;
+}
 
 const TONE = { active: 'ok', pending: 'warn', failed: 'bad' } as const;
 const LABEL = { active: 'Faol — HTTPS bilan', pending: 'DNS kutilmoqda', failed: 'Xato' } as const;
@@ -62,6 +66,11 @@ export default function CustomDomains({ c, onList }: { c: ProjectCtx; onList?: (
   const check = (h: string) => run(h, () => post(`${base}/check`, { host: h }));
   const remove = (h: string) => run(h, () => post(`${base}/remove`, { host: h }));
   const canCheck = c.isOwner || c.canDeploy;
+  const full = !!list && !!list.max && (list.total ?? 0) >= list.max;
+  const blocked = !list || list.domains.length >= list.per_app || full;
+  // Cloudflare's shared entry point for own domains (the fallback origin): set by the panel with the first domain
+  const fb = list?.fallback ?? '';
+  const fbWait = !!fb && fb !== 'active' && !!list?.domains.some((d) => d.status === 'pending');
 
   return (
     <Block title="O'z domeningiz" sub="Loyihangizni www.mijoz.uz kabi o'z domeningizda oching. Domen qayerda ro'yxatdan o'tgan bo'lishidan qat'i nazar, bitta CNAME yozuvi yetarli — SSL sertifikat avtomatik chiqariladi va yangilanadi.">
@@ -72,12 +81,17 @@ export default function CustomDomains({ c, onList }: { c: ProjectCtx; onList?: (
           {c.isOwner && (
             <form className="inline" style={{ gap: 8, flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); if (host.trim()) void add(); }}>
               <input className="input input-sm mono" aria-label="Domen" placeholder="www.mijoz.uz" value={host} spellCheck={false} autoCapitalize="off"
-                onChange={(e) => setHost(e.target.value)} style={{ flex: '1 1 220px', maxWidth: 340 }} disabled={busy === 'add' || list.domains.length >= list.per_app} />
-              <button className="btn btn-sm btn-primary" disabled={!host.trim() || !!busy || list.domains.length >= list.per_app}><Plus size={15} />{busy === 'add' ? 'Ulanmoqda…' : 'Domen ulash'}</button>
-              <span className="hint">Bitta loyihaga {list.per_app} tagacha domen.</span>
+                onChange={(e) => setHost(e.target.value)} style={{ flex: '1 1 220px', maxWidth: 340 }} disabled={busy === 'add' || blocked} />
+              <button className="btn btn-sm btn-primary" disabled={!host.trim() || !!busy || blocked}><Plus size={15} />{busy === 'add' ? 'Ulanmoqda…' : 'Domen ulash'}</button>
+              <span className="hint">{full ? `Serverdagi o'z domenlari chegarasi (${list.max} ta) to'lgan — administratorga yozing.` : `Bitta loyihaga ${list.per_app} tagacha domen.`}</span>
             </form>
           )}
           {err && <div className="notice notice-bad">{err}</div>}
+          {fbWait && (fb === 'error' || list.fallback_error ? (
+            <div className="notice notice-bad">Cloudflare umumiy kirish nuqtasini (Fallback Origin) ishga tushira olmadi{list.fallback_error ? `: ${list.fallback_error}` : ''}. Administratorga yozing.</div>
+          ) : (
+            <div className="notice notice-warn">Cloudflare umumiy kirish nuqtasini (Fallback Origin) hali tayyorlayapti. Odatda bir necha daqiqa oladi; tayyor bo'lgach domen o'zi tasdiqlanadi.</div>
+          ))}
           {!list.domains.length ? (
             <p className="dim" style={{ margin: 0 }}>{c.isOwner ? "Hali domen ulanmagan. Domen nomini yozib «Domen ulash»ni bosing." : "Hali domen ulanmagan. Domenni loyiha egasi ulaydi."}</p>
           ) : list.domains.map((d) => (

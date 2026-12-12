@@ -523,7 +523,7 @@ def sync(requester: Requester | None = None) -> dict[str, Any]:
     ingress = build_ingress(st["domain"], load_routes(), st["team"], st["aud"], st.get("root_app"),
                             protect=st.get("panel_access", True), sites=sites,
                             apps=apps_domain(st), hooks=hooks_host(st),
-                            custom_target=custom_target(st) if st.get("custom") else "")
+                            custom_target=custom_target(st) if st.get("custom") or st.get("custom_fallback") else "")
     cf.put_ingress(st["account_id"], st["tunnel_id"], ingress)
     hosts = hosts_of(ingress)
     dns = cf.sync_dns(st["zone_id"], st["tunnel_id"], hosts, st["domain"])
@@ -663,6 +663,7 @@ def forget_app(app: str, requester: Requester | None = None) -> None:
         except (CFError, OSError):
             pass
         st["custom"] = {h: c for h, c in st["custom"].items() if h not in mine}
+        _crossed(st)
     st["aliases"] = {k: v for k, v in (st.get("aliases") or {}).items() if k != app}
     if st.get("root_app") == app:
         st["root_app"] = None
@@ -1095,13 +1096,16 @@ def check_zone(zid: str, requester: Requester | None = None) -> dict[str, Any]:
 #   2. the owner adds  CNAME  shop.uz → cname.<apps_domain>  at their DNS provider;
 #   3. Cloudflare checks the CNAME (that is the proof of ownership: only the domain's owner can add it),
 #      issues the HTTPS certificate and starts sending the traffic through our tunnel.
-# cname.<apps_domain> is a proxied record → the tunnel, and also the zone's SaaS fallback origin.
+# cname.<apps_domain> is a proxied record → the tunnel, and also the zone's SaaS fallback origin: the panel
+# publishes the record first and then sets it as the fallback origin, with the first domain (nothing to fill in
+# by hand). At CUSTOM_WARN_AT domains the super admins hear once; past CUSTOM_MAX the panel adds none.
 # Until both checks pass nothing reaches the project; a claim nobody completes is dropped after a week,
 # so nobody can hold a domain they do not own. Token permission: Zone · SSL and Certificates · Edit.
 
 CUSTOM_LABEL = "cname"          # cname.<apps_domain>: the CNAME target and the SaaS fallback origin
 CUSTOM_PER_APP = 5
 CUSTOM_MAX = 100                # Cloudflare for SaaS includes 100 custom hostnames for free: never go past it
+CUSTOM_WARN_AT = 75             # the super admins hear once when the server's own domains reach this many
 CUSTOM_PENDING_TTL = 7 * 86400  # an unfinished claim is released after a week
 SSL_FAILED = {"validation_timed_out", "issuance_timed_out", "deleted", "expired", "deactivated"}
 CH_ID_RE = re.compile(r"^[0-9a-f-]{20,64}$")
@@ -1183,16 +1187,71 @@ def _saas(requester: Requester | None) -> tuple[CF, dict[str, Any], str]:
     return CF(_read_secret("api_token"), requester), st, zid
 
 
-def _ensure_fallback(cf: CF, st: dict[str, Any], zid: str) -> None:
-    """cname.<apps_domain> is the zone's fallback origin (once; again if the projects' domain moved)."""
+def _ensure_fallback(cf: CF, st: dict[str, Any], zid: str, requester: Requester | None = None) -> dict[str, Any]:
+    """cname.<apps_domain> becomes the zone's fallback origin (once; again if the projects' domain moved).
+    Cloudflare takes only a proxied record of the zone, so the record → tunnel is published first (sync reads
+    custom_fallback), then the origin is set. It may stay pending for a few minutes: hostnames can still be
+    added meanwhile, they only finish verifying once it is active. Returns the state as saved."""
     target = custom_target(st)
     if st.get("custom_fallback") == target:
+        return st
+    prev = st.get("custom_fallback")
+    save_state({**st, "custom_fallback": target})
+    try:
+        sync(requester=requester)
+        try:
+            r = cf.req("PUT", f"/zones/{zid}/custom_hostnames/fallback_origin", {"origin": target}) or {}
+        except CFError as e:
+            raise _saas_error(e)
+    except Exception:
+        back = load_state()
+        if prev:
+            back["custom_fallback"] = prev
+        else:
+            back.pop("custom_fallback", None)
+        save_state(back)
+        try:  # the record goes again if nothing else needs it
+            sync(requester=requester)
+        except Exception:  # noqa: BLE001
+            pass
+        raise
+    st = load_state()
+    st["custom_fallback_status"] = str((r if isinstance(r, dict) else {}).get("status") or "")
+    save_state(st)
+    return st
+
+
+def _fallback_status(cf: CF, st: dict[str, Any], zid: str) -> None:
+    """Cloudflare's word on the fallback origin (pending_deployment / active / error …), kept for the panel."""
+    if not st.get("custom_fallback") or st.get("custom_fallback_status") == "active":
         return
     try:
-        cf.req("PUT", f"/zones/{zid}/custom_hostnames/fallback_origin", {"origin": target})
-    except CFError as e:
-        raise _saas_error(e)
-    st["custom_fallback"] = target
+        r = cf.req("GET", f"/zones/{zid}/custom_hostnames/fallback_origin", None) or {}
+    except CFError:
+        return
+    if isinstance(r, dict):
+        st["custom_fallback_status"] = str(r.get("status") or "")
+        errs = [str(x) for x in r.get("errors") or [] if x]
+        st["custom_fallback_error"] = errs[0][:200] if errs else ""
+
+
+def _usage(st: dict[str, Any]) -> dict[str, Any]:
+    n = len(st.get("custom") or {})
+    return {"total": n, "max": CUSTOM_MAX, "warn_at": CUSTOM_WARN_AT,
+            "fallback": st.get("custom_fallback_status", "") if st.get("custom_fallback") else "",
+            "fallback_error": st.get("custom_fallback_error", "")}
+
+
+def _crossed(st: dict[str, Any]) -> bool:
+    """True once when the domains reach CUSTOM_WARN_AT; armed again only after they drop below it."""
+    n = len(st.get("custom") or {})
+    if n < CUSTOM_WARN_AT:
+        st.pop("custom_warned", None)
+        return False
+    if st.get("custom_warned"):
+        return False
+    st["custom_warned"] = int(time.time())
+    return True
 
 
 def custom_list(app: str | None = None, refresh: bool = False, requester: Requester | None = None) -> dict[str, Any]:
@@ -1203,6 +1262,7 @@ def custom_list(app: str | None = None, refresh: bool = False, requester: Reques
     released: list[str] = []
     if refresh and st.get("tunnel_id") and any(c.get("status") != "active" for c in custom.values()):
         cf, st, zid = _saas(requester)
+        _fallback_status(cf, st, zid)
         custom = dict(st.get("custom") or {})
         now = time.time()
         for host, c in sorted(custom.items()):
@@ -1219,10 +1279,11 @@ def custom_list(app: str | None = None, refresh: bool = False, requester: Reques
                 except CFError as e:
                     c["error"] = str(_saas_error(e))[:200]
         st["custom"] = custom
+        _crossed(st)
         save_state(st)
     items = [_custom_view(h, c, st) for h, c in sorted(custom.items()) if app is None or c.get("app") == app]
     return {"domains": items, "target": custom_target(st), "configured": bool(st.get("tunnel_id")),
-            "per_app": CUSTOM_PER_APP, "released": released}
+            "per_app": CUSTOM_PER_APP, "released": released, **_usage(st)}
 
 
 def _delete_ch(cf: CF, zid: str, cid: Any) -> None:
@@ -1249,8 +1310,9 @@ def custom_add(app: str, raw_host: Any, by: str = "", requester: Requester | Non
     if len(custom_of(app, st)) >= CUSTOM_PER_APP:
         raise CFError(f"bitta loyihaga ko'pi bilan {CUSTOM_PER_APP} ta domen ulanadi")
     if len(custom) >= CUSTOM_MAX:
-        raise CFError("serverdagi domenlar chegarasiga yetildi — administratorga yozing")
-    _ensure_fallback(cf, st, zid)
+        raise CFError(f"serverdagi o'z domenlari chegarasiga ({CUSTOM_MAX} ta) yetildi — administratorga yozing")
+    st = _ensure_fallback(cf, st, zid, requester)
+    custom = dict(st.get("custom") or {})
     body = {"hostname": host, "ssl": {"method": "http", "type": "dv", "settings": {"min_tls_version": "1.2"}}}
     try:
         r = cf.req("POST", f"/zones/{zid}/custom_hostnames", body) or {}
@@ -1267,6 +1329,7 @@ def custom_add(app: str, raw_host: Any, by: str = "", requester: Requester | Non
     custom[host] = c
     st["custom"] = custom
     prev = load_state()
+    warn = _crossed(st)
     save_state(st)
     try:
         if rehost:
@@ -1276,7 +1339,7 @@ def custom_add(app: str, raw_host: Any, by: str = "", requester: Requester | Non
         save_state({**prev, "custom_fallback": st.get("custom_fallback")})
         _delete_ch(cf, zid, c.get("id"))
         raise
-    return {"domain": _custom_view(host, c, st), "existing": False}
+    return {"domain": _custom_view(host, c, st), "existing": False, "warn": warn, **_usage(st)}
 
 
 def custom_check(app: str, raw_host: Any, requester: Requester | None = None) -> dict[str, Any]:
@@ -1310,6 +1373,7 @@ def custom_remove(app: str, raw_host: Any, requester: Requester | None = None,
     _delete_ch(cf, zid, c.get("id"))
     del custom[host]
     st["custom"] = custom
+    _crossed(st)
     save_state(st)
     if rehost:
         rehost(lambda a: app_hosts(a, apps_domain(st), st))

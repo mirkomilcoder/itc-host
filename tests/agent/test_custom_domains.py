@@ -17,6 +17,7 @@ class SaaS(FakeAPI):
         super().__init__(access=False, **kw)
         self.ch: dict[str, dict] = {}
         self.fallback = None
+        self.fallback_status = "pending_deployment"
         self.saas_on = True
 
     def __call__(self, method, path, body):
@@ -24,8 +25,13 @@ class SaaS(FakeAPI):
             self.calls.append((method, path))
             if not self.saas_on:
                 raise CFError("Cloudflare: 1407: Cloudflare for SaaS is not enabled on this zone")
+            if method == "GET":
+                return {"origin": self.fallback, "status": self.fallback_status} if self.fallback else {}
+            rec = self.dns.get(body["origin"])  # Cloudflare takes only a proxied record of the zone
+            if not rec or not rec.get("proxied"):
+                raise CFError("Cloudflare: 1414: fallback origin must be a proxied DNS record in the zone")
             self.fallback = body["origin"]
-            return {"origin": body["origin"], "status": "pending_deployment"}
+            return {"origin": body["origin"], "status": self.fallback_status}
         if path.startswith("/zones/Z/custom_hostnames"):
             self.calls.append((method, path))
             if method == "POST":
@@ -173,7 +179,7 @@ def test_remove_deletes_at_cloudflare_and_unroutes(saas):
     cfm.custom_remove("shop", "shop.com", requester=saas, rehost=rehoster(None))
     assert not saas.ch and "shop.com" not in json.loads(cfm.ROUTES.read_text())["shop"]["hosts"]
     assert all(r.get("hostname") != "shop.com" for r in saas.ingress)
-    assert "cname.example.uz" not in saas.dns  # no custom domains left: the target record goes too
+    assert "cname.example.uz" in saas.dns  # the fallback origin keeps its record, even with no domains left
 
 
 def test_unfinished_claim_is_released_after_a_week(saas):
@@ -206,3 +212,124 @@ def test_outage_routes_skip_custom_domains(saas):
     st = cfm.load_state()
     hosts = cfm._outage_hosts(st)
     assert "shop.com" not in hosts and "cname.example.uz" not in hosts and "shop.example.uz" in hosts
+
+
+def test_fallback_record_is_published_before_the_fallback_origin_is_set(saas):
+    cfm.custom_add("shop", "www.myshop.com", requester=saas, rehost=rehoster(None))
+    assert saas.dns["cname.example.uz"]["proxied"] is True
+    assert saas.fallback == "cname.example.uz"
+    put = saas.calls.index(("PUT", "/zones/Z/custom_hostnames/fallback_origin"))
+    post = saas.calls.index(("POST", "/zones/Z/custom_hostnames"))
+    assert put < post  # the origin is in place before the first hostname
+    st = cfm.load_state()
+    assert st["custom_fallback"] == "cname.example.uz" and st["custom_fallback_status"] == "pending_deployment"
+
+
+def test_fallback_record_stays_when_the_last_domain_goes(saas):
+    cfm.custom_add("shop", "www.myshop.com", requester=saas, rehost=rehoster(None))
+    cfm.custom_remove("shop", "www.myshop.com", requester=saas, rehost=rehoster(None))
+    assert "cname.example.uz" in saas.dns  # Cloudflare's fallback origin must keep pointing at a live record
+    n = sum(1 for c in saas.calls if c[0] == "PUT" and c[1].endswith("fallback_origin"))
+    cfm.custom_add("blog", "blog.com", requester=saas, rehost=rehoster(None))
+    assert sum(1 for c in saas.calls if c[0] == "PUT" and c[1].endswith("fallback_origin")) == n  # set once
+
+
+def test_pending_fallback_is_shown_until_cloudflare_says_active(saas):
+    cfm.custom_add("shop", "www.myshop.com", requester=saas, rehost=rehoster(None))
+    assert cfm.custom_list("shop", refresh=True, requester=saas)["fallback"] == "pending_deployment"
+    saas.fallback_status = "active"
+    assert cfm.custom_list("shop", refresh=True, requester=saas)["fallback"] == "active"
+
+
+def test_saas_off_leaves_no_fallback_record_behind(saas):
+    saas.saas_on = False
+    with pytest.raises(CFError, match="Custom Hostnames"):
+        cfm.custom_add("shop", "shop.com", requester=saas)
+    st = cfm.load_state()
+    assert "custom_fallback" not in st and "cname.example.uz" not in saas.dns
+
+
+def test_warning_once_when_domains_reach_the_mark_and_again_after_dropping(saas, monkeypatch):
+    monkeypatch.setattr(cfm, "CUSTOM_WARN_AT", 2)
+    add = lambda app, h: cfm.custom_add(app, h, requester=saas, rehost=rehoster(None))  # noqa: E731
+    assert add("shop", "a.com")["warn"] is False
+    r = add("shop", "b.com")
+    assert r["warn"] is True and r["total"] == 2 and r["max"] == cfm.CUSTOM_MAX
+    assert add("blog", "c.com")["warn"] is False  # already told
+    assert add("blog", "c.com").get("warn") is None  # same claim again: nothing new
+    cfm.custom_remove("blog", "c.com", requester=saas, rehost=rehoster(None))
+    assert add("blog", "c.com")["warn"] is False  # still at the mark: no second alert
+    cfm.custom_remove("blog", "c.com", requester=saas, rehost=rehoster(None))
+    cfm.custom_remove("shop", "b.com", requester=saas, rehost=rehoster(None))
+    assert add("shop", "b.com")["warn"] is True  # dropped below and crossed again
+
+
+def test_server_limit_refuses_past_the_free_hostnames(saas, monkeypatch):
+    monkeypatch.setattr(cfm, "CUSTOM_MAX", 2)
+    cfm.custom_add("shop", "a.com", requester=saas, rehost=rehoster(None))
+    cfm.custom_add("blog", "b.com", requester=saas, rehost=rehoster(None))
+    n = len(saas.ch)
+    with pytest.raises(CFError, match="2 ta"):
+        cfm.custom_add("blog", "c.com", requester=saas, rehost=rehoster(None))
+    assert len(saas.ch) == n and cfm.custom_list()["total"] == 2
+
+
+def test_api_records_the_limit_alert_only_when_the_helper_says_so(monkeypatch):
+    import asyncio
+    import sqlite3
+
+    from itc_host import api as api_mod, helper
+    from itc_host.auth import Peer
+    from itc_host.paas import api_apps
+
+    events = []
+
+    class DB:
+        conn = sqlite3.connect(":memory:", check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+
+        @staticmethod
+        def add_event(*a, **k):
+            events.append((a, k))
+
+        @staticmethod
+        def get(_k, default=None):
+            return default
+
+    class State:
+        db = DB()
+        cfg = type("C", (), {"domain": "itc-host.uz", "brand": "ITC"})()
+
+        def snapshot(self):
+            return {}
+
+    replies = []
+    monkeypatch.setattr(helper, "call", lambda verb, args, timeout=0: replies.pop(0) if verb == "tunnel.custom" else {})
+    api = api_mod.build_api(State())
+    State.db.conn.execute("INSERT INTO apps (name, repo, branch, created_by) VALUES ('shop', 'https://github.com/a/b', 'main', 'boss')")
+    admin = Peer(1000, "boss", ("itc-host-admin",), "admin")
+
+    def add(host):
+        async def go():
+            body = json.dumps({"host": host}).encode()
+            reader = asyncio.StreamReader()
+            reader.feed_data(f"POST /v1/apps/shop/domains HTTP/1.1\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+            reader.feed_eof()
+            return await api._dispatch(admin, reader)
+        return asyncio.run(go())
+
+    dom = lambda h: {"host": h, "target": "cname.itc-host.uz"}  # noqa: E731
+    replies.append({"domain": dom("a.com"), "existing": False, "warn": False, "total": 74, "max": 100})
+    add("a.com")
+    replies.append({"domain": dom("b.com"), "existing": False, "warn": True, "total": 75, "max": 100})
+    add("b.com")
+    alerts = [(a, k) for a, k in events if k.get("check_id") == api_apps.DOMAINS_LIMIT_CHECK]
+    assert len(alerts) == 1
+    (kind, sev, title, detail), _k = alerts[0]
+    assert (kind, sev) == ("problem", "warn") and "75" in title and "100" in detail
+
+
+def test_bot_and_api_agree_on_the_alert_id():
+    from itc_host.gateway import bot
+    from itc_host.paas import api_apps
+    assert bot.DOMAINS_LIMIT == api_apps.DOMAINS_LIMIT_CHECK
