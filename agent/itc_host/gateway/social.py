@@ -32,13 +32,18 @@ DECORATIONS = {"none": 1, "ring": 2, "pulse": 3, "neon": 3, "orbit": 4, "bloom":
                "aurora": 5, "crown": 6, "hologram": 6, "thunder": 6, "galaxy": 7}
 NAME_FX = {"none": 1, "gradient": 3, "toon": 3, "pop": 4, "glow": 5, "chrome": 5, "rainbow": 6}
 # full-card effects shown when someone opens the profile (Discord calls these profile effects)
-EFFECTS = {"none": 1, "sparkles": 3, "snow": 3, "fireflies": 4, "butterflies": 4, "sakura": 5, "hearts": 5, "koi": 5,
+EFFECTS = {"none": 1, "rain": 1, "neonrain": 1, "sparkles": 3, "snow": 3, "fireflies": 4, "butterflies": 4, "sakura": 5, "hearts": 5, "koi": 5,
            "crystals": 5, "confetti": 6, "embers": 6, "aurora": 6, "storm": 6, "kitty": 6, "warp": 7, "astronaut": 7,
            "phoenix": 7, "starfall": 7}
+# What a profile can still change: the banner (art or an uploaded picture) and one of three rains over the card.
+# The other cosmetics, the status, the presence and the levels are no longer shown or set; what people saved
+# for them stays in the database untouched, so bringing one back needs no migration.
+RAINS = ("none", "rain", "storm", "neonrain")
+EDITABLE = ("bio", "banner", "effect", "stack")
 # a decorative border around the whole profile card (Discord calls these profile frames)
 FRAMES = {"none": 1, "frost": 3, "circuit": 4, "neon": 5, "gilded": 6, "cosmic": 7}
 # your own banner picture (a still or an animated GIF / WebP), opened by level like every other cosmetic
-CUSTOM_BANNER_LEVEL = 5
+CUSTOM_BANNER_LEVEL = 1  # open to everyone (levels no longer gate anything)
 BANNER_MAX = 4 * 1024 * 1024
 BANNER_TYPES = {"gif": "image/gif", "png": "image/png", "webp": "image/webp", "jpg": "image/jpeg"}
 # the "game collection" row of a card: the tools a person builds with (the panel has an icon for each)
@@ -256,54 +261,38 @@ class Social:
                 "stack": [x for x in doc.get("stack", []) if x in STACK][:STACK_MAX] if isinstance(doc.get("stack"), list) else [],
                 "banner_img": doc.get("banner_img") if re.fullmatch(r"(gif|png|webp|jpg):\d{1,12}", str(doc.get("banner_img", ""))) else ""}
 
-    def set_profile(self, gh_id: int, patch: dict, level: int) -> dict:
-        """Validates every field; a cosmetic above the person's level raises PermissionError(field)."""
-        cur = self.profile(gh_id)
+    def set_profile(self, gh_id: int, patch: dict, level: int = 0) -> dict:
+        """Validates the fields a profile can still change (EDITABLE, and banner_img from the upload route).
+        Anything else in the patch is ignored; every banner and rain is open to everyone (level is kept for
+        callers, it no longer gates anything). Saved keys this does not touch stay as they were."""
+        row = self.db.execute("SELECT doc FROM social_profile WHERE gh_id=?", (gh_id,)).fetchone()
+        try:
+            raw = json.loads(row[0]) if row else {}
+        except ValueError:
+            raw = {}
+        raw = raw if isinstance(raw, dict) else {}
         if "bio" in patch:
-            cur["bio"] = clean_text(patch["bio"], BIO_MAX)
-        if "status_text" in patch:
-            cur["status_text"] = clean_text(patch["status_text"], STATUS_MAX, multiline=False)
-        if "status_emoji" in patch:
-            cur["status_emoji"] = clean_text(patch["status_emoji"], EMOJI_MAX, multiline=False)
-        if "presence" in patch:
-            if patch["presence"] not in PRESENCE:
-                raise ValueError("presence")
-            cur["presence"] = patch["presence"]
-        for key, table in (("banner", BANNERS), ("decoration", DECORATIONS), ("name_fx", NAME_FX), ("effect", EFFECTS),
-                           ("frame", FRAMES)):
-            if key in patch:
-                v = patch[key]
-                if v not in table:
-                    raise ValueError(key)
-                if table[v] > level:
-                    raise PermissionError(key)
-                cur[key] = v
-        if "accent" in patch:
-            v = str(patch["accent"] or "")
-            if v and not HEX.match(v):
-                raise ValueError("accent")
-            if v and level < ACCENT_LEVEL:
-                raise PermissionError("accent")
-            cur["accent"] = v.lower()
-        if "accent2" in patch:
-            v = str(patch["accent2"] or "")
-            if v and not HEX.match(v):
-                raise ValueError("accent2")
-            if v and level < THEME_LEVEL:
-                raise PermissionError("accent2")
-            cur["accent2"] = v.lower()
+            raw["bio"] = clean_text(patch["bio"], BIO_MAX)
+        if "banner" in patch:
+            if patch["banner"] not in BANNERS:
+                raise ValueError("banner")
+            raw["banner"] = patch["banner"]
+        if "effect" in patch:
+            if patch["effect"] not in RAINS:
+                raise ValueError("effect")
+            raw["effect"] = patch["effect"]
         if "stack" in patch:
             v = patch["stack"]
             if not isinstance(v, list) or len(v) > STACK_MAX or any(x not in STACK for x in v):
                 raise ValueError("stack")
-            cur["stack"] = list(dict.fromkeys(v))
-        if "banner_img" in patch:  # set only by the upload route (after it checked the file and the level)
-            cur["banner_img"] = str(patch["banner_img"] or "")
+            raw["stack"] = list(dict.fromkeys(v))
+        if "banner_img" in patch:  # set only by the upload route (after it checked the file)
+            raw["banner_img"] = str(patch["banner_img"] or "")
         self.db.execute("INSERT INTO social_profile (gh_id, doc, updated_at) VALUES (?,?,?) ON CONFLICT(gh_id)"
                         " DO UPDATE SET doc=excluded.doc, updated_at=excluded.updated_at",
-                        (gh_id, json.dumps(cur), int(self.now())))
+                        (gh_id, json.dumps(raw), int(self.now())))
         self._stats.pop(gh_id, None)
-        return cur
+        return self.profile(gh_id)
 
     # ---- activity: what they did each day
 
@@ -647,15 +636,15 @@ def feed_target(action: str, target: str) -> str:
 
 
 def public_card(u: dict, prof: dict, st: dict, role: str, early: bool) -> dict[str, Any]:
-    """What anyone in the community may see about a person (never their projects' secrets)."""
+    """What anyone in the community may see about a person (never their projects' secrets).
+    Only the banner and the rain show now: status, decorations, name effects, frames, colours and badges go out
+    empty, so older panels draw a plain card. The level stays for older panels and sorting; nothing shows it."""
     return {"gh_id": u["gh_id"], "login": u["login"], "name": u.get("name") or u["login"], "avatar": u.get("avatar", ""),
-            "role": role, "level": st["level"], "streak": st["streak"],
-            "status_text": prof["status_text"], "status_emoji": prof["status_emoji"],
-            "banner": prof["banner"], "decoration": prof["decoration"], "name_fx": prof["name_fx"], "effect": prof["effect"],
-            "frame": prof["frame"],
-            "accent": prof["accent"], "accent2": prof["accent2"],
+            "role": role, "level": st["level"], "streak": 0,
+            "status_text": "", "status_emoji": "",
+            "banner": prof["banner"], "decoration": "none", "name_fx": "none",
+            "effect": prof["effect"] if prof["effect"] in RAINS else "none",
+            "frame": "none", "accent": "", "accent2": "",
             "stack": prof["stack"],
-            # an uploaded banner shows only while its owner still has the perk
-            "banner_img": f"/api/social/media/banner/{u['gh_id']}/{prof['banner_img'].split(':')[1]}"
-            if prof["banner_img"] and st["level"]["perks"] >= CUSTOM_BANNER_LEVEL else "",
-            "badges": badges(st, role, early)}
+            "banner_img": f"/api/social/media/banner/{u['gh_id']}/{prof['banner_img'].split(':')[1]}" if prof["banner_img"] else "",
+            "badges": []}

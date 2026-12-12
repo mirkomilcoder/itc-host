@@ -19,10 +19,13 @@ export const DECORATIONS: Record<string, string> = {
 };
 export const NAME_FX: Record<string, string> = { none: 'Plain', gradient: 'Gradient', toon: 'Toon', pop: 'Pop', glow: 'Neon glow', chrome: 'Chrome', rainbow: 'Rainbow' };
 export const EFFECTS: Record<string, string> = {
-  none: 'None', sparkles: 'Sparkles', snow: 'Snowfall', fireflies: 'Fireflies', butterflies: 'Butterflies', sakura: 'Sakura', hearts: 'Hearts',
+  none: 'None', rain: 'Rain', neonrain: 'Neon rain', sparkles: 'Sparkles', snow: 'Snowfall', fireflies: 'Fireflies', butterflies: 'Butterflies', sakura: 'Sakura', hearts: 'Hearts',
   koi: 'Koi pond', crystals: 'Crystals', confetti: 'Confetti', embers: 'Embers', aurora: 'Northern lights', storm: 'Thunderstorm',
   kitty: 'Space cat', warp: 'Hyperspace', astronaut: 'Astronaut', phoenix: 'Phoenix', starfall: 'Starfall',
 };
+/** The three rains a profile can play over its card (the only effects still offered). */
+export const RAINS = ['none', 'rain', 'storm', 'neonrain'] as const;
+export const RAIN_NAMES: Record<string, string> = { none: 'No rain', rain: 'Rain', storm: 'Thunderstorm', neonrain: 'Neon rain' };
 /** A border around the whole card (Discord's profile frames). */
 export const FRAMES: Record<string, string> = { none: 'None', frost: 'Frost', circuit: 'Circuit', neon: 'Neon', gilded: 'Gilded', cosmic: 'Cosmic' };
 /** Level tiers: colour and gem per tier (the same order as the server's LEVELS). */
@@ -108,6 +111,8 @@ export const Effect = memo(function Effect({ k }: { k: string }) {
       case 'butterflies': return parts(7, () => <Butterfly />, 1.3);
       case 'koi': return <><b className="pond" /><span className="koi k1"><Koi c="#ff6a3d" /></span><span className="koi k2"><Koi c="#f5b52a" /></span>{parts(6)}</>;
       case 'aurora': return <><b className="rb" /><b className="rb" /><b className="rb" />{parts(14)}</>;
+      case 'rain': return <>{parts(44, undefined, 0.22)}<b className="mist" /></>;
+      case 'neonrain': return <>{parts(36, undefined, 0.26)}<b className="glow" /></>;
       case 'storm': return <><b className="flash" /><svg className="bolt" viewBox="0 0 60 200"><polyline points="34,0 22,62 36,66 16,130 30,134 8,200" /></svg>{parts(26, undefined, 0.25)}</>;
       case 'warp': return <><b className="core" />{parts(30, undefined, 0.35)}</>;
       case 'crystals': return parts(9, undefined, 1.4);

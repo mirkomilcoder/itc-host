@@ -1,6 +1,6 @@
 /**
- * The Discord-like profile card: live banner, decorated avatar with presence, name effect, badges, custom status,
- * level and a short "about me". Opens as a popout next to whatever was clicked (chat author, member list …)
+ * The profile card: the person's banner with its rain, their avatar with an online dot, their name and a short
+ * "about me". Opens as a popout next to whatever was clicked (chat author, member list …)
  * and animates in like a card being dealt: banner first, then avatar, then the rest.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -12,7 +12,7 @@ import { Ic } from '../kit';
 import { useT } from '../i18n';
 import { toast } from '../store';
 import { tiny } from '../tiny';
-import { Banner, BadgeRow, DecoAv, Effect, Frame, LevelBar, NameFx, StackRow, TIER, themeStyle } from './cosmetics';
+import { Banner, DecoAv, Effect, StackRow } from './cosmetics';
 import { Markdown } from './Markdown';
 import { cards, putCards, useCardsVersion, useOnline } from './live';
 import type { Card, Presence, UserPage } from './types';
@@ -24,26 +24,18 @@ export function ProfileCard({ c, presence, bio, extra, foot, still = false, anim
 }) {
   const t = useT();
   return (
-    <div className={`pcard ${c.accent ? 'themed' : ''} ${anim ? 'deal' : ''}`} style={themeStyle(c)}>
+    <div className={`pcard ${anim ? 'deal' : ''}`}>
       <Banner k={c.banner} img={still ? undefined : c.banner_img} still={still} className="pcb" />
       <Effect k={still ? 'none' : c.effect} />
-      <Frame k={c.frame} />
       <div className="pcin">
-        <div className="pcav"><DecoAv c={c} sz={84} deco={c.decoration} presence={presence} ring="var(--pcbg)" /></div>
-        <div className="pcbadges"><BadgeRow list={c.badges} t={t} size={24} /></div>
+        <div className="pcav"><DecoAv c={c} sz={84} deco="none" presence={presence} ring="var(--pcbg)" /></div>
         <div className="pcbody">
-          <h3 className="pcname"><NameFx c={c}>{c.name}</NameFx></h3>
-          <div className="pclogin"><span>@{c.login}</span>{(c.status_text || c.status_emoji) && <><i>•</i><span className="pcst">{c.status_emoji && <em>{c.status_emoji}</em>}{c.status_text}</span></>}</div>
-          <div className="pcsec">
-            <LevelBar l={c.level} />
-            {c.streak > 0 && <div className="pcstreak"><span className="flame"><Ic n="flame" s={15} /></span><b>{c.streak}</b> {t(c.streak === 1 ? 'day streak' : 'days streak')}</div>}
-          </div>
+          <h3 className="pcname">{c.name}</h3>
+          <div className="pclogin"><span>@{c.login}</span></div>
           {bio && <div className="pcsec"><small className="pch">{t('About me')}</small><div className="pcbio"><Markdown text={bio.slice(0, 600)} compact /></div></div>}
           {(c.stack || []).length > 0 && <StackRow list={c.stack} label="Builds with" t={t} />}
           <div className="pcroles">
             <span className={`rolep r-${c.role}`}><i />{t(ROLE_LABEL[c.role] || 'Developer')}</span>
-            <span className="rolep" style={{ '--rc': (TIER[c.level.key] || TIER.newbie).c } as CSSProperties}><i />{c.level.name}</span>
-            {c.badges.includes('champion') && <span className="rolep" style={{ '--rc': '#f0b232' } as CSSProperties}><i />{t('Weekly champion')}</span>}
           </div>
           {extra}
         </div>
@@ -68,8 +60,7 @@ export const closeCard = () => openState.set(null);
 
 export function presenceOf(c: Card | undefined, online: Set<number>): Presence {
   if (!c) return 'offline';
-  if (!online.has(c.gh_id)) return 'offline';
-  return (c.presence && c.presence !== 'offline' ? c.presence : 'online') as Presence;
+  return online.has(c.gh_id) ? 'online' : 'offline';
 }
 
 function Popout({ o }: { o: Open }) {

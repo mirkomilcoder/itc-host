@@ -58,8 +58,8 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
 
   return (
     <>
-      <Block title="Domenlar" flush
-        sub="Har bir veb-loyiha avtomatik subdomen oladi. Trafik Cloudflare Tunnel orqali keladi — routerda port ochilmaydi, IP yashirin.">
+      <Block title="Loyiha manzillari" flush
+        sub="Har bir sayt avtomatik ravishda bepul ITC-HOST manzilini (subdomen) oladi — buning uchun hech narsa qilish shart emas. O'z domeningizni (masalan www.mijoz.uz) quyida ulaysiz.">
         {c.admin && !t && !tunnel.error ? <SkelRows n={2} /> : !web ? (
           <Empty icon={Globe} title="Bu loyiha sayt sifatida ochilmagan">
             <span>{a.current?.container ? 'Ichki servis (bot / worker) sifatida ishlayapti — tashqi manzil berilmaydi.' : 'Muvaffaqiyatli deploydan keyin manzil paydo bo\'ladi.'}
@@ -67,7 +67,7 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
           </Empty>
         ) : (
           <div className="dtable">
-            <div className="dom dom-head"><span>Domen</span><span>DNS</span><span>SSL</span><span /></div>
+            <div className="dom dom-head"><span>Manzil</span><span>DNS holati</span><span>HTTPS (SSL)</span><span /></div>
             {rows.map((r) => {
               const d = dns(r.host);
               return (
@@ -89,10 +89,10 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
       <div className="pgrid">
         <div className="pmain">
           {web && <CustomDomains c={c} onList={setOwn} />}
-          <Block title="DNS sozlamasi">
+          <Block title="ITC-HOST subdomeni uchun DNS" sub="Bu yozuvlarni panel o'zi boshqaradi — siz hech narsa qo'shmaysiz. Bu jadval faqat ma'lumot uchun.">
             {(t?.configured || sync === 'ok') ? (
               <div className="dns-guide">
-                <p className="muted" style={{ margin: 0 }}>DNS yozuvini qo'lda qo'shish shart emas: har deploydan keyin ITC-HOST Cloudflare'da shu yozuvni yaratadi yoki yangilaydi.</p>
+                <p className="muted" style={{ margin: 0 }}>Har deploydan keyin ITC-HOST Cloudflare'da shu yozuvni o'zi yaratadi yoki yangilaydi.</p>
                 <div className="scroll-x">
                   <table className="tbl" style={{ minWidth: 460 }}>
                     <thead><tr><th>Tur</th><th>Nom</th><th>Qiymat</th><th>Proxy</th></tr></thead>

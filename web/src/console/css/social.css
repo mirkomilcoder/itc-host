@@ -180,7 +180,7 @@
 /* ---------------------------------------------------------------- the profile card */
 .cx .pcard{--pcbg:var(--s1);position:relative;width:340px;max-width:calc(100vw - 24px);border-radius:14px;background:var(--pcbg);overflow:hidden;box-shadow:0 24px 60px -18px #000c,0 0 0 1px var(--line2)}
 .cx .pcard.themed{--pcbg:color-mix(in srgb,var(--pa) 18%,var(--s1));background:linear-gradient(180deg,color-mix(in srgb,var(--pa) 34%,var(--s1)),color-mix(in srgb,var(--pb) 26%,var(--s1)));box-shadow:0 24px 60px -18px #000c,0 0 0 1px color-mix(in srgb,var(--pa) 50%,transparent)}
-.cx .pcb{height:120px}
+.cx .pcb{height:168px}
 .cx .pcin{position:relative;padding:0 16px 16px;z-index:5}
 .cx .pcav{position:relative;margin-top:-46px;width:max-content;padding:5px;border-radius:50%;background:var(--pcbg)}
 .cx .pcard.themed .pcav{background:color-mix(in srgb,var(--pa) 30%,var(--s1))}
@@ -328,7 +328,7 @@
 .cx .upage{max-width:1180px;margin:0 auto;padding:24px 28px 60px}
 .cx .uhero{position:relative;border-radius:18px;overflow:hidden;background:var(--s1);border:1px solid var(--line)}
 .cx .upage.themed .uhero{background:linear-gradient(180deg,color-mix(in srgb,var(--pa) 30%,var(--s1)),color-mix(in srgb,var(--pb) 22%,var(--s1)));border-color:color-mix(in srgb,var(--pa) 40%,transparent)}
-.cx .uhb{height:200px}
+.cx .uhb{height:280px}
 .cx .uhin{position:relative;z-index:7;display:flex;align-items:flex-end;gap:20px;padding:0 24px 22px;flex-wrap:wrap}
 .cx .uhav{margin-top:-64px;padding:6px;border-radius:50%;background:var(--bg);flex:none}
 .cx .uhtx{flex:1;min-width:220px;display:grid;gap:4px}
@@ -352,7 +352,7 @@
 .cx .ubadge{display:flex;align-items:center;gap:10px;animation:rise2 .4s ease both;animation-delay:calc(var(--i) * 40ms)}
 .cx .ubadge .sbdg{width:34px;height:34px;border-radius:10px;flex:none}
 .cx .ubadge b{display:block;font-size:13px}.cx .ubadge small{color:var(--tx3);font-size:12px}
-@media (max-width:980px){.cx .ugrid{grid-template-columns:1fr}.cx .upage{padding:16px}.cx .uhb{height:150px}}
+@media (max-width:980px){.cx .ugrid{grid-template-columns:1fr}.cx .upage{padding:16px}.cx .uhb{height:200px}}
 
 /* ---------------------------------------------------------------- global chat */
 .cx .chat{--chside:var(--bg2);--chside2:color-mix(in srgb,var(--bg) 70%,var(--s1));display:grid;grid-template-columns:240px minmax(0,1fr) auto;height:100%;min-height:0;background:var(--s1)}
@@ -777,3 +777,13 @@
 .cx .chact button.on,.cx .rx.on svg{color:#e3b341}
 .cx .chact button.on svg,.cx .rx.on svg{fill:#e3b341}
 .cx .rx svg{color:var(--tx3)}
+
+/* the two rains beside the thunderstorm: a soft grey shower, and neon streaks in changing colours */
+.cx .e-rain::before{background:linear-gradient(180deg,#9fb3c833,transparent 55%)}
+.cx .e-rain>i{width:1.2px;height:18px;border-radius:1px;background:linear-gradient(transparent,#e6eefaaa);animation:rainf var(--t) linear infinite;animation-delay:var(--d)}
+.cx .e-rain .mist{position:absolute;left:0;right:0;bottom:0;height:30%;background:linear-gradient(0deg,#c9d6e633,transparent)}
+.cx .e-neonrain::before{background:linear-gradient(180deg,#2a0b4a55,transparent 60%)}
+.cx .e-neonrain>i{width:2px;height:26px;border-radius:2px;background:linear-gradient(transparent,hsl(var(--h) 100% 65%));box-shadow:0 0 8px hsl(var(--h) 100% 60%);animation:rainf var(--t) linear infinite;animation-delay:var(--d)}
+.cx .e-neonrain .glow{position:absolute;left:0;right:0;bottom:0;height:35%;background:linear-gradient(0deg,#ff3df544,#3dd9ff22 50%,transparent);animation:neonpulse 4s ease-in-out infinite}
+@keyframes neonpulse{0%,100%{opacity:.6}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.cx .e-rain>i,.cx .e-neonrain>i,.cx .e-neonrain .glow{animation:none;opacity:.35}}
