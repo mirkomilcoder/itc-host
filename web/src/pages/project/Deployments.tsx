@@ -7,6 +7,7 @@ import type { ProjectCtx } from '../Project';
 import { commitOf, commitUrl, deployState, shortId, took, trigger } from './deploy';
 import { Block, Confirm, Status } from './parts';
 import StopDeploy from './StopDeploy';
+import { tx } from '../../console/i18n';
 
 /** One deployment as a row; used by the history page and the overview. */
 export function DeployRow({ c, d, compact, action }: { c: ProjectCtx; d: Deploy; compact?: boolean; action?: ReactNode }) {
@@ -88,7 +89,7 @@ export default function Deployments({ c }: { c: ProjectCtx }) {
             {rows.map((d) => (
               <DeployRow key={d.id} c={c} d={d} action={d.state === 'running' ? <StopDeploy c={c} d={d} size="xs" /> : canRollback(d) && (
                 <button className="btn btn-ghost btn-xs" disabled={!!c.busy} onClick={() => setRollback(d)} title="Shu versiyaga qaytish">
-                  <Undo2 size={14} />Rollback
+                  <Undo2 size={14} />{tx('Rollback')}
                 </button>
               )} />
             ))}
@@ -99,7 +100,7 @@ export default function Deployments({ c }: { c: ProjectCtx }) {
       {rollback && (
         <Confirm title="Shu versiyaga qaytish" action="Rollback qilish" onClose={() => setRollback(null)}
           onConfirm={async () => {
-            const r = await c.act<{ deploy_id?: string }>('Rollback', `/api/v1/apps/${c.name}/rollback`, { deploy_id: rollback.id });
+            const r = await c.act<{ deploy_id?: string }>(tx('Rollback'), `/api/v1/apps/${c.name}/rollback`, { deploy_id: rollback.id });
             if (r?.deploy_id) c.go(`deployments/${r.deploy_id}`);
           }}>
           <span><History size={15} style={{ verticalAlign: -3 }} /> Production <b className="mono">{shortId(rollback.id)}</b>{rollback.commit ? <> (<span className="mono">{rollback.commit}</span>)</> : ''} deployidagi obrazga o'tadi.</span>

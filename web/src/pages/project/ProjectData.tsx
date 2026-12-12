@@ -4,6 +4,7 @@ import type { Database } from '../../api';
 import { useData } from '../../data';
 import { navigate } from '../../ui';
 import { DbDetail, kindLabel, SqliteView } from '../DbTools';
+import { tx } from '../../console/i18n';
 
 /** A service's data: managed databases wired into it, and SQLite files its code keeps. */
 export default function ProjectData({ app, isOwner }: { app: string; isOwner: boolean }) {
@@ -18,7 +19,7 @@ export default function ProjectData({ app, isOwner }: { app: string; isOwner: bo
         {mine.length === 0 && <div className="svp-card-empty">Bu servisga hali PostgreSQL yoki Redis ulanmagan.</div>}
         {mine.map((d) => (
           <button key={d.name} className="svp-link-row" aria-pressed={open === d.name} onClick={() => setOpen(open === d.name ? null : d.name)}>
-            <DbIcon size={15} /><span className="grow truncate">{d.name}</span><span className="dim">{kindLabel(d.kind)} · {d.state === 'running' ? 'Online' : d.state}</span>
+            <DbIcon size={15} /><span className="grow truncate">{d.name}</span><span className="dim">{kindLabel(d.kind)} · {d.state === 'running' ? tx('Online') : d.state}</span>
           </button>
         ))}
         {isOwner && <button className="svp-link-row" onClick={() => navigate('/new/db-postgres')}><Plus size={15} /><span className="grow">Yangi baza yaratish</span></button>}

@@ -1,10 +1,11 @@
 import Select from '../../Select';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError, get, post, type Database } from '../../api';
 import { useData } from '../../data';
 import { Badge, copyText, Empty, Ic } from '../kit';
-import { tx, useT } from '../i18n';
+import { tf, tx, useT } from '../i18n';
 import { confirmBox, openModal, showMenu, toast } from '../store';
+import { navigate } from '../../ui';
 
 const KINDS = [['postgres', 'PostgreSQL'], ['mongodb', 'MongoDB'], ['redis', 'Redis']] as const;
 const state = (d: Database) => (d.state === 'running' ? 'active' : d.state === 'starting' || d.state === 'restarting' ? 'deploying' : 'stopped');
@@ -14,16 +15,20 @@ function Creds({ name }: { name: string }) {
   const [c, setC] = useState<Record<string, unknown> | null>(null);
   const [show, setShow] = useState(false);
   const [err, setErr] = useState('');
-  const load = async () => { try { setC(await get<Record<string, unknown>>(`/api/me/databases/${name}/credentials`)); } catch (e) { setErr(e instanceof Error ? e.message : 'Could not load'); } };
-  if (!c && !err) void load();
+  // once per opening: every read is written to the activity log, so it must not repeat on re-renders
+  useEffect(() => {
+    let live = true;
+    get<Record<string, unknown>>(`/api/me/databases/${name}/credentials`).then((r) => { if (live) setC(r); }, (e) => { if (live) setErr(e instanceof Error ? e.message : tx('Could not load')); });
+    return () => { live = false; };
+  }, [name]);
   if (err) return <p className="mut">{err}</p>;
   if (!c) return <div className="skl" style={{ height: 80 }} />;
   return (
     <div style={{ display: 'grid', gap: 10 }}>
-      <p className="mut sm">Hidden by default. Revealing is recorded in the activity log.</p>
+      <p className="mut sm">{tx('Hidden by default. Revealing is recorded in the activity log.')}</p>
       {Object.entries(c).filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k, v]) => {
         const secret = /pass|url|secret|dsn/i.test(k);
-        return <div key={k} className="rec"><div className="rf"><small>{k}</small></div><div className="rf grow"><code>{secret && !show ? '••••••••••••' : String(v)}</code></div><button className="btn sm" onClick={() => { void copyText(String(v), `${k} copied`); }}><Ic n="copy" s={13} /> Copy</button></div>;
+        return <div key={k} className="rec"><div className="rf"><small>{k}</small></div><div className="rf grow"><code>{secret && !show ? '••••••••••••' : String(v)}</code></div><button className="btn sm" onClick={() => { void copyText(String(v), tf('{0} copied', k)); }}><Ic n="copy" s={13} /> {tx('Copy')}</button></div>;
       })}
       <div><button className="btn ghost sm" onClick={() => setShow(!show)}><Ic n={show ? 'eyeoff' : 'eye'} s={14} /> {tx(show ? 'Hide' : 'Reveal')}</button></div>
     </div>
@@ -38,7 +43,7 @@ function newDb(reload: () => void) {
       <div className="fld"><label htmlFor="dn">{tx('Name')}</label><input id="dn" className="inp" autoFocus placeholder="shop-db" onChange={(e) => { name = e.target.value; }} /></div>
       <div className="fld"><label htmlFor="dk">{tx('Engine')}</label><Select id="dk" className="inp" onChange={(e) => { kind = e.target.value; }}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></div></div>,
     foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>{tx('Cancel')}</button><button className="btn pri" onClick={async () => {
-      try { await post('/api/me/databases', { name: name.trim(), kind }); close(); reload(); toast(`Created **${name.trim()}**`, 'ok'); } catch (e) { toast(e instanceof ApiError ? e.message : 'Could not create', 'err'); }
+      try { await post('/api/me/databases', { name: name.trim(), kind }); close(); reload(); toast(tf('Created **{0}**', name.trim()), 'ok'); } catch (e) { toast(e instanceof ApiError ? e.message : tx('Could not create'), 'err'); }
     }}>{tx('Create database')}</button></>,
   });
 }
@@ -48,8 +53,8 @@ export default function Databases() {
   const d = useData<{ databases: Database[] }>('/api/me/databases', undefined, 20000);
   const dbs = d.data?.databases || [];
   const del = async (x: Database) => {
-    if (!(await confirmBox({ title: tx("Delete database?"), body: `**${x.name}** and all its data will be removed. This cannot be undone.`, ok: 'Delete database', danger: true, type: x.name }))) return;
-    try { await post(`/api/me/databases/${x.name}/delete`); d.reload(); toast(`Deleted **${x.name}**`, 'ok'); } catch (e) { toast(e instanceof Error ? e.message : 'Could not delete', 'err'); }
+    if (!(await confirmBox({ title: tx("Delete database?"), body: tf('**{0}** and all its data will be removed. This cannot be undone.', x.name), ok: 'Delete database', danger: true, type: x.name }))) return;
+    try { await post(`/api/me/databases/${x.name}/delete`); d.reload(); toast(tf('Deleted **{0}**', x.name), 'ok'); } catch (e) { toast(e instanceof Error ? e.message : tx('Could not delete'), 'err'); }
   };
   const [waking, setWaking] = useState<Record<string, boolean>>({});
   const wake = async (x: Database) => {
@@ -63,8 +68,9 @@ export default function Databases() {
   const mine = (x: Database) => !x.my_role || x.my_role === 'owner';
   const menu = (el: Element, x: Database) => showMenu(el, [
     ...(mine(x) ? [{ l: asleep(x) ? t('Wake up') : t('Restart'), i: asleep(x) ? 'zap' : 'restart', fn: () => { void wake(x); } }] : []),
-    { l: 'Show credentials', i: 'key', fn: () => openModal({ title: `${x.name} credentials`, render: () => <Creds name={x.name} /> }) },
-    { l: 'Copy host', i: 'copy', fn: () => { void copyText(`${x.host}:${x.port}`, 'Host copied'); } }, '-',
+    { l: 'Show credentials', i: 'key', fn: () => openModal({ title: tf('{0} credentials', x.name), render: () => <Creds name={x.name} /> }) },
+    { l: 'Copy host', i: 'copy', fn: () => { void copyText(`${x.host}:${x.port}`, 'Host copied'); } },
+    ...(x.attached.length ? [{ l: tf('Open {0}', x.attached[0]), i: 'box', fn: () => navigate(`/projects/${x.attached[0]}`) }] : []), '-',
     { l: 'Delete database', i: 'trash', danger: true, fn: () => { void del(x); } },
   ], { right: true });
   return (

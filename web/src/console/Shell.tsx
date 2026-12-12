@@ -5,7 +5,7 @@ import { navigate } from '../ui';
 import { useData } from '../data';
 import type { AuditRow } from '../api';
 import { Av, Ic, Mark, Word } from './kit';
-import { useT, tx } from './i18n';
+import { useT, tx, tf } from './i18n';
 import { go, type View, PATH_OF } from './nav';
 import { showMenu, usePrefs } from './store';
 import { openPalette } from './Palette';
@@ -42,18 +42,19 @@ export function Sidebar({ view }: { view: View }) {
   const name = u.name || u.login;
   return (
     <aside className="dside" id="sb" aria-label={tx("Main")}>
-      <button className="dws" onClick={(e) => showMenu(e.currentTarget, [{ h: 'Workspace' }, { l: `${name}’s Projects`, i: 'folder', on: true }, '-', { l: 'Workspace settings', i: 'gear', fn: () => go('account', { tab: 'workspace' }) }])}>
+      <button className="dws" onClick={(e) => showMenu(e.currentTarget, [{ h: 'Workspace' }, { l: tf('{0}’s Projects', name), i: 'folder', on: true }, '-', { l: 'Workspace settings', i: 'gear', fn: () => go('account', { tab: 'workspace' }) }])}>
         <Av u={{ login: u.login, name, avatar: u.avatar }} sz={30} />
-        <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}’s Projects</b><small>{t('Personal')}</small></span>
+        <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tf('{0}’s Projects', name)}</b><small>{t('Personal')}</small></span>
         <span className="dim"><Ic n="updown" s={15} /></span>
       </button>
       <NavSection>{dn('projects', 'Projects', 'grid')}{dn('templates', 'Templates', 'layers')}</NavSection>
       <NavSection>{dn('chat', 'Chat', 'chat')}</NavSection>
       <NavSection>{dn('activity', 'Activity', 'activity')}{dn('usage', 'Usage', 'chart')}{dn('team', 'People', 'users')}</NavSection>
       <NavSection>{dn('databases', 'Databases', 'db')}{dn('volumes', 'Volumes', 'disk')}{dn('domains', 'Domains', 'globe')}{dn('crons', 'Cron jobs', 'clock')}</NavSection>
+      <button className="dn dhelp" onClick={() => navigate('/guide')} title={t('Guide')}><span className="dni"><Ic n="book" s={17} /></span><span>{t('Guide')}</span></button>
       {u.role === 'admin' && (
-        <button className="dadm" title="Admin paneliga" onClick={() => navigate('/admin')}>
-          <span className="dni"><Ic n="shield" s={17} /></span><span style={{ flex: 1 }}>{t('Admin paneliga')}</span><Ic n="chev" s={15} />
+        <button className="dadm" title={t('Admin panel')} onClick={() => navigate('/admin')}>
+          <span className="dni"><Ic n="shield" s={17} /></span><span style={{ flex: 1 }}>{t('Admin panel')}</span><Ic n="chev" s={15} />
         </button>
       )}
       <div className="dfoot">
@@ -76,7 +77,7 @@ export function accountMenu(el: Element, login: string, admin = false) {
     { l: 'MCP', i: 'zap', fn: () => go('account', { tab: 'mcp' }) },
     { l: 'Devices', i: 'server', fn: () => go('account', { tab: 'devices' }) },
     '-',
-    ...(admin ? [{ l: 'Admin paneliga', i: 'shield', fn: () => navigate('/admin') }, '-' as const] : []),
+    ...(admin ? [{ l: 'Admin panel', i: 'shield', fn: () => navigate('/admin') }, '-' as const] : []),
     { l: 'Sign out', i: 'logout', danger: true, fn: () => logoutFn() },
   ], { right: true });
 }
@@ -102,7 +103,7 @@ export function TopBar({ view }: { view: View }) {
       {view === 'account' && <><span className="vsep" style={{ margin: '0 14px' }} /><button className="acback" onClick={() => go('projects')}><Ic n="chev" s={15} /><span>{t('Back to projects')}</span></button></>}
       <span className="sp" />
       <button className="ib" aria-label={tx("Search")} title="Search  Ctrl K" style={{ width: 40, height: 40 }} onClick={openPalette}><Ic n="search" s={19} /></button>
-      <button className="ib" aria-label={tx("Notifications")} style={{ width: 40, height: 40 }} onClick={() => notifOpen.set(!notifOpen.get())}><Ic n="bell" s={19} />{n.unread > 0 && <span className="ndot" />}</button>
+      <button className="ib nbell" aria-label={n.unread > 0 ? tf('Notifications, {0} new', n.unread) : tx('Notifications')} aria-expanded={notifOpen.use()} style={{ width: 40, height: 40 }} onClick={() => notifOpen.set(!notifOpen.get())}><Ic n="bell" s={19} />{n.unread > 0 && <span className="ndot" />}</button>
       <span className="vsep" style={{ margin: '0 6px' }} />
       <button className="tav" aria-label={tx("Account")} onClick={(e) => accountMenu(e.currentTarget, u.login, u.role === 'admin')}><Av u={{ login: u.login, name: u.name, avatar: u.avatar }} sz={30} /></button>
     </header>
@@ -116,7 +117,7 @@ export function NotifPanel() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const down = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.notif, [aria-label={tx("Notifications")}]')) notifOpen.set(false); };
+    const down = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.notif, .nbell')) notifOpen.set(false); };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') notifOpen.set(false); };
     document.addEventListener('mousedown', down); document.addEventListener('keydown', key);
     ref.current?.querySelector('button')?.focus();
@@ -127,18 +128,19 @@ export function NotifPanel() {
     <div className="notif" role="dialog" aria-label={tx("Notifications")} ref={ref}>
       <div className="nh"><h2 style={{ flex: 1 }}>{tr('Notifications')}</h2>{n.unread > 0 && <button className="btn sm ghost" onClick={n.markAll}>{tr('Mark all read')}</button>}<button className="ib sm" aria-label={tx("Close")} onClick={() => notifOpen.set(false)}><Ic n="x" s={14} /></button></div>
       <div className="nb">
-        {n.rows.length === 0 && <div className="empty"><div className="eic"><Ic n="bell" s={22} /></div><h2>You’re all caught up</h2><p>{tr('Deploy results, alerts and team changes show up here.')}</p></div>}
+        {n.rows.length === 0 && <div className="empty"><div className="eic"><Ic n="bell" s={22} /></div><h2>{tr('You’re all caught up')}</h2><p>{tr('Deploy results, alerts and team changes show up here.')}</p></div>}
         {n.rows.slice(0, 15).map((r) => {
           const k = kindOfAction(r);
           const app = r.target.match(/^apps\/([a-z0-9-]+)/)?.[1];
           return (
-            <button key={r.id} className={`nt ${r.ts > n.seen ? 'unread' : ''}`} onClick={() => { notifOpen.set(false); if (app) navigate(`/projects/${app}`); }}>
+            <button key={r.id} className={`nt ${r.ts > n.seen ? 'unread' : ''}`} onClick={() => { notifOpen.set(false); navigate(app ? `/projects/${app}` : '/activity'); }}>
               <span className={`nic ${r.ok ? (k === 'deploy' ? 'ok' : 'info') : 'err'}`}><Ic n={!r.ok ? 'alert' : k === 'deploy' ? 'rocket' : 'edit'} s={15} /></span>
               <span style={{ flex: 1, display: 'grid', gap: 2 }}><b>{actionText(r)}</b><p>{app || r.target || `@${r.login}`}</p><small>{ago(r.ts)}</small></span>
             </button>
           );
         })}
       </div>
+      {n.rows.length > 0 && <div className="nf"><button className="btn sm ghost" onClick={() => { notifOpen.set(false); go('activity'); }}>{tr('See all activity')} <Ic n="chev" s={13} /></button></div>}
     </div>
   );
 }

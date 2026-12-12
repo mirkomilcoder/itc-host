@@ -1,31 +1,41 @@
 /** Volumes: a service's persistent disk. The backend has no volume objects, so each row is derived from a service's mount (AppDetail.volume). */
-import { useData } from '../../data';
+import { useEffect, useState } from 'react';
+import { get, type AppDetail } from '../../api';
+import { bytes } from '../../data';
+import { navigate } from '../../ui';
 import { Empty, Ic } from '../kit';
-import { useT, tx } from '../i18n';
+import { useT, tf } from '../i18n';
 import { useWorkspace } from '../model';
 import { goProject } from '../nav';
-import { navigate } from '../../ui';
-import { bytes } from '../../data';
-import type { AppDetail } from '../../api';
 
-function Row({ name, gid }: { name: string; gid: number | null }) {
-  const tr = useT();
-  const d = useData<AppDetail>(`/api/v1/apps/${name}`);
-  if (!d.data?.volume) return null;
-  const v = d.data;
-  return <div className="card" style={{ padding: 18, display: 'grid', gap: 10 }}><div className="row" style={{ gap: 10 }}><span className="sic"><Ic n="disk" s={18} /></span><div style={{ flex: 1 }}><b>{v.volume}</b><div className="dim sm">mounted to {name}</div></div>
-    <button className="btn sm" onClick={() => (gid ? goProject(gid, 'settings') : navigate(`/projects/${name}`))}>{tr('Open service')}</button></div>
-    <div className="sm mut">{v.disk?.bytes != null ? bytes(v.disk.bytes) : 'Size not measured yet'} used</div></div>;
-}
+interface Vol { app: string; gid: number | null; mount: string; used: number | null | undefined }
+
 export default function Volumes() {
   const t = useT();
   const ws = useWorkspace();
-  const apps = ws.projects.flatMap((p) => p.apps.map((a) => ({ a, gid: p.gid })));
+  const apps = ws.projects.flatMap((p) => p.apps.map((a) => ({ name: a.name, gid: p.gid })));
+  const key = apps.map((a) => a.name).join(',');
+  const [vols, setVols] = useState<Vol[] | null>(null);
+  // one read per service: the list only says whether a service exists, its detail says where its disk is mounted
+  useEffect(() => {
+    if (!ws.loaded) return;
+    let live = true;
+    Promise.all(apps.map((a) => get<AppDetail>(`/api/v1/apps/${a.name}`).then((d) => d.volume ? { app: a.name, gid: a.gid, mount: d.volume, used: d.disk?.bytes } : null, () => null)))
+      .then((r) => { if (live) setVols(r.filter((x): x is Vol => !!x)); });
+    return () => { live = false; };
+  }, [ws.loaded, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openSettings = (v: Vol) => (v.gid ? goProject(v.gid, 'canvas', `${v.app}/settings`) : navigate(`/projects/${v.app}/settings`));
   return (
     <div className="wrap"><div className="phd"><div style={{ flex: 1 }}><h1>{t('Volumes')}</h1><p className="sub">{t('Persistent disks that survive deploys and restarts. Set a mount folder in a service’s settings.')}</p></div></div>
-      {!ws.loaded ? <div className="skl" style={{ height: 120 }} /> : <div className="g2">{apps.map(({ a, gid }) => <Row key={a.name} name={a.name} gid={gid} />)}</div>}
-      {ws.loaded && <p className="dim sm" style={{ marginTop: 14 }}>{t('Volumes are listed from each service’s settings.')}</p>}
-      {ws.loaded && !apps.length && <div className="card"><Empty i="disk" t={tx("No volumes yet")} p={tx("Set a mount folder on a service to keep uploads or caches between deploys.")} /></div>}
+      {vols === null ? <div className="skl" style={{ height: 120 }} /> : vols.length ? (
+        <div className="g2">{vols.map((v) => (
+          <div key={v.app} className="card" style={{ padding: 18, display: 'grid', gap: 10 }}>
+            <div className="row" style={{ gap: 10 }}><span className="sic"><Ic n="disk" s={18} /></span><div style={{ flex: 1, minWidth: 0 }}><b className="mono">{v.mount}</b><div className="dim sm">{tf('mounted to {0}', v.app)}</div></div>
+              <button className="btn sm" onClick={() => openSettings(v)}>{t('Open service')}</button></div>
+            <div className="sm mut">{v.used != null ? tf('{0} used', bytes(v.used)) : t('Size not measured yet')}</div>
+          </div>))}
+        </div>
+      ) : <div className="card"><Empty i="disk" t="No volumes yet" p="Set a mount folder on a service to keep uploads or caches between deploys.">{apps.length > 0 && <button className="btn" onClick={() => openSettings({ app: apps[0].name, gid: apps[0].gid, mount: '', used: null })}><Ic n="gear" s={14} /> {tf('Open {0} settings', apps[0].name)}</button>}</Empty></div>}
     </div>
   );
 }

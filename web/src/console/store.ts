@@ -7,7 +7,7 @@ export type Lang = 'en' | 'uz' | 'ru';
 export interface Prefs { theme: 'dark' | 'light'; ui: UiKind; density: 'comfortable' | 'compact'; lang: Lang }
 
 const KEY = 'itc-host-console';
-const DEFAULTS: Prefs = { theme: 'dark', ui: 'default', density: 'comfortable', lang: 'en' };
+const DEFAULTS: Prefs = { theme: 'dark', ui: 'default', density: 'comfortable', lang: 'uz' };
 const OK: { [K in keyof Prefs]: readonly string[] } = {
   theme: ['dark', 'light'], ui: ['default', 'term', 'dock', 'focus', 'orbit'], density: ['comfortable', 'compact'], lang: ['en', 'uz', 'ru'],
 };

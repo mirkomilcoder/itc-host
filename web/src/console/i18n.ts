@@ -4,6 +4,8 @@
  */
 import { getPrefs, usePrefs, type Lang } from './store';
 import { RU_SOCIAL, UZ_SOCIAL } from './i18n.social';
+import { RU_UI, UZ_UI } from './i18n.ui';
+import { RU_PROJECT, UZ_PROJECT } from './i18n.project';
 
 const UZ: Record<string, string> = {
   Projects: 'Loyihalar', Templates: 'Shablonlar', Activity: 'Faoliyat', Usage: 'Resurslar', People: 'Odamlar', Databases: 'Ma’lumotlar bazalari',
@@ -40,11 +42,13 @@ const RU: Record<string, string> = {
   Members: 'Участники', Logs: 'Логи', Settings: 'Настройки', Observability: 'Наблюдаемость', Architecture: 'Архитектура', Variables: 'Переменные',
   Deployments: 'Деплои', Metrics: 'Метрики', Console: 'Консоль', 'Ask your administrator': 'Обратитесь к администратору',
 };
-const DICT: Record<Lang, Record<string, string>> = { en: {}, uz: { ...UZ_SOCIAL, ...UZ }, ru: { ...RU_SOCIAL, ...RU } };
+const DICT: Record<Lang, Record<string, string>> = { en: {}, uz: { ...UZ_PROJECT, ...UZ_UI, ...UZ_SOCIAL, ...UZ }, ru: { ...RU_PROJECT, ...RU_UI, ...RU_SOCIAL, ...RU } };
 
 export const translate = (lang: Lang, s: string) => DICT[lang][s] ?? s;
 /** For code outside components (modals, menus, toasts): translates with the language chosen right now. */
 export const tx = (s: string) => translate(getPrefs().lang, s);
+/** A sentence with values: `tf('Deleted **{0}**', name)`. The key keeps `{0}`, `{1}` so each language can put the value where it belongs. */
+export const tf = (s: string, ...v: (string | number)[]) => tx(s).replace(/\{(\d)\}/g, (_, i: string) => String(v[+i] ?? ''));
 export function useT() {
   const { lang } = usePrefs();
   return (s: string) => translate(lang, s);
