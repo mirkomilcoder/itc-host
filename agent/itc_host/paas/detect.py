@@ -239,6 +239,34 @@ def node_install(root: Path) -> tuple[str, str, str]:
     return "npm install --include=dev --no-audit --no-fund", "npm run", "npm"
 
 
+NODE_MANIFESTS = ("package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", ".npmrc",
+                  ".yarnrc", ".yarnrc.yml", "bun.lockb", "bun.lock")
+INSTALL_HOOKS = ("preinstall", "install", "postinstall", "prepare")
+
+
+def node_deps_copy(root: Path) -> str:
+    """The Dockerfile lines that bring in only what the install needs, so an unchanged lock file reuses the
+    installed node_modules from the build cache instead of installing everything on every deploy.
+    Workspaces and install scripts that run project files need the whole project: then it is `COPY . .`."""
+    pkg = _pkg(root)
+    if pkg.get("workspaces") or (root / "pnpm-workspace.yaml").is_file() or (root / ".yarn").is_dir():
+        return "COPY --chown=node:node . ."
+    if (pkg.get("prisma") or {}).get("schema") if isinstance(pkg.get("prisma"), dict) else False:
+        return "COPY --chown=node:node . ."  # a schema somewhere else: the client's own install step needs it
+    # @prisma/client generates itself on install from prisma/schema.prisma, so that folder always comes too
+    extra = ["COPY --chown=node:node prisma ./prisma"] if (root / "prisma").is_dir() else []
+    for hook in INSTALL_HOOKS:
+        cmd = str((pkg.get("scripts") or {}).get(hook) or "").strip()
+        if not cmd:
+            continue
+        if re.fullmatch(r"(npx )?prisma generate( --[\w=./-]+)*", cmd) and (root / "prisma").is_dir():
+            extra.append("COPY --chown=node:node prisma ./prisma")
+        elif not re.fullmatch(r"(npx )?husky( install)?|husky \|\| true|is-ci \|\| husky( install)?", cmd):
+            return "COPY --chown=node:node . ."
+    files = [f for f in NODE_MANIFESTS if (root / f).is_file()]
+    return "\n".join([f"COPY --chown=node:node {' '.join(files)} ./", *dict.fromkeys(extra)])
+
+
 def _is_spa(pkg: dict) -> bool:
     deps = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
     scripts = pkg.get("scripts") or {}
@@ -439,7 +467,7 @@ def detect(root: Path, forced: str | None = None, node: str = "", repo_root: Pat
         build = rs.get("buildCommand") or (f"{run} build" if "build" in scripts else "true")
         if rs.get("buildCommand"):
             d.note = (d.note + "; " if d.note else "") + "render.yaml buildCommand"
-        d.vars.update(INSTALL=install, BUILD=build)
+        d.vars.update(INSTALL=install, BUILD=build, DEPS_COPY=node_deps_copy(root))
         if kind == "node":
             dev = set((_pkg(root).get("devDependencies") or {}))
             start = " ".join([str(scripts.get("start") or ""), *d.commands.values(), rs.get("startCommand", "")])

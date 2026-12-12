@@ -11,9 +11,9 @@ export function ago(ts: number | null | undefined): string {
   const u = U[getPrefs().lang];
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
   if (s < 45) return u[0];
-  if (s < 3600) return u[1].replace('{n}', String(Math.round(s / 60)));
-  if (s < 86400) return u[2].replace('{n}', String(Math.round(s / 3600)));
-  if (s < 86400 * 30) return u[3].replace('{n}', String(Math.round(s / 86400)));
+  if (s < 3600) return u[1].replace('{n}', String(Math.floor(s / 60)));
+  if (s < 86400) return u[2].replace('{n}', String(Math.floor(s / 3600)));
+  if (s < 86400 * 30) return u[3].replace('{n}', String(Math.floor(s / 86400)));
   return new Date(ts * 1000).toLocaleDateString(getPrefs().lang === 'en' ? 'en-GB' : getPrefs().lang, { day: 'numeric', month: 'short' });
 }
 export const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };

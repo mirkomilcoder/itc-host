@@ -5,7 +5,7 @@ import { navigate } from '../ui';
 import { useData } from '../data';
 import type { AuditRow } from '../api';
 import { Av, Ic, Mark, Word } from './kit';
-import { useT } from './i18n';
+import { useT, tx } from './i18n';
 import { go, type View, PATH_OF } from './nav';
 import { showMenu, usePrefs } from './store';
 import { openPalette } from './Palette';
@@ -28,7 +28,7 @@ function NavSection({ children }: { children: ReactNode }) {
   return <div className="dsec" ref={ref}><span className="dind" style={{ top: top ?? 0, opacity: top == null ? 0 : 1 }} />{children}</div>;
 }
 
-const KEYS: Record<string, string> = { projects: 'p', templates: 't', activity: 'a', usage: 'u', team: 'm', databases: 'd', volumes: 'v', domains: 'o', crons: 'c' };
+const KEYS: Record<string, string> = { chat: 'h', explore: 'e', projects: 'p', templates: 't', activity: 'a', usage: 'u', team: 'm', databases: 'd', volumes: 'v', domains: 'o', crons: 'c' };
 
 export function Sidebar({ view }: { view: View }) {
   const t = useT();
@@ -41,23 +41,24 @@ export function Sidebar({ view }: { view: View }) {
   );
   const name = u.name || u.login;
   return (
-    <aside className="dside" id="sb" aria-label="Main">
+    <aside className="dside" id="sb" aria-label={tx("Main")}>
       <button className="dws" onClick={(e) => showMenu(e.currentTarget, [{ h: 'Workspace' }, { l: `${name}’s Projects`, i: 'folder', on: true }, '-', { l: 'Workspace settings', i: 'gear', fn: () => go('account', { tab: 'workspace' }) }])}>
         <Av u={{ login: u.login, name, avatar: u.avatar }} sz={30} />
-        <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}’s Projects</b><small>Personal</small></span>
+        <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}’s Projects</b><small>{t('Personal')}</small></span>
         <span className="dim"><Ic n="updown" s={15} /></span>
       </button>
       <NavSection>{dn('projects', 'Projects', 'grid')}{dn('templates', 'Templates', 'layers')}</NavSection>
+      <NavSection>{dn('chat', 'Chat', 'chat')}{dn('explore', 'Explore', 'compass')}</NavSection>
       <NavSection>{dn('activity', 'Activity', 'activity')}{dn('usage', 'Usage', 'chart')}{dn('team', 'People', 'users')}</NavSection>
       <NavSection>{dn('databases', 'Databases', 'db')}{dn('volumes', 'Volumes', 'disk')}{dn('domains', 'Domains', 'globe')}{dn('crons', 'Cron jobs', 'clock')}</NavSection>
       {u.role === 'admin' && (
         <button className="dadm" title="Admin paneliga" onClick={() => navigate('/admin')}>
-          <span className="dni"><Ic n="shield" s={17} /></span><span style={{ flex: 1 }}>Admin paneliga</span><Ic n="chev" s={15} />
+          <span className="dni"><Ic n="shield" s={17} /></span><span style={{ flex: 1 }}>{t('Admin paneliga')}</span><Ic n="chev" s={15} />
         </button>
       )}
       <div className="dfoot">
         <button className="row" style={{ flex: 1, textAlign: 'left' }} onClick={(e) => accountMenu(e.currentTarget, u.login, u.role === 'admin')}><Av u={{ login: u.login, name, avatar: u.avatar }} sz={28} /><span style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.login}</span></button>
-        <button className="ib" aria-label="Account menu" onClick={(e) => accountMenu(e.currentTarget, u.login, u.role === 'admin')}><Ic n="more" /></button>
+        <button className="ib" aria-label={tx("Account menu")} onClick={(e) => accountMenu(e.currentTarget, u.login, u.role === 'admin')}><Ic n="more" /></button>
       </div>
     </aside>
   );
@@ -69,12 +70,13 @@ export const logout = () => logoutFn();
 export function accountMenu(el: Element, login: string, admin = false) {
   showMenu(el, [
     { h: `@${login}` },
-    { l: 'Account settings', i: 'gear', fn: () => go('account') },
+    { l: 'My profile', i: 'user', fn: () => navigate(`/u/${login}`) },
+    { l: 'Customize profile', i: 'palette', fn: () => go('account') },
+    { l: 'Account settings', i: 'gear', fn: () => go('account', { tab: 'appearance' }) },
     { l: 'MCP', i: 'zap', fn: () => go('account', { tab: 'mcp' }) },
     { l: 'Devices', i: 'server', fn: () => go('account', { tab: 'devices' }) },
     '-',
     ...(admin ? [{ l: 'Admin paneliga', i: 'shield', fn: () => navigate('/admin') }, '-' as const] : []),
-    '-',
     { l: 'Sign out', i: 'logout', danger: true, fn: () => logoutFn() },
   ], { right: true });
 }
@@ -94,26 +96,27 @@ export function TopBar({ view }: { view: View }) {
   const n = useNotifs();
   return (
     <header className="dtop" id="top">
-      <button className="ib mob" aria-label="Menu" onClick={() => document.querySelector('.cx')?.classList.toggle('navopen')}><Ic n="menu" /></button>
-      <button aria-label="Projects home" className="row" style={{ gap: 10 }} onClick={() => go('projects')}><Mark s={26} /><Word fs={19} /></button>
+      <button className="ib mob" aria-label={tx("Menu")} onClick={() => document.querySelector('.cx')?.classList.toggle('navopen')}><Ic n="menu" /></button>
+      <button aria-label={tx("Projects home")} className="row" style={{ gap: 10 }} onClick={() => go('projects')}><Mark s={26} /><Word fs={19} /></button>
       <button className="cmdb" onClick={openPalette}><Ic n="search" s={15} /><span>{t('Search projects, services, commands')}</span><kbd>Ctrl</kbd><kbd>K</kbd></button>
       {view === 'account' && <><span className="vsep" style={{ margin: '0 14px' }} /><button className="acback" onClick={() => go('projects')}><Ic n="chev" s={15} /><span>{t('Back to projects')}</span></button></>}
       <span className="sp" />
-      <button className="ib" aria-label="Search" title="Search  Ctrl K" style={{ width: 40, height: 40 }} onClick={openPalette}><Ic n="search" s={19} /></button>
-      <button className="ib" aria-label="Notifications" style={{ width: 40, height: 40 }} onClick={() => notifOpen.set(!notifOpen.get())}><Ic n="bell" s={19} />{n.unread > 0 && <span className="ndot" />}</button>
+      <button className="ib" aria-label={tx("Search")} title="Search  Ctrl K" style={{ width: 40, height: 40 }} onClick={openPalette}><Ic n="search" s={19} /></button>
+      <button className="ib" aria-label={tx("Notifications")} style={{ width: 40, height: 40 }} onClick={() => notifOpen.set(!notifOpen.get())}><Ic n="bell" s={19} />{n.unread > 0 && <span className="ndot" />}</button>
       <span className="vsep" style={{ margin: '0 6px' }} />
-      <button className="tav" aria-label="Account" onClick={(e) => accountMenu(e.currentTarget, u.login, u.role === 'admin')}><Av u={{ login: u.login, name: u.name, avatar: u.avatar }} sz={30} /></button>
+      <button className="tav" aria-label={tx("Account")} onClick={(e) => accountMenu(e.currentTarget, u.login, u.role === 'admin')}><Av u={{ login: u.login, name: u.name, avatar: u.avatar }} sz={30} /></button>
     </header>
   );
 }
 
 export function NotifPanel() {
+  const tr = useT();
   const open = notifOpen.use();
   const n = useNotifs();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const down = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.notif, [aria-label="Notifications"]')) notifOpen.set(false); };
+    const down = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.notif, [aria-label={tx("Notifications")}]')) notifOpen.set(false); };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') notifOpen.set(false); };
     document.addEventListener('mousedown', down); document.addEventListener('keydown', key);
     ref.current?.querySelector('button')?.focus();
@@ -121,10 +124,10 @@ export function NotifPanel() {
   }, [open]);
   if (!open) return null;
   return (
-    <div className="notif" role="dialog" aria-label="Notifications" ref={ref}>
-      <div className="nh"><h2 style={{ flex: 1 }}>Notifications</h2>{n.unread > 0 && <button className="btn sm ghost" onClick={n.markAll}>Mark all read</button>}<button className="ib sm" aria-label="Close" onClick={() => notifOpen.set(false)}><Ic n="x" s={14} /></button></div>
+    <div className="notif" role="dialog" aria-label={tx("Notifications")} ref={ref}>
+      <div className="nh"><h2 style={{ flex: 1 }}>{tr('Notifications')}</h2>{n.unread > 0 && <button className="btn sm ghost" onClick={n.markAll}>{tr('Mark all read')}</button>}<button className="ib sm" aria-label={tx("Close")} onClick={() => notifOpen.set(false)}><Ic n="x" s={14} /></button></div>
       <div className="nb">
-        {n.rows.length === 0 && <div className="empty"><div className="eic"><Ic n="bell" s={22} /></div><h2>You’re all caught up</h2><p>Deploy results, alerts and team changes show up here.</p></div>}
+        {n.rows.length === 0 && <div className="empty"><div className="eic"><Ic n="bell" s={22} /></div><h2>You’re all caught up</h2><p>{tr('Deploy results, alerts and team changes show up here.')}</p></div>}
         {n.rows.slice(0, 15).map((r) => {
           const k = kindOfAction(r);
           const app = r.target.match(/^apps\/([a-z0-9-]+)/)?.[1];

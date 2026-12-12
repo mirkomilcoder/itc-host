@@ -74,6 +74,16 @@ export async function post<T>(path: string, body?: unknown): Promise<T> {
   return parse(r) as Promise<T>;
 }
 
+/** Sends a file as the raw request body (the gateway checks what it really is). */
+export async function upload<T>(path: string, file: Blob): Promise<T> {
+  const r = await fetch(path, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-ITC-CSRF': csrf },
+    body: file,
+  });
+  return parse(r) as Promise<T>;
+}
+
 /** Session probe without triggering the logged-out handler. */
 export async function probeSession(): Promise<SessionInfo | null> {
   const r = await fetch('/api/session', { credentials: 'same-origin' });
@@ -130,4 +140,4 @@ export interface FsItem { name: string; dir: boolean; link: boolean; size: numbe
 
 // ---- projects: Render-style groups of services, split into environments (gateway /api/projects) ----
 export interface GroupEnv { id: number; name: string; created_at: number; apps: string[]; dbs?: string[] }
-export interface Group { id: number; name: string; created_by: number; created_login: string; created_at: number; can_manage: boolean; envs: GroupEnv[] }
+export interface Group { id: number; name: string; created_by: number; created_login: string; created_at: number; can_manage: boolean; envs: GroupEnv[]; visibility?: 'public' | 'secret'; description?: string }

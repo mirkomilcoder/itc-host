@@ -17,6 +17,7 @@ import './console/css/ui-dock.css';
 import './console/css/ui-focus.css';
 import './console/css/ui-orbit.css';
 import './console/css/extra.css';
+import './console/css/social.css';
 import App from './App';
 import { applyTheme } from './ui';
 

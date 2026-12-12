@@ -151,8 +151,22 @@ export function AuthScreen() {
           {err && <div className="errbox" role="alert" style={{ textAlign: 'left' }}><Ic n="alert" /><div><b>{err[0]}</b><p className="mut sm" style={{ marginTop: 3 }}>{err[1]}</p></div></div>}
           <button className="btn pri gh2" disabled={going || !cfg?.configured} onClick={start}>{going ? <span className="spin" /> : <Ic n="github" s={20} />} {going ? 'Opening GitHub…' : err ? 'Try again' : t('Continue with GitHub')}</button>
         </div>
+        <a className="promo" href="https://itc-academy.uz" target="_blank" rel="noopener">
+          <span className="pr-top">
+            <span className="pr-badge"><Ic n="sparkles" s={13} /> ITC Academy × ITC-HOST</span>
+            <span className="pr-live"><i /> o‘quvchilar uchun</span>
+          </span>
+          <b className="pr-h">O‘rgan. Yarat. <span>Deploy qil.</span></b>
+          <span className="pr-p">ITC Academy’da istalgan yo‘nalishda dasturlashni o‘rganing — loyihangiz darsdan to‘g‘ri haqiqiy serverga, ITC‑HOST’ga chiqadi.</span>
+          <span className="pr-flow">
+            <span><Ic n="book" s={14} /> O‘qish</span><Ic n="chev" s={12} />
+            <span><Ic n="github" s={14} /> GitHub</span><Ic n="chev" s={12} />
+            <span><Ic n="rocket" s={14} /> Deploy</span>
+          </span>
+          <span className="pr-cta">Kursni tanlash — itc-academy.uz <Ic n="ext" s={14} /></span>
+        </a>
+        <div className="pr-note">Only GitHub sign-in is supported.</div>
       </div>
-      <div className="below" style={{ top: 'calc(50% + 250px)' }}>Only GitHub sign-in is supported.</div>
     </div>
   );
 }

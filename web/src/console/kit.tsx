@@ -1,11 +1,13 @@
 /** Small building blocks shared by every console screen. Class names match the approved prototype's CSS. */
 import { useEffect, useId, useRef, useState, type ReactNode, type CSSProperties } from 'react';
+import { tx } from './i18n';
 import { ICONS } from './icons.data';
+import { EXTRA } from './icons.extra';
 
 export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function Ic({ n, s = 16, className = '' }: { n: string; s?: number; className?: string }) {
-  return <svg className={`i ${className}`} width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[n] || '' }} />;
+  return <svg className={`i ${className}`} width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[n] || EXTRA[n] || '' }} />;
 }
 
 /** The ITC-HOST mark: cloud with an italic "H" and two speed lines, cyan -> blue -> purple. */
@@ -76,7 +78,7 @@ export function useDebounced<T>(v: T, ms = 160) {
 
 export async function copyText(text: string, msg = 'Copied') {
   const { toast } = await import('./store');
-  try { await navigator.clipboard.writeText(text); toast(msg, 'ok'); } catch { toast('Could not copy. Select the text and press Ctrl C.', 'warn'); }
+  try { await navigator.clipboard.writeText(text); toast(msg, 'ok'); } catch { toast(tx("Could not copy. Select the text and press Ctrl C."), 'warn'); }
 }
 
 /** Plain text with **bold** and `code` only: user data can be put in a message without being parsed as HTML. */

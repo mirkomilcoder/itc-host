@@ -5,7 +5,7 @@ import { useData } from '../../data';
 import { Empty, Ic, useDebounced } from '../kit';
 import { actionText, kindOfAction, type ActKind } from '../activity';
 import { ago } from '../fmt';
-import { useT } from '../i18n';
+import { useT, tx } from '../i18n';
 
 const KINDS: Record<ActKind, [string, string, string]> = { deploy: ['rocket', 'Deploy', 'ac'], config: ['key', 'Variables', 'warn'], infra: ['server', 'Infrastructure', 'vi'], team: ['users', 'Team', 'pk'] };
 const DAY = 86400;
@@ -30,7 +30,7 @@ export function ActivityFeed({ rows, filters = true, scope }: { rows: AuditRow[]
           <div className="tmeta"><span>{a.login}</span><span className="dim" title={new Date(a.ts * 1000).toLocaleString()}>{ago(a.ts)}</span></div></div></div>,
     );
   }
-  if (!filters) return <div className="tl2">{items.length ? items : <p className="dim">Nothing yet.</p>}</div>;
+  if (!filters) return <div className="tl2">{items.length ? items : <p className="dim">{t('Nothing yet.')}</p>}</div>;
   const tone = (a: AuditRow) => (a.ok ? '' : 'err');
   const days = Array.from({ length: 14 }, (_, i) => rows.filter((a) => a.ts <= now - (13 - i) * DAY && a.ts > now - (14 - i) * DAY));
   const mx = Math.max(1, ...days.map((d) => d.length));
@@ -44,11 +44,11 @@ export function ActivityFeed({ rows, filters = true, scope }: { rows: AuditRow[]
         <div className="as wide"><span className="dim sm">{t('Last 14 days')}</span><div className="spark2">{days.map((d, i) => <i key={i} className={d.some((a) => !a.ok) ? 'e' : ''} style={{ height: `${Math.max(6, (d.length / mx) * 100)}%`, animationDelay: `${i * 30}ms` }} title={`${d.length} events`} />)}</div></div>
       </div>
       <div className="toolbar" style={{ margin: '18px 0 6px' }}>
-        <div className="inpi"><Ic n="search" s={15} /><input className="inp" placeholder={t('Search activity')} value={q} aria-label="Search activity" onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="inpi"><Ic n="search" s={15} /><input className="inp" placeholder={t('Search activity')} value={q} aria-label={tx("Search activity")} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="chips">{([['all', 'All', 'activity'], ...Object.entries(KINDS).map(([k, v]) => [k, v[1], v[0]])] as [string, string, string][]).map(([k, l, i]) => (
           <button key={k} className={`chip ${f === k ? 'on' : ''}`} onClick={() => setF(k as 'all' | ActKind)}><span style={{ display: 'inline-flex', verticalAlign: -2, marginRight: 5 }}><Ic n={i} s={13} /></span>{l}<span className="cn">{k === 'all' ? rows.length : rows.filter((a) => kindOfAction(a) === k).length}</span></button>))}</div>
       </div>
-      <div className="tl2">{items.length ? items : <Empty i="activity" t="Nothing matches" p="Try another filter or search word." />}</div>
+      <div className="tl2">{items.length ? items : <Empty i="activity" t={tx("Nothing matches")} p={tx("Try another filter or search word.")} />}</div>
     </>
   );
 }

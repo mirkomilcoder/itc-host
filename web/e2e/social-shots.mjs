@@ -1,0 +1,40 @@
+// Screenshots of the community screens (chat, explore, profiles, profile editor):  node e2e/social-shots.mjs <outDir> [theme] [width]
+import { chromium } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+
+const out = process.argv[2] || 'shots-social';
+const theme = process.argv[3] || 'dark';
+const width = +(process.argv[4] || 1440);
+mkdirSync(out, { recursive: true });
+const PORT = 4191;
+const srv = spawn('node', ['e2e/mock-gateway.mjs', String(PORT)], { stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 800));
+const b = await chromium.launch();
+const ctx = await b.newContext({ viewport: { width, height: width < 600 ? 860 : 900 }, deviceScaleFactor: width < 600 ? 2 : 1 });
+await ctx.addInitScript((theme) => localStorage.setItem('itc-host-console', JSON.stringify({ theme, ui: 'default', density: 'comfortable', lang: 'uz' })), theme);
+await ctx.request.post(`http://localhost:${PORT}/api/me/prefs`, { headers: { 'x-itc-csrf': 'mock-csrf' }, data: { ui: 'default', theme, lang: 'uz' } });
+const pg = await ctx.newPage();
+const errs = new Set();
+pg.on('pageerror', (e) => errs.add(String(e).slice(0, 300)));
+pg.on('console', (m) => { if (m.type() === 'error') errs.add(m.text().slice(0, 300)); });
+const tag = `${theme}-${width}`;
+const shot = async (name, path, then) => {
+  await pg.goto(`http://localhost:${PORT}${path}`);
+  await pg.waitForTimeout(1600);
+  if (then) await then();
+  await pg.screenshot({ path: `${out}/${name}-${tag}.png` });
+};
+await shot('chat', '/chat');
+await shot('chat-popout', '/chat', async () => { const a = pg.locator('.chat .mav, .chat [data-uid], .chat .msg .av, .chat .msg img').first(); if (await a.count()) { await a.click(); await pg.waitForTimeout(900); } });
+await shot('chat-feed', '/chat', async () => { const t = pg.locator('.chtabs button').nth(1); if (await t.count()) { await t.click(); await pg.waitForTimeout(900); } });
+await shot('explore', '/explore');
+await shot('explore-people', '/explore/people');
+await shot('user-me', '/u/mirkomilcoder');
+await shot('user-aziz', '/u/azizdev');
+await shot('user-me-full', '/u/mirkomilcoder', async () => { await pg.screenshot({ path: `${out}/user-me-fullpage-${tag}.png`, fullPage: true }); });
+await shot('profile-editor', '/profile');
+await shot('profile-editor-full', '/profile', async () => { await pg.screenshot({ path: `${out}/profile-editor-fullpage-${tag}.png`, fullPage: true }); });
+await shot('projects', '/');
+console.log([...errs].join('\n') || 'no console errors');
+await b.close(); srv.kill();

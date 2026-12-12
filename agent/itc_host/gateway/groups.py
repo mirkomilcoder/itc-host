@@ -40,15 +40,21 @@ class Groups:
             # and who created each managed database (its password is theirs to see)
             "CREATE TABLE IF NOT EXISTS db_creators (db TEXT PRIMARY KEY, gh_id INTEGER, login TEXT, created_at INTEGER);"
         )
+        # public = everyone on the server sees it in Explore; secret (the default, as before) = only its owner and staff
+        cols = {r[1] for r in db.execute("PRAGMA table_info(projects)")}
+        if "visibility" not in cols:
+            db.execute("ALTER TABLE projects ADD COLUMN visibility TEXT NOT NULL DEFAULT 'secret'")
+        if "description" not in cols:
+            db.execute("ALTER TABLE projects ADD COLUMN description TEXT NOT NULL DEFAULT ''")
 
     # ---- read
 
     def get(self, pid: int) -> dict | None:
-        row = self.db.execute("SELECT id, name, created_by, created_login, created_at FROM projects WHERE id=?",
-                              (pid,)).fetchone()
+        row = self.db.execute("SELECT id, name, created_by, created_login, created_at, visibility, description"
+                              " FROM projects WHERE id=?", (pid,)).fetchone()
         if not row:
             return None
-        p = dict(zip(("id", "name", "created_by", "created_login", "created_at"), row))
+        p = dict(zip(("id", "name", "created_by", "created_login", "created_at", "visibility", "description"), row))
         p["envs"] = []
         for eid, ename, eat in self.db.execute(
                 "SELECT id, name, created_at FROM project_envs WHERE project=? ORDER BY id", (pid,)).fetchall():
@@ -75,12 +81,23 @@ class Groups:
 
     # ---- write
 
-    def create(self, name: str, env_name: str, gh_id: int, login: str) -> int:
+    def create(self, name: str, env_name: str, gh_id: int, login: str, visibility: str = "secret",
+               description: str = "") -> int:
         t = int(self.now())
-        pid = self.db.execute("INSERT INTO projects (name, created_by, created_login, created_at) VALUES (?,?,?,?)",
-                              (name, gh_id, login, t)).lastrowid
+        pid = self.db.execute("INSERT INTO projects (name, created_by, created_login, created_at, visibility, description)"
+                              " VALUES (?,?,?,?,?,?)", (name, gh_id, login, t, visibility, description)).lastrowid
         self.db.execute("INSERT INTO project_envs (project, name, created_at) VALUES (?,?,?)", (pid, env_name, t))
         return pid
+
+    def set_visibility(self, pid: int, visibility: str) -> None:
+        self.db.execute("UPDATE projects SET visibility=? WHERE id=?", (visibility, pid))
+
+    def set_description(self, pid: int, description: str) -> None:
+        self.db.execute("UPDATE projects SET description=? WHERE id=?", (description, pid))
+
+    def public(self) -> list[dict]:
+        ids = [r[0] for r in self.db.execute("SELECT id FROM projects WHERE visibility='public' ORDER BY created_at DESC")]
+        return [p for p in (self.get(i) for i in ids) if p]
 
     def rename(self, pid: int, name: str) -> None:
         self.db.execute("UPDATE projects SET name=? WHERE id=?", (name, pid))

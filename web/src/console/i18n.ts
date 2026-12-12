@@ -2,7 +2,8 @@
  * Interface language (English / Uzbek / Russian). Strings are keyed by their English text, so a missing
  * translation falls back to readable English and new screens can be written in English first.
  */
-import { usePrefs, type Lang } from './store';
+import { getPrefs, usePrefs, type Lang } from './store';
+import { RU_SOCIAL, UZ_SOCIAL } from './i18n.social';
 
 const UZ: Record<string, string> = {
   Projects: 'Loyihalar', Templates: 'Shablonlar', Activity: 'Faoliyat', Usage: 'Resurslar', People: 'Odamlar', Databases: 'Ma’lumotlar bazalari',
@@ -39,9 +40,11 @@ const RU: Record<string, string> = {
   Members: 'Участники', Logs: 'Логи', Settings: 'Настройки', Observability: 'Наблюдаемость', Architecture: 'Архитектура', Variables: 'Переменные',
   Deployments: 'Деплои', Metrics: 'Метрики', Console: 'Консоль', 'Ask your administrator': 'Обратитесь к администратору',
 };
-const DICT: Record<Lang, Record<string, string>> = { en: {}, uz: UZ, ru: RU };
+const DICT: Record<Lang, Record<string, string>> = { en: {}, uz: { ...UZ_SOCIAL, ...UZ }, ru: { ...RU_SOCIAL, ...RU } };
 
 export const translate = (lang: Lang, s: string) => DICT[lang][s] ?? s;
+/** For code outside components (modals, menus, toasts): translates with the language chosen right now. */
+export const tx = (s: string) => translate(getPrefs().lang, s);
 export function useT() {
   const { lang } = usePrefs();
   return (s: string) => translate(lang, s);

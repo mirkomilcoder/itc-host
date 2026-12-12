@@ -1,5 +1,6 @@
 /** Command palette (Ctrl K) and the shortcuts sheet (?). */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { tx } from './i18n';
 import { navigate } from '../ui';
 import { Ic, useDebounced } from './kit';
 import { go, goProject, type View } from './nav';
@@ -13,11 +14,11 @@ export const openPalette = () => paletteOpen.set(true);
 interface Item { g: string; l: string; i: string; sub?: string; k?: string; run: () => void }
 
 export function shortcutsSheet() {
-  const L: [string, string][] = [['Ctrl K', 'Open command palette'], ['/', 'Search'], ['N', 'New project'], ['G then P', 'Go to projects'], ['G then T', 'Go to templates'], ['G then A', 'Go to activity'],
+  const L: [string, string][] = [['Ctrl K', 'Open command palette'], ['/', 'Search'], ['N', 'New project'], ['G then H', 'Go to the chat'], ['G then E', 'Go to explore'], ['G then P', 'Go to projects'], ['G then T', 'Go to templates'], ['G then A', 'Go to activity'],
     ['G then U', 'Go to usage'], ['G then M', 'Go to people'], ['G then D', 'Go to databases'], ['G then V', 'Go to volumes'], ['G then O', 'Go to domains'], ['G then C', 'Go to cron jobs'], ['G then S', 'Go to settings'],
     ['F', 'Fit canvas to screen'], ['Ctrl Z', 'Undo on the canvas'], ['Shift Enter', 'Deploy staged changes'], ['Esc', 'Close dialogs, menus and panels'], ['?', 'Show this list']];
   openModal({
-    title: 'Keyboard shortcuts',
+    title: tx("Keyboard shortcuts"),
     render: () => (
       <div style={{ display: 'grid', gap: 2 }}>
         {L.map(([k, l]) => (
@@ -31,7 +32,7 @@ export function shortcutsSheet() {
   });
 }
 
-const NAV: [View, string, string, string?][] = [['projects', 'Projects', 'grid', 'G P'], ['templates', 'Templates', 'layers', 'G T'], ['activity', 'Activity', 'activity', 'G A'], ['usage', 'Usage', 'chart', 'G U'],
+const NAV: [View, string, string, string?][] = [['chat', 'Chat', 'chat', 'G H'], ['explore', 'Explore', 'compass', 'G E'], ['projects', 'Projects', 'grid', 'G P'], ['templates', 'Templates', 'layers', 'G T'], ['activity', 'Activity', 'activity', 'G A'], ['usage', 'Usage', 'chart', 'G U'],
   ['team', 'People', 'users', 'G M'], ['databases', 'Databases', 'db', 'G D'], ['volumes', 'Volumes', 'disk', 'G V'], ['domains', 'Domains', 'globe', 'G O'], ['crons', 'Cron jobs', 'clock', 'G C'], ['account', 'Account settings', 'gear', 'G S']];
 
 export function Palette({ onNew }: { onNew: () => void }) {
@@ -71,13 +72,13 @@ export function Palette({ onNew }: { onNew: () => void }) {
   let g = '';
   return (
     <div className="bk" style={{ alignItems: 'start', paddingTop: '14vh' }} onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="pal" role="dialog" aria-label="Command palette" onKeyDown={(e) => {
+      <div className="pal" role="dialog" aria-label={tx("Command palette")} onKeyDown={(e) => {
         if (e.key === 'Escape') { e.stopPropagation(); close(); }
         else if (e.key === 'ArrowDown') { setSel((s) => Math.min(list.length - 1, s + 1)); e.preventDefault(); }
         else if (e.key === 'ArrowUp') { setSel((s) => Math.max(0, s - 1)); e.preventDefault(); }
         else if (e.key === 'Enter') { e.preventDefault(); run(sel); }
       }}>
-        <div className="pin"><Ic n="search" s={18} /><input id="pq" ref={inp} placeholder="Search projects, services, or type a command" autoComplete="off" aria-label="Search" value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }} /><kbd>esc</kbd></div>
+        <div className="pin"><Ic n="search" s={18} /><input id="pq" ref={inp} placeholder={tx("Search projects, services, or type a command")} autoComplete="off" aria-label={tx("Search")} value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }} /><kbd>esc</kbd></div>
         <div className="pres" role="listbox">
           {list.map((x, i) => {
             const head = x.g !== g ? <div className="pg" key={`g${x.g}`}>{x.g}</div> : null; g = x.g;
