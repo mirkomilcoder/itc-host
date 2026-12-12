@@ -615,3 +615,53 @@ def test_custom_domain_roles():
     a = gw.DEV_APP_ACTIONS
     assert a[("GET", "domains")] == "view" and a[("POST", "domains/check")] == "deploy"
     assert a[("POST", "domains")] == "owner" and a[("POST", "domains/remove")] == "owner"
+
+
+def test_help_requests_reach_super_admins_only(tmp_path):
+    """«Qila olmayapman, admin qilsin»: a member asks for their project; only the owner / super admins see the list."""
+    async def s(app, c):
+        sent = []
+
+        async def fake_notify(r):
+            sent.append(r)
+            return 1
+        app[gw.K_BOT].notify_help = fake_notify
+        tok, csrf = as_dev(app, {"shop": "view"})
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        r = await c.post("/api/me/help", cookies=ck, headers=h, json={"app": "other", "topic": "google"})
+        assert r.status == 403  # not their project
+        r = await c.post("/api/me/help", cookies=ck, headers=h, json={"app": "shop", "topic": "bogus"})
+        assert r.status == 400
+        r = await c.post("/api/me/help", cookies=ck, headers=h, json={"app": "shop", "topic": "google", "text": "ulab bering"})
+        body = await r.json()
+        assert r.status == 200 and body["created"] and body["sent"] == 1 and sent[0]["gh_id"] == DEV
+        r = await c.post("/api/me/help", cookies=ck, headers=h, json={"app": "shop", "topic": "google"})
+        assert (await r.json())["created"] is False and len(sent) == 1  # no second message for the same ask
+        mine = (await (await c.get("/api/me/help?app=shop", cookies=ck)).json())["requests"]
+        assert len(mine) == 1 and mine[0]["status"] == "open"
+        assert (await c.get("/api/admin/help", cookies=ck)).status == 403
+        # a limited admin does not see them either; the owner does and closes one
+        app[gw.K_PEOPLE].add_admin(60, "ops", "Ops", "", "boss", "admin", None)
+        atok, _ = login(app, gh_id=60)
+        assert (await c.get("/api/admin/help", cookies={gw.COOKIE: atok})).status == 403
+        otok, ocsrf = login(app)
+        ok, oh = {gw.COOKIE: otok}, {"Origin": ORIGIN, gw.CSRF_HEADER: ocsrf}
+        lst = await (await c.get("/api/admin/help", cookies=ok)).json()
+        assert lst["open"] == 1 and lst["requests"][0]["app"] == "shop"
+        r = await c.post("/api/admin/help", cookies=ok, headers=oh, json={"id": lst["requests"][0]["id"], "status": "done"})
+        assert r.status == 200 and (await r.json())["request"]["done_by"] == "mirkomilcoder"
+        # rate limit: a handful an hour
+        for topic in ("metrics", "domain", "other"):
+            await c.post("/api/me/help", cookies=ck, headers=h, json={"app": "shop", "topic": topic})
+        app[gw.K_PEOPLE].share("blog", DEV, "view")
+        r = await c.post("/api/me/help", cookies=ck, headers=h, json={"app": "blog", "topic": "google"})
+        assert r.status == 200
+        r = await c.post("/api/me/help", cookies=ck, headers=h, json={"app": "blog", "topic": "other"})
+        assert r.status == 429
+    run(tmp_path, s)
+
+
+def test_metrika_rights_for_project_members():
+    acts = gw.DEV_APP_ACTIONS
+    assert acts[("GET", "metrics")] == "view" and acts[("GET", "seo")] == "view"
+    assert acts[("POST", "seo")] == "owner" and acts[("POST", "seo/check")] == "view"

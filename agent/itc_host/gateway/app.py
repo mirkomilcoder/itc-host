@@ -40,6 +40,7 @@ from .terminal import run_terminal
 from . import tokens as tokmod
 from .tokens import Tokens
 from .uiprefs import UiPrefs
+from .helpdesk import Helpdesk, TOPICS as HELP_TOPICS
 from . import social as socmod
 from .social import Social
 from .pamauth import TermTickets, check_password
@@ -80,6 +81,8 @@ K_SOCIAL = web.AppKey("social", Social)
 K_SOCIAL_WS = web.AppKey("social_ws", dict)  # open sockets -> who is on each
 K_CHAT_LIMIT = web.AppKey("chat_limit", RateLimiter)
 K_SOCIAL_LIMIT = web.AppKey("social_limit", RateLimiter)
+K_HELP = web.AppKey("help", Helpdesk)
+K_HELP_LIMIT = web.AppKey("help_limit", RateLimiter)
 K_AGENT = web.AppKey("agent", ClientSession)
 K_HTTP = web.AppKey("http", ClientSession)
 # per-request session (RequestKey exists in aiohttp >= 3.12; plain str key before that)
@@ -110,6 +113,8 @@ DEV_APP_ACTIONS = {
     # their own domain on the project: everyone on it sees the state, the owner connects and removes
     ("GET", "domains"): "view", ("POST", "domains/check"): "deploy",
     ("POST", "domains"): "owner", ("POST", "domains/remove"): "owner",
+    # Metrika: everyone on the project sees its traffic; the Google ownership file is the owner's
+    ("GET", "metrics"): "view", ("GET", "seo"): "view", ("POST", "seo/check"): "view", ("POST", "seo"): "owner",
 }
 DEV_MAX_APPS = 10
 # Service sizes a developer chooses from (RAM MB, CPU cores) — same list as web/src/plans.ts.
@@ -2064,6 +2069,60 @@ async def api_me_members(req: web.Request) -> web.Response:
     return web.json_response({"projects": [{"app": a, "my_role": r, "members": people.members_of(a)} for a, r in mine.items()]})
 
 
+# ---------------------------------------------------------------- «admin qilsin»: help requests to the super admins
+
+async def api_me_help(req: web.Request) -> web.Response:
+    s: Session = req[K_SESS]
+    app_name = req.query.get("app", "")
+    if app_name and not APP_NAME.match(app_name):
+        raise jerr(web.HTTPBadRequest, "app")
+    return web.json_response({"requests": req.app[K_HELP].mine(s.gh_id, app_name), "topics": HELP_TOPICS})
+
+
+async def api_me_help_add(req: web.Request) -> web.Response:
+    s: Session = req[K_SESS]
+    doc = await _json(req)
+    app_name, topic = str(doc.get("app", "")), str(doc.get("topic", "other"))
+    if not APP_NAME.match(app_name):
+        raise jerr(web.HTTPBadRequest, "app")
+    if topic not in HELP_TOPICS:
+        raise jerr(web.HTTPBadRequest, "topic")
+    if req[K_ROLE] != "admin" and req.app[K_PEOPLE].role_in(app_name, s.gh_id) is None:
+        raise jerr(web.HTTPForbidden, "project")
+    desk = req.app[K_HELP]
+    same = desk.open_for(s.gh_id, app_name, topic)
+    if same:  # already with the admins: no second message
+        return web.json_response({"request": same, "created": False, "sent": 0})
+    if not req.app[K_HELP_LIMIT].allow(str(s.gh_id)):
+        raise jerr(web.HTTPTooManyRequests, "slow")
+    r, _ = desk.add(s.gh_id, s.login, s.name or "", app_name, topic, str(doc.get("text", "")))
+    audit(req, "help.request", app_name, HELP_TOPICS[topic])
+    sent = await req.app[K_BOT].notify_help(r)
+    return web.json_response({"request": r, "created": True, "sent": sent})
+
+
+async def admin_help(req: web.Request) -> web.Response:
+    status = req.query.get("status", "")
+    try:
+        rows = req.app[K_HELP].all(status)
+    except ValueError:
+        raise jerr(web.HTTPBadRequest, "status")
+    return web.json_response({"requests": rows, "open": req.app[K_HELP].open_count(), "topics": HELP_TOPICS})
+
+
+async def admin_help_status(req: web.Request) -> web.Response:
+    doc = await _json(req)
+    try:
+        rid = int(doc.get("id"))
+        r = req.app[K_HELP].set_status(rid, str(doc.get("status", "")), req[K_SESS].login)
+    except (TypeError, ValueError):
+        raise jerr(web.HTTPBadRequest, "status")
+    if r is None:
+        raise jerr(web.HTTPNotFound, "request")
+    audit(req, "help." + r["status"], r["app"], f"#{rid}")
+    return web.json_response({"request": r})
+
+
 async def admin_share(req: web.Request) -> web.Response:
     doc = await _json(req)
     app_name, role = str(doc.get("app", "")), str(doc.get("role", ""))
@@ -3082,6 +3141,8 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_SOCIAL].on_feed = lambda item: _feed_push(app, item)
     app[K_CHAT_LIMIT] = RateLimiter(limit=8, window=10)
     app[K_SOCIAL_LIMIT] = RateLimiter(limit=40, window=60)
+    app[K_HELP] = Helpdesk(app[K_PEOPLE].db)
+    app[K_HELP_LIMIT] = RateLimiter(limit=5, window=3600)
     app[K_MCP_LIMIT] = RateLimiter(limit=120, window=60)
     app[K_PRESENCE] = Presence()
     app[K_SITES] = Sites(cfg.origin, cfg.state_dir / "sites.json")
@@ -3179,6 +3240,10 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/me/databases/{name}/delete", api_me_db_delete)
     r.add_post("/api/me/databases/{name}/restart", api_me_db_restart)
     r.add_get("/api/me/members", api_me_members)
+    r.add_get("/api/me/help", api_me_help)
+    r.add_post("/api/me/help", api_me_help_add)
+    r.add_get("/api/admin/help", admin_help)
+    r.add_post("/api/admin/help", admin_help_status)
     r.add_get("/api/me/telegram", api_me_telegram)
     r.add_post("/api/me/telegram/link", api_me_telegram_link)
     r.add_post("/api/me/telegram/unlink", api_me_telegram_unlink)
