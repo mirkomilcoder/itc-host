@@ -129,7 +129,7 @@ export default function Projects() {
     <>
       <div className="row w" style={{ gap: 14, position: 'relative', zIndex: 1 }}>
         <h1 style={{ flex: 1 }}>{t('Projects')}</h1>
-        <div className="inpi" style={{ width: 280 }}>
+        <div className="inpi phsearch" style={{ width: 280 }}>
           <span style={{ position: 'absolute', left: 12, top: 12, color: 'var(--tx3)' }}><Ic n="search" s={16} /></span>
           <input className="inp" style={{ height: 42, paddingLeft: 38, fontSize: 15, background: 'transparent' }} placeholder={t('Search projects...')} value={f.q} aria-label={tx("Search projects")} onChange={(e) => projFilter.set({ ...f, q: e.target.value })} />
           <span style={{ position: 'absolute', right: 10, top: 10, display: 'flex', gap: 3 }}><kbd>Ctrl</kbd><kbd>K</kbd></span>
