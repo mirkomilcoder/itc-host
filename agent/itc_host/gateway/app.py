@@ -106,6 +106,9 @@ DEV_APP_ACTIONS = {
     ("POST", "settings"): "owner", ("POST", "env"): "owner", ("POST", "env/reveal"): "owner",
     ("GET", "webhook"): "owner", ("POST", "webhook"): "owner", ("POST", "webhook/reveal"): "owner",
     ("POST", "deploykey"): "owner", ("POST", "delete"): "owner",
+    # their own domain on the project: everyone on it sees the state, the owner connects and removes
+    ("GET", "domains"): "view", ("POST", "domains/check"): "deploy",
+    ("POST", "domains"): "owner", ("POST", "domains/remove"): "owner",
 }
 DEV_MAX_APPS = 10
 # Service sizes a developer chooses from (RAM MB, CPU cores) — same list as web/src/plans.ts.

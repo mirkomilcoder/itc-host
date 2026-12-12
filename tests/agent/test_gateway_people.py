@@ -72,7 +72,9 @@ def test_developer_cannot_reach_admin_parts(tmp_path):
         # not shared / not allowed with "view"
         for method, path in (("GET", "/api/v1/apps/other"), ("GET", "/api/v1/apps/shop/env"),
                              ("POST", "/api/v1/apps/shop/deploy"), ("POST", "/api/v1/apps/shop/delete"),
-                             ("POST", "/api/v1/apps/shop/env"), ("POST", "/api/v1/apps/shop/settings")):
+                             ("POST", "/api/v1/apps/shop/env"), ("POST", "/api/v1/apps/shop/settings"),
+                             ("POST", "/api/v1/apps/shop/domains"), ("POST", "/api/v1/apps/shop/domains/check"),
+                             ("POST", "/api/v1/apps/shop/domains/remove"), ("GET", "/api/v1/apps/other/domains")):
             r = await c.request(method, path, cookies=ck, headers=h)
             assert r.status == 403, (method, path)
         r = await c.post("/api/admin/users", cookies=ck, headers=h, json={"login": "x"})
@@ -606,3 +608,10 @@ def test_two_owners_cannot_manage_each_other(tmp_path):
                              headers={"Origin": ORIGIN, gw.CSRF_HEADER: o_csrf})
             assert r.status == 403 and app[gw.K_SESSIONS].get(tok) is not None
     asyncio.run(main())
+
+
+def test_custom_domain_roles():
+    # anyone on the project sees its domains, deployers may re-check, only owners connect or remove
+    a = gw.DEV_APP_ACTIONS
+    assert a[("GET", "domains")] == "view" and a[("POST", "domains/check")] == "deploy"
+    assert a[("POST", "domains")] == "owner" and a[("POST", "domains/remove")] == "owner"

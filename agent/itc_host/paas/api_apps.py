@@ -76,7 +76,11 @@ def hosting(state: Any) -> tuple[str, str, dict[str, list[str]]]:
     st = load_state()
     if not st.get("tunnel_id"):
         return state.cfg.domain, "http", {}
-    return apps_domain(st), "https", st.get("aliases") or {}
+    extra: dict[str, list[str]] = {k: list(v) for k, v in (st.get("aliases") or {}).items()}
+    for host, c in sorted((st.get("custom") or {}).items()):  # the owner's own domains, once they are live
+        if c.get("status") == "active" and c.get("app"):
+            extra.setdefault(c["app"], []).append(host)
+    return apps_domain(st), "https", extra
 
 
 def site_info(state: Any, name: str, web: bool) -> dict[str, Any]:
@@ -747,6 +751,37 @@ def register(api: Any, state: Any) -> None:
             raise HttpError(400, "webhook yoqilmagan")
         db.add_event("action", "warn", f"Webhook kaliti ko'rildi: {a['name']}", check_id=f"app:{a['name']}", actor=p.user)
         return {"secret": a["hook_secret"]}
+
+    # ---- the owner's own domains (Cloudflare for SaaS; see cloudflare.custom_add)
+
+    @api.route("GET", "/v1/apps/{name}/domains")
+    async def domains_get(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        a = get_app(q["name"], p)
+        return await h("tunnel.custom", {"op": "list", "app": a["name"], "refresh": q.get("refresh") == "1"}, timeout=90)
+
+    @api.route("POST", "/v1/apps/{name}/domains", role="developer")
+    async def domains_add(p: Peer, q: dict[str, str], b: Any) -> Any:
+        a = get_app(q["name"], p)
+        host = str((b or {}).get("host") or "")[:260] if isinstance(b, dict) else ""
+        res = await h("tunnel.custom", {"op": "add", "app": a["name"], "host": host, "by": p.user}, timeout=180)
+        if not res.get("existing"):
+            db.add_event("action", "info", f"Domen ulandi: {res['domain']['host']} → {a['name']}",
+                         "DNS: CNAME → " + str(res["domain"].get("target") or ""), check_id=f"app:{a['name']}", actor=p.user)
+        return res
+
+    @api.route("POST", "/v1/apps/{name}/domains/check", role="developer")
+    async def domains_check(p: Peer, q: dict[str, str], b: Any) -> Any:
+        a = get_app(q["name"], p)
+        host = str((b or {}).get("host") or "")[:260] if isinstance(b, dict) else ""
+        return await h("tunnel.custom", {"op": "check", "app": a["name"], "host": host}, timeout=60)
+
+    @api.route("POST", "/v1/apps/{name}/domains/remove", role="developer")
+    async def domains_remove(p: Peer, q: dict[str, str], b: Any) -> Any:
+        a = get_app(q["name"], p)
+        host = str((b or {}).get("host") or "")[:260] if isinstance(b, dict) else ""
+        res = await h("tunnel.custom", {"op": "remove", "app": a["name"], "host": host}, timeout=180)
+        db.add_event("action", "info", f"Domen uzildi: {res['removed']} ({a['name']})", check_id=f"app:{a['name']}", actor=p.user)
+        return res
 
     @api.route("POST", "/v1/apps/{name}/delete", role="admin")
     async def delete(p: Peer, q: dict[str, str], b: Any) -> Any:
