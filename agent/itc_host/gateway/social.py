@@ -37,8 +37,8 @@ EFFECTS = {"none": 1, "sparkles": 3, "snow": 3, "fireflies": 4, "butterflies": 4
            "phoenix": 7, "starfall": 7}
 # a decorative border around the whole profile card (Discord calls these profile frames)
 FRAMES = {"none": 1, "frost": 3, "circuit": 4, "neon": 5, "gilded": 6, "cosmic": 7}
-# your own banner picture (a still or an animated GIF / WebP), like Discord Nitro: a Premium perk
-CUSTOM_BANNER_LEVEL = PREMIUM_LEVEL = 5
+# your own banner picture (a still or an animated GIF / WebP), opened by level like every other cosmetic
+CUSTOM_BANNER_LEVEL = 5
 BANNER_MAX = 4 * 1024 * 1024
 BANNER_TYPES = {"gif": "image/gif", "png": "image/png", "webp": "image/webp", "jpg": "image/jpeg"}
 # the "game collection" row of a card: the tools a person builds with (the panel has an icon for each)
@@ -48,8 +48,8 @@ STACK_MAX = 6
 PRESENCE = ("online", "idle", "dnd", "invisible")
 ACCENT_LEVEL = 2   # one profile colour
 THEME_LEVEL = 4    # a two-colour gradient theme for the whole card
-# Premium is the top tier of cosmetics, earned at Platina by each person's own work. Nobody grants it, the owner
-# and admins included: being an admin is about running the platform and changes nothing on a profile.
+# Every cosmetic opens at its own level, earned by each person's own work. Nobody grants levels, the owner and
+# admins included: being an admin is about running the platform and changes nothing on a profile.
 STATUS_MAX, EMOJI_MAX, BIO_MAX = 80, 16, 5000
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -101,10 +101,15 @@ def week_challenges(week: str) -> list[tuple[str, str, str, int]]:
 
 # ---------------------------------------------------------------- chat
 
-CHANNELS = ("umumiy", "yordam", "loyihalar")
+# One room for everyone, plus private two-person conversations ("dm:<low id>:<high id>"). Messages of the
+# channels that used to exist (yordam, loyihalar) stay in the table; nothing reads or writes them any more.
+CHANNELS = ("umumiy",)
+DM_RE = re.compile(r"^dm:([0-9]{1,12}):([0-9]{1,12})$")
 MSG_MAX = 2000
 KEEP_PER_CHANNEL = 5000
-REACTIONS = ("👍", "❤️", "😂", "🔥", "🎉", "😮", "😢", "🚀", "👀", "💯")
+# a message gets one kind of mark, a star (like GitHub's); emoji reactions saved earlier stay in the table unread
+STAR = "⭐"
+REACTIONS = (STAR,)
 EDIT_WINDOW = 15 * 60
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏‪-‮⁦-⁩]")
 
@@ -470,10 +475,7 @@ class Social:
                   "uptime_days": up[0] if up else 0}
             self._stats[gh_id] = (self.now(), st)
         lv = level_of(st["xp"])
-        premium = lv["n"] >= PREMIUM_LEVEL
-        # earned premium unlocks every cosmetic; the level shown is still the real one
-        lv = {**lv, "perks": MAX_LEVEL if premium else lv["n"]}
-        return {**st, "level": lv, "premium": premium}
+        return {**st, "level": {**lv, "perks": lv["n"]}}
 
     def forget_stats(self, gh_id: int) -> None:
         self._stats.pop(gh_id, None)
@@ -515,6 +517,33 @@ class Social:
             return False
         self.db.execute("INSERT INTO chat_reactions VALUES (?,?,?)", (mid, gh_id, e))
         return True
+
+    def stars_on(self, ids: list[int]) -> dict[int, list[int]]:
+        """Who starred each message, oldest star first."""
+        out: dict[int, list[int]] = {}
+        if not ids:
+            return out
+        marks = ",".join("?" * len(ids))
+        for msg, gh_id in self.db.execute(
+                f"SELECT msg, gh_id FROM chat_reactions WHERE e=? AND msg IN ({marks}) ORDER BY rowid", (STAR, *ids)):
+            out.setdefault(msg, []).append(gh_id)
+        return out
+
+    def dms_of(self, gh_id: int) -> list[dict]:
+        """Someone's private conversations, newest first: the other person and the last message."""
+        rows = self.db.execute(
+            "SELECT c.ch, c.id, c.gh_id, c.body, c.ts, c.deleted FROM chat c JOIN (SELECT ch, MAX(id) AS last FROM chat"
+            " WHERE ch LIKE ? OR ch LIKE ? GROUP BY ch) l ON c.id = l.last ORDER BY c.id DESC",
+            (f"dm:{gh_id}:%", f"dm:%:{gh_id}")).fetchall()
+        out = []
+        for ch, mid, author, body, ts, deleted in rows:
+            pair = dm_pair(ch)
+            if not pair or gh_id not in pair:
+                continue
+            peer = pair[1] if pair[0] == gh_id else pair[0]
+            out.append({"ch": ch, "peer": peer, "last": {"id": mid, "author": author, "body": "" if deleted else body[:140],
+                                                          "ts": ts, "deleted": bool(deleted)}})
+        return out
 
     def reactions(self, ids: list[int]) -> dict[int, list[dict]]:
         out: dict[int, dict[str, list[int]]] = {}
@@ -558,12 +587,24 @@ class Social:
         self.db.execute("DELETE FROM project_stars WHERE project=?", (pid,))
 
 
+def dm_channel(a: int, b: int) -> str:
+    """The private conversation of two people (the same name whoever writes first)."""
+    lo, hi = sorted((int(a), int(b)))
+    return f"dm:{lo}:{hi}"
+
+
+def dm_pair(ch: str) -> tuple[int, int] | None:
+    m = DM_RE.match(ch or "")
+    if not m:
+        return None
+    lo, hi = int(m.group(1)), int(m.group(2))
+    return (lo, hi) if lo < hi else None
+
+
 def badges(st: dict, role: str, early: bool) -> list[str]:
     """Earned badges, most important first. The panel has the icon and the words for each key."""
     out = [role]
     t = st["totals"]
-    if st.get("premium"):
-        out.append("premium")
     if early:
         out.append("early")
     for n, key in ((100, "streak100"), (30, "streak30"), (7, "streak7")):
@@ -612,7 +653,7 @@ def public_card(u: dict, prof: dict, st: dict, role: str, early: bool) -> dict[s
             "status_text": prof["status_text"], "status_emoji": prof["status_emoji"],
             "banner": prof["banner"], "decoration": prof["decoration"], "name_fx": prof["name_fx"], "effect": prof["effect"],
             "frame": prof["frame"],
-            "accent": prof["accent"], "accent2": prof["accent2"], "premium": st.get("premium", False),
+            "accent": prof["accent"], "accent2": prof["accent2"],
             "stack": prof["stack"],
             # an uploaded banner shows only while its owner still has the perk
             "banner_img": f"/api/social/media/banner/{u['gh_id']}/{prof['banner_img'].split(':')[1]}"

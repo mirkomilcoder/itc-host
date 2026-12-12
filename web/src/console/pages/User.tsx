@@ -28,7 +28,7 @@ export default function User() {
   const [syncing, setSyncing] = useState(false);
   useLive();
   useEffect(() => { if (d.data) putCards([d.data.card]); }, [d.data]);
-  if (d.error) return <div className="dwrap"><div className="card"><Empty i="user" t={t('No one here')} p={t('This person is not a member of this server.')}><button className="btn" onClick={() => navigate('/explore/people')}>{t('See members')}</button></Empty></div></div>;
+  if (d.error) return <div className="dwrap"><div className="card"><Empty i="user" t={t('No one here')} p={t('This person is not a member of this server.')}><button className="btn" onClick={() => navigate('/chat')}>{t('See members')}</button></Empty></div></div>;
   if (!d.data) return <div className="upage"><div className="skl" style={{ height: 260, borderRadius: 18 }} /><div className="skl" style={{ height: 180, marginTop: 20 }} /></div>;
   const { card: c, stats: s } = d.data;
   const sync = async () => {
@@ -48,13 +48,13 @@ export default function User() {
         <div className="uhin">
           <div className="uhav"><DecoAv c={c} sz={128} deco={c.decoration} presence={d.data.presence} ring="var(--bg)" /></div>
           <div className="uhtx">
-            <div className="row w" style={{ gap: 10 }}><h1><NameFx c={c}>{c.name}</NameFx></h1>{c.premium && <span className="prem lg" data-tip={t('Premium')}><Ic n="gem" s={16} /> Premium</span>}</div>
+            <div className="row w" style={{ gap: 10 }}><h1><NameFx c={c}>{c.name}</NameFx></h1></div>
             <div className="uhl">@{c.login} · {t(ROLE_LABEL[c.role] || 'Developer')} · {t('joined')} {ago(d.data.joined)}{d.data.presence === 'offline' && d.data.last_seen ? ` · ${t('last seen')} ${ago(d.data.last_seen)}` : ''}</div>
             {(c.status_text || c.status_emoji) && <div className="pcbubble big">{c.status_emoji && <em>{c.status_emoji}</em>}{c.status_text}</div>}
           </div>
           <div className="uhact">
             {d.data.me ? <button className="btn pri" onClick={() => navigate('/profile')}><Ic n="palette" s={15} /> {t('Customize profile')}</button>
-              : <button className="btn pri" onClick={() => navigate(`/chat?to=${c.login}`)}><Ic n="at" s={15} /> {t('Mention in chat')}</button>}
+              : <button className="btn pri" onClick={() => navigate(`/chat?dm=${c.gh_id}`)}><Ic n="chat" s={15} /> {t('Private message')}</button>}
           </div>
         </div>
       </section>

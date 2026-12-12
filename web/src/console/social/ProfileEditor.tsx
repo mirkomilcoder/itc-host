@@ -74,7 +74,7 @@ export function ProfileEditor() {
   const set = (p: Partial<Profile>) => setD({ ...d, ...p });
   const changed = (k: keyof Profile) => JSON.stringify(d[k]) !== JSON.stringify(me.data!.profile[k]);
   const shown = peek ? { ...d, ...peek.patch } : d;
-  const preview: Card = { ...card, ...shown, premium: card.premium, banner_img: card.banner_img };
+  const preview: Card = { ...card, ...shown, banner_img: card.banner_img };
   const setTab = (k: Tab) => { setTabState(k); setPeek(null); sessionStorage.setItem(TAB_KEY, k); };
   const tabKey = (e: KeyboardEvent) => {
     const i = TABS.findIndex((x) => x.k === tab);
@@ -190,7 +190,7 @@ export function ProfileEditor() {
           <Colour label={t('Second colour (gradient)')} lv={cat.theme} ok={can(cat.theme) && !!d.accent} v={d.accent2} onChange={(v) => set({ accent2: v })} t={t} />
         </Section>);
       case 'badges': return (<>
-        <Section title={t('Your level')} note={card.premium ? 'Premium' : `${stats.xp} XP`}>
+        <Section title={t('Your level')} note={`${stats.xp} XP`}>
           <LevelBar l={card.level} />
           <div className="road">{cat.levels.map((l) => {
             const tc = TIER[l.key] || TIER.newbie;
@@ -198,7 +198,7 @@ export function ProfileEditor() {
             return <div key={l.n} className={`rstep ${got ? 'got' : ''} ${card.level.n === l.n ? 'cur' : ''}`} style={{ '--t1': tc.c, '--t2': tc.c2 } as CSSProperties}>
               <span className="rdot">{got ? <Ic n="check" s={16} /> : l.n}</span><b>{l.name}</b><small>{l.xp} XP</small></div>;
           })}</div>
-          <p className="mut sm">{t('Levels come only from your own work: commits, deploys, new projects and services, weekly challenges and active days. Each level opens new banners, decorations, effects and frames. Premium opens at level')} {cat.premium}.</p>
+          <p className="mut sm">{t('Levels come only from your own work: commits, deploys, new projects and services, weekly challenges and active days. Each level opens new banners, decorations, effects and frames.')}</p>
           <div className="row w" style={{ gap: 8 }}>
             <button className="btn sm" onClick={() => void sync()}><Ic n="github" s={14} /> {t('Sync GitHub commits')}</button>
             <small className="dim">{github.linked ? (github.synced_at ? `${t('Last sync')} ${ago(github.synced_at)}` : t('Not synced yet')) : t('GitHub is not connected')}</small>

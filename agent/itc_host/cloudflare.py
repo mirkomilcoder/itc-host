@@ -260,7 +260,8 @@ def hooks_host(st: dict[str, Any]) -> str:
 def app_hosts(app: str, domain: str, st: dict[str, Any] | None = None) -> list[str]:
     """Every hostname a project answers to: its own subdomain first, then the extra domains it was given."""
     st = load_state() if st is None else st
-    return [f"{app}.{domain}"] + [h for h in (st.get("aliases") or {}).get(app, []) if h != f"{app}.{domain}"]
+    extra = [*(st.get("aliases") or {}).get(app, []), *custom_of(app, st)]
+    return [f"{app}.{domain}"] + [h for h in dict.fromkeys(extra) if h != f"{app}.{domain}"]
 
 
 def clean_sites(raw: Any) -> list[dict[str, str]]:
@@ -285,12 +286,14 @@ def clean_sites(raw: Any) -> list[dict[str, str]]:
 
 def build_ingress(domain: str, routes: dict[str, Any], team: str, aud: str, root_app: str | None,
                   protect: bool = True, sites: list[dict[str, str]] | None = None,
-                  apps: str | None = None, hooks: str | None = None) -> list[dict[str, Any]]:
+                  apps: str | None = None, hooks: str | None = None, custom_target: str = "") -> list[dict[str, Any]]:
     """Ordered tunnel rules; the catch-all 404 must be last (Cloudflare requirement).
     sites: ITC-HOST panel hosts (-> the gateway, which has its own GitHub login). A list — even an empty
     one — means ITC-HOST mode: Cockpit is never published. sites=None is the legacy setup that publishes
     Cockpit as panel.<domain>; protect=False drops its Cloudflare Access step.
-    apps / hooks: the projects' domain and the webhook host (default: the tunnel domain, hooks.<domain>)."""
+    apps / hooks: the projects' domain and the webhook host (default: the tunnel domain, hooks.<domain>).
+    custom_target: cname.<apps_domain> — owners' own domains CNAME to it; it only needs a DNS record here
+    (their traffic arrives with its own Host and matches that project's rule)."""
     rules: list[dict[str, Any]] = []
     if sites is not None:
         for site in sites:  # the gateway sees the real Host and serves the page chosen for it
@@ -316,6 +319,9 @@ def build_ingress(domain: str, routes: dict[str, Any], team: str, aud: str, root
     if root_app and root_app in routes and apex not in taken:
         host = routes[root_app]["hosts"][0]
         rules.append({"hostname": apex, "service": "http://localhost:8088", "originRequest": {"httpHostHeader": host}})
+        taken.add(apex)
+    if custom_target and custom_target not in taken:
+        rules.append({"hostname": custom_target, "service": "http_status:404"})
     rules.append({"service": "http_status:404"})
     return rules
 
@@ -516,7 +522,8 @@ def sync(requester: Requester | None = None) -> dict[str, Any]:
     sites = st.get("sites")  # None: legacy Cockpit setup
     ingress = build_ingress(st["domain"], load_routes(), st["team"], st["aud"], st.get("root_app"),
                             protect=st.get("panel_access", True), sites=sites,
-                            apps=apps_domain(st), hooks=hooks_host(st))
+                            apps=apps_domain(st), hooks=hooks_host(st),
+                            custom_target=custom_target(st) if st.get("custom") else "")
     cf.put_ingress(st["account_id"], st["tunnel_id"], ingress)
     hosts = hosts_of(ingress)
     dns = cf.sync_dns(st["zone_id"], st["tunnel_id"], hosts, st["domain"])
@@ -524,7 +531,10 @@ def sync(requester: Requester | None = None) -> dict[str, Any]:
     # hosts in other zones of the same account (panel.misol.uz, dev.jelair.uz, shop.uz, ...)
     zones: dict[str, str] = dict(st.get("zones") or {})
     site_hosts = {x["host"] for x in sites or []}
+    custom = set(st.get("custom") or {})  # owners' own domains: their DNS, never ours to touch
     for h in hosts:
+        if h in custom:
+            continue
         if any(h == a or h.endswith("." + a) for a in (st["domain"], *zones)):
             continue
         try:
@@ -605,7 +615,7 @@ def clean_hosting(raw: Any, st: dict[str, Any], routes: dict[str, Any]) -> dict[
                 raise CFError(f"{app}: noto'g'ri domen: {h or '-'}")
             if h == f"{app}.{apps}":
                 continue  # its own address anyway
-            if h in seen or h in site_hosts or h == hooks or (root and h == apps) or h in own:
+            if h in seen or h in site_hosts or h == hooks or (root and h == apps) or h in own or h in (st.get("custom") or {}):
                 raise CFError(f"{h} boshqa joyda band (panel, webhook yoki boshqa loyiha)")
             seen.add(h)
             out.append(h)
@@ -639,11 +649,20 @@ def set_hosting(raw: Any, rehost: Callable[[Callable[[str], list[str]]], None] |
     return {**sync(requester=requester), **h}
 
 
-def forget_app(app: str) -> None:
+def forget_app(app: str, requester: Requester | None = None) -> None:
     """A deleted project frees its extra domains (and the root domain); the next sync removes their DNS."""
     st = load_state()
-    if app not in (st.get("aliases") or {}) and st.get("root_app") != app:
+    mine = custom_of(app, st)
+    if app not in (st.get("aliases") or {}) and st.get("root_app") != app and not mine:
         return
+    if mine:  # its own domains are released at Cloudflare too (best effort: a failed call must not block the delete)
+        try:
+            cf, _st, zid = _saas(requester)
+            for h in mine:
+                _delete_ch(cf, zid, (st["custom"][h] or {}).get("id"))
+        except (CFError, OSError):
+            pass
+        st["custom"] = {h: c for h, c in st["custom"].items() if h not in mine}
     st["aliases"] = {k: v for k, v in (st.get("aliases") or {}).items() if k != app}
     if st.get("root_app") == app:
         st["root_app"] = None
@@ -884,6 +903,7 @@ export default {
 def _outage_hosts(st: dict[str, Any]) -> list[str]:
     """Project addresses only: never the panel's own domains or the GitHub webhook host."""
     skip = {x["host"] for x in st.get("sites") or []} | {hooks_host(st), st.get("login_host") or ""}
+    skip |= set(st.get("custom") or {}) | {custom_target(st)}  # not in our zones: no Worker route there
     return sorted(h for h in st.get("hosts") or [] if h not in skip)
 
 
@@ -980,7 +1000,9 @@ def status(requester: Requester | None = None) -> dict[str, Any]:
     if st.get("sites") is not None:  # ITC-HOST panel: where people sign in, not the legacy panel.<domain>
         out["panel_host"] = st.get("login_host") or next((x["host"] for x in st["sites"] if x.get("page") in LOGIN_PAGES), "")
     out.update(configured=True, panel_access=st.get("panel_access", True), apps_domain=apps_domain(st),
-               hooks_host=hooks_host(st), aliases=st.get("aliases") or {}, target=f"{st['tunnel_id']}.cfargotunnel.com",
+               hooks_host=hooks_host(st), aliases=st.get("aliases") or {},
+               custom={h: {"app": c.get("app"), "status": c.get("status")} for h, c in (st.get("custom") or {}).items()},
+               custom_target=custom_target(st), target=f"{st['tunnel_id']}.cfargotunnel.com",
                token_at=st.get("token_at"))
     try:
         cf = CF(_read_secret("api_token"), requester)
@@ -1064,3 +1086,232 @@ def check_zone(zid: str, requester: Requester | None = None) -> dict[str, Any]:
                 raise
         z = cf.req("GET", f"/zones/{zid}", None) or z
     return _zone_view(z)
+
+
+# ---------------------------------------------------------------- custom domains (Cloudflare for SaaS)
+#
+# A project owner connects a domain that is NOT in this Cloudflare account (shop.uz at any registrar):
+#   1. the panel creates a Cloudflare for SaaS "custom hostname" for it on the projects' zone;
+#   2. the owner adds  CNAME  shop.uz → cname.<apps_domain>  at their DNS provider;
+#   3. Cloudflare checks the CNAME (that is the proof of ownership: only the domain's owner can add it),
+#      issues the HTTPS certificate and starts sending the traffic through our tunnel.
+# cname.<apps_domain> is a proxied record → the tunnel, and also the zone's SaaS fallback origin.
+# Until both checks pass nothing reaches the project; a claim nobody completes is dropped after a week,
+# so nobody can hold a domain they do not own. Token permission: Zone · SSL and Certificates · Edit.
+
+CUSTOM_LABEL = "cname"          # cname.<apps_domain>: the CNAME target and the SaaS fallback origin
+CUSTOM_PER_APP = 5
+CUSTOM_MAX = 100                # Cloudflare for SaaS includes 100 custom hostnames for free: never go past it
+CUSTOM_PENDING_TTL = 7 * 86400  # an unfinished claim is released after a week
+SSL_FAILED = {"validation_timed_out", "issuance_timed_out", "deleted", "expired", "deactivated"}
+CH_ID_RE = re.compile(r"^[0-9a-f-]{20,64}$")
+
+
+def custom_target(st: dict[str, Any]) -> str:
+    return f"{CUSTOM_LABEL}.{apps_domain(st)}" if apps_domain(st) else ""
+
+
+def custom_of(app: str, st: dict[str, Any] | None = None) -> list[str]:
+    """Every custom domain claimed for a project (pending too: Cloudflare sends nothing before it is verified)."""
+    st = load_state() if st is None else st
+    return sorted(h for h, c in (st.get("custom") or {}).items() if c.get("app") == app)
+
+
+def _custom_view(host: str, c: dict[str, Any], st: dict[str, Any]) -> dict[str, Any]:
+    return {"host": host, "app": c.get("app"), "status": c.get("status", "pending"), "ssl": c.get("ssl", ""),
+            "target": custom_target(st), "txt": c.get("txt"), "error": c.get("error", ""),
+            "added": c.get("added"), "checked": c.get("checked"), "apex": host.count(".") == 1}
+
+
+def _status_of(r: dict[str, Any]) -> tuple[str, str, str]:
+    """(our status, ssl status, the first error Cloudflare reported) for a custom hostname object."""
+    ssl = r.get("ssl") or {}
+    ssl_st = str(ssl.get("status") or "")
+    errs = [*(r.get("verification_errors") or []), *(e.get("message", "") for e in ssl.get("validation_errors") or [])]
+    err = str(next((e for e in errs if e), ""))[:200]
+    if r.get("status") == "active" and ssl_st == "active":
+        return "active", ssl_st, ""
+    if r.get("status") in ("moved", "deleted", "blocked") or ssl_st in SSL_FAILED:
+        return "failed", ssl_st, err or str(r.get("status") or ssl_st)
+    return "pending", ssl_st, err
+
+
+def _apply_cf(c: dict[str, Any], r: dict[str, Any]) -> None:
+    c["status"], c["ssl"], c["error"] = _status_of(r)
+    c["id"] = r.get("id") or c.get("id")
+    ov = r.get("ownership_verification") or {}
+    c["txt"] = {"name": ov["name"], "value": ov["value"]} if ov.get("name") and ov.get("value") else c.get("txt")
+    c["checked"] = int(time.time())
+
+
+def _saas_error(e: CFError) -> CFError:
+    s = str(e)
+    if "10000" in s or "9109" in s or "Unauthorized" in s or "permission" in s.lower():
+        return CFError("Cloudflare tokenida «Zone · SSL and Certificates · Edit» ruxsati yo'q — tokenni yangilang")
+    if "1407" in s or "1450" in s or "not enabled" in s.lower() or "saas" in s.lower() and "enable" in s.lower():
+        return CFError("Cloudflare for SaaS yoqilmagan: dash.cloudflare.com → domen → SSL/TLS → Custom Hostnames → Enable")
+    return e
+
+
+def clean_custom_host(raw: Any, app: str, st: dict[str, Any], account_zones: list[str] | None = None) -> str:
+    """A domain a project owner may connect: valid, not ours, not taken by anyone (raises CFError otherwise)."""
+    host = _host(raw)
+    if host.startswith("*."):
+        raise CFError("wildcard (*.) domenlar qo'llab-quvvatlanmaydi")
+    if not HOST_RE.match(host):
+        raise CFError(f"domen noto'g'ri: {host or '-'} (masalan shop.uz yoki www.shop.uz)")
+    ours = {st.get("domain", ""), apps_domain(st), *(st.get("zones") or {}), *(account_zones or [])}
+    if any(z and (host == z or host.endswith("." + z)) for z in ours):
+        raise CFError(f"{host} ITC-HOST domeni — bunday manzilni administrator «qo'shimcha domen» sifatida beradi")
+    taken = {x["host"] for x in st.get("sites") or []} | {hooks_host(st), st.get("login_host") or ""}
+    taken |= {h for hs in (st.get("aliases") or {}).values() for h in hs}
+    if host in taken:
+        raise CFError(f"{host} band")
+    other = (st.get("custom") or {}).get(host)
+    if other and other.get("app") != app:
+        raise CFError(f"{host} boshqa loyihaga ulangan")
+    return host
+
+
+def _saas(requester: Requester | None) -> tuple[CF, dict[str, Any], str]:
+    st = load_state()
+    if not st.get("tunnel_id"):
+        raise CFError("server hali Cloudflare'ga ulanmagan — administrator Domenlar sahifasida ulaydi")
+    zid = _zone_of(st, apps_domain(st))
+    if not zid:
+        raise CFError("loyihalar domeni zonasi topilmadi — administrator Domenlar sahifasini bir marta saqlasin")
+    return CF(_read_secret("api_token"), requester), st, zid
+
+
+def _ensure_fallback(cf: CF, st: dict[str, Any], zid: str) -> None:
+    """cname.<apps_domain> is the zone's fallback origin (once; again if the projects' domain moved)."""
+    target = custom_target(st)
+    if st.get("custom_fallback") == target:
+        return
+    try:
+        cf.req("PUT", f"/zones/{zid}/custom_hostnames/fallback_origin", {"origin": target})
+    except CFError as e:
+        raise _saas_error(e)
+    st["custom_fallback"] = target
+
+
+def custom_list(app: str | None = None, refresh: bool = False, requester: Requester | None = None) -> dict[str, Any]:
+    """The custom domains (of one project, or all). refresh: ask Cloudflare about every one not yet live,
+    and release claims nobody finished in a week. Returns released hosts so the caller can re-route."""
+    st = load_state()
+    custom: dict[str, dict[str, Any]] = dict(st.get("custom") or {})
+    released: list[str] = []
+    if refresh and st.get("tunnel_id") and any(c.get("status") != "active" for c in custom.values()):
+        cf, st, zid = _saas(requester)
+        custom = dict(st.get("custom") or {})
+        now = time.time()
+        for host, c in sorted(custom.items()):
+            if app is not None and c.get("app") != app or c.get("status") == "active":
+                continue
+            if now - (c.get("added") or now) > CUSTOM_PENDING_TTL:
+                _delete_ch(cf, zid, c.get("id"))
+                del custom[host]
+                released.append(host)
+                continue
+            if c.get("id"):
+                try:
+                    _apply_cf(c, cf.req("GET", f"/zones/{zid}/custom_hostnames/{c['id']}", None) or {})
+                except CFError as e:
+                    c["error"] = str(_saas_error(e))[:200]
+        st["custom"] = custom
+        save_state(st)
+    items = [_custom_view(h, c, st) for h, c in sorted(custom.items()) if app is None or c.get("app") == app]
+    return {"domains": items, "target": custom_target(st), "configured": bool(st.get("tunnel_id")),
+            "per_app": CUSTOM_PER_APP, "released": released}
+
+
+def _delete_ch(cf: CF, zid: str, cid: Any) -> None:
+    if not cid or not CH_ID_RE.match(str(cid)):
+        return
+    try:
+        cf.req("DELETE", f"/zones/{zid}/custom_hostnames/{cid}", None)
+    except CFError as e:
+        if "1436" not in str(e) and "not found" not in str(e).lower() and "404" not in str(e):
+            raise _saas_error(e)
+
+
+def custom_add(app: str, raw_host: Any, by: str = "", requester: Requester | None = None,
+               rehost: Callable[[Callable[[str], list[str]]], None] | None = None) -> dict[str, Any]:
+    """Claim a domain for a project: Cloudflare custom hostname (HTTP validation through the CNAME),
+    then the project's routes and the tunnel learn the new host."""
+    if not APP_NAME_RE.match(app or ""):
+        raise CFError("loyiha nomi noto'g'ri")
+    cf, st, zid = _saas(requester)
+    host = clean_custom_host(raw_host, app, st, cf.zone_names(st["account_id"]))
+    custom: dict[str, dict[str, Any]] = dict(st.get("custom") or {})
+    if host in custom:
+        return {"domain": _custom_view(host, custom[host], st), "existing": True}
+    if len(custom_of(app, st)) >= CUSTOM_PER_APP:
+        raise CFError(f"bitta loyihaga ko'pi bilan {CUSTOM_PER_APP} ta domen ulanadi")
+    if len(custom) >= CUSTOM_MAX:
+        raise CFError("serverdagi domenlar chegarasiga yetildi — administratorga yozing")
+    _ensure_fallback(cf, st, zid)
+    body = {"hostname": host, "ssl": {"method": "http", "type": "dv", "settings": {"min_tls_version": "1.2"}}}
+    try:
+        r = cf.req("POST", f"/zones/{zid}/custom_hostnames", body) or {}
+    except CFError as e:
+        if "1406" not in str(e) and "already exists" not in str(e).lower():
+            raise _saas_error(e)
+        # left over from an earlier claim of ours that was not saved: take it over
+        found = cf.req("GET", f"/zones/{zid}/custom_hostnames?hostname={host}", None) or []
+        if not found:
+            raise _saas_error(e)
+        r = found[0]
+    c: dict[str, Any] = {"app": app, "added": int(time.time()), "by": str(by)[:64]}
+    _apply_cf(c, r)
+    custom[host] = c
+    st["custom"] = custom
+    prev = load_state()
+    save_state(st)
+    try:
+        if rehost:
+            rehost(lambda a: app_hosts(a, apps_domain(st), st))
+        sync(requester=requester)
+    except Exception:
+        save_state({**prev, "custom_fallback": st.get("custom_fallback")})
+        _delete_ch(cf, zid, c.get("id"))
+        raise
+    return {"domain": _custom_view(host, c, st), "existing": False}
+
+
+def custom_check(app: str, raw_host: Any, requester: Requester | None = None) -> dict[str, Any]:
+    """Ask Cloudflare now (the owner just added the CNAME); a timed-out certificate is retried."""
+    cf, st, zid = _saas(requester)
+    host = _host(raw_host)
+    c = (st.get("custom") or {}).get(host)
+    if not c or c.get("app") != app:
+        raise CFError("bu domen loyihaga ulanmagan")
+    try:
+        r = cf.req("GET", f"/zones/{zid}/custom_hostnames/{c['id']}", None) or {}
+        if (r.get("ssl") or {}).get("status") in ("validation_timed_out", "issuance_timed_out"):
+            r = cf.req("PATCH", f"/zones/{zid}/custom_hostnames/{c['id']}",
+                       {"ssl": {"method": "http", "type": "dv", "settings": {"min_tls_version": "1.2"}}}) or r
+    except CFError as e:
+        raise _saas_error(e)
+    _apply_cf(c, r)
+    st["custom"] = {**(st.get("custom") or {}), host: c}
+    save_state(st)
+    return {"domain": _custom_view(host, c, st)}
+
+
+def custom_remove(app: str, raw_host: Any, requester: Requester | None = None,
+                  rehost: Callable[[Callable[[str], list[str]]], None] | None = None) -> dict[str, Any]:
+    cf, st, zid = _saas(requester)
+    host = _host(raw_host)
+    custom: dict[str, dict[str, Any]] = dict(st.get("custom") or {})
+    c = custom.get(host)
+    if not c or c.get("app") != app:
+        raise CFError("bu domen loyihaga ulanmagan")
+    _delete_ch(cf, zid, c.get("id"))
+    del custom[host]
+    st["custom"] = custom
+    save_state(st)
+    if rehost:
+        rehost(lambda a: app_hosts(a, apps_domain(st), st))
+    sync(requester=requester)
+    return {"removed": host}

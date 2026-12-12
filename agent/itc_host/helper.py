@@ -684,6 +684,37 @@ def v_tunnel_hosting(a: dict[str, Any]) -> Any:
     return _cf_call(lambda: cloudflare.set_hosting(a, rehost))
 
 
+def v_tunnel_custom(a: dict[str, Any]) -> Any:
+    """A project owner's own domains (Cloudflare for SaaS): op list / add / check / remove."""
+    from . import cloudflare
+    from .paas import engine
+    op = str(a.get("op") or "list")
+    app = a.get("app")
+    if app is not None and not engine.APP_RE.match(str(app)):
+        raise VerbError("invalid app")
+
+    def rehost(hosts_of: Callable[[str], list[str]]) -> None:
+        try:
+            engine.rehost_routes(hosts_of)
+        except engine.DeployError as e:
+            raise cloudflare.CFError(str(e))
+    if op == "list":
+        out = _cf_call(lambda: cloudflare.custom_list(str(app) if app else None, bool(a.get("refresh"))))
+        if out.get("released"):  # unfinished claims dropped: their hosts leave the routes and the tunnel
+            _cf_call(lambda: rehost(lambda x: cloudflare.app_hosts(x, cloudflare.apps_domain())))
+            sync_tunnel_quietly()
+        return out
+    if not app:
+        raise VerbError("app kerak")
+    if op == "add":
+        return _cf_call(lambda: cloudflare.custom_add(str(app), a.get("host"), str(a.get("by") or ""), rehost=rehost))
+    if op == "check":
+        return _cf_call(lambda: cloudflare.custom_check(str(app), a.get("host")))
+    if op == "remove":
+        return _cf_call(lambda: cloudflare.custom_remove(str(app), a.get("host"), rehost=rehost))
+    raise VerbError("op: list / add / check / remove")
+
+
 def v_tunnel_public(_a: dict[str, Any]) -> Any:
     from . import cloudflare
     return cloudflare.public_sites()
@@ -810,6 +841,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "tunnel.sites": v_tunnel_sites,
     "tunnel.public": v_tunnel_public,
     "tunnel.hosting": v_tunnel_hosting,
+    "tunnel.custom": v_tunnel_custom,
     "tunnel.token": v_tunnel_token,
     "tunnel.watch": v_tunnel_watch,
     "tunnel.outage": v_tunnel_outage,

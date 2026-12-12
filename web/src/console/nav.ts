@@ -1,14 +1,14 @@
 /** Console routes. Everything else (admin tools, terminal, service pages …) is rendered by the classic shell. */
 import { navigate, usePath } from '../ui';
 
-export type View = 'projects' | 'templates' | 'activity' | 'usage' | 'team' | 'databases' | 'volumes' | 'domains' | 'crons' | 'account' | 'project' | 'chat' | 'explore' | 'user';
+export type View = 'projects' | 'templates' | 'activity' | 'usage' | 'team' | 'databases' | 'volumes' | 'domains' | 'crons' | 'account' | 'project' | 'chat' | 'user';
 export interface Route { view: View; gid?: number; ptab?: string; sid?: string; tab?: string; login?: string }
 
 const DASH: Record<string, View> = {
   '/': 'projects', '/projects': 'projects', '/templates': 'templates', '/activity': 'activity', '/usage': 'usage', '/team': 'team',
-  '/databases': 'databases', '/volumes': 'volumes', '/domains': 'domains', '/cron': 'crons', '/chat': 'chat', '/explore': 'explore',
+  '/databases': 'databases', '/volumes': 'volumes', '/domains': 'domains', '/cron': 'crons', '/chat': 'chat',
 };
-export const PATH_OF: Record<string, string> = { projects: '/', templates: '/templates', activity: '/activity', usage: '/usage', team: '/team', databases: '/databases', volumes: '/volumes', domains: '/domains', crons: '/cron', account: '/profile', chat: '/chat', explore: '/explore' };
+export const PATH_OF: Record<string, string> = { projects: '/', templates: '/templates', activity: '/activity', usage: '/usage', team: '/team', databases: '/databases', volumes: '/volumes', domains: '/domains', crons: '/cron', account: '/profile', chat: '/chat' };
 
 /** null = not a console page (classic shell renders it). */
 export function parseRoute(path: string): Route | null {
@@ -19,8 +19,8 @@ export function parseRoute(path: string): Route | null {
   if (clean === '/notify') return { view: 'account', tab: 'notifications' };
   m = clean.match(/^\/u\/([A-Za-z0-9-]{1,39})$/);
   if (m) return { view: 'user', login: m[1] };
-  m = clean.match(/^\/explore\/(people|projects)$/);
-  if (m) return { view: 'explore', tab: m[1] };
+  // the Explore page and its top list are gone; old links land in the chat
+  if (/^\/explore(\/(people|projects))?$/.test(clean)) return { view: 'chat' };
   // /project/<id> stays with the full project board (pages/ProjectGroup) until the console's own view is built
   return null;
 }
