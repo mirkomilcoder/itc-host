@@ -64,14 +64,17 @@ class DB:
         """Average of `metric` in `buckets` equal time slices since `since`."""
         if metric not in METRICS:
             raise ValueError(f"unknown metric {metric!r}")
+        since = int(since)
         now = int(time.time())
         width = max(1, (now - since) // max(1, buckets))
         # The point's time is the mean time of its samples (not the bucket start),
         # so wide buckets don't shift recent data into the past on the chart.
+        # Slices are counted from `since`, not from the epoch: epoch-aligned slices would cut the window at
+        # whatever clock boundary falls inside it, giving buckets + 1 uneven slices.
         rows = self.conn.execute(
             f"SELECT AVG(ts) AS t, AVG({metric}) AS v FROM samples "
-            f"WHERE ts >= ? AND {metric} IS NOT NULL GROUP BY ts / ? ORDER BY t",
-            (since, width),
+            f"WHERE ts >= ? AND {metric} IS NOT NULL GROUP BY (ts - ?) / ? ORDER BY t",
+            (since, since, width),
         ).fetchall()
         return [(int(r["t"]), round(float(r["v"]), 3)) for r in rows]
 
@@ -82,10 +85,12 @@ class DB:
 
     def app_history(self, app: str, since: int, buckets: int = 120) -> dict[str, list[tuple[int, float]]]:
         """CPU and memory of one service, averaged into `buckets` equal slices since `since`."""
+        since = int(since)
         width = max(1, (int(time.time()) - since) // max(1, buckets))
+        # slices counted from `since` (see history)
         rows = self.conn.execute(
             "SELECT AVG(ts) AS t, AVG(cpu) AS c, AVG(mem) AS m FROM app_samples "
-            "WHERE app = ? AND ts >= ? GROUP BY ts / ? ORDER BY t", (app, since, width)).fetchall()
+            "WHERE app = ? AND ts >= ? GROUP BY (ts - ?) / ? ORDER BY t", (app, since, since, width)).fetchall()
         return {"cpu": [(int(r["t"]), round(float(r["c"]), 3)) for r in rows if r["c"] is not None],
                 "mem": [(int(r["t"]), round(float(r["m"]), 1)) for r in rows if r["m"] is not None]}
 
