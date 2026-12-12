@@ -264,7 +264,7 @@ export default function ProjectSettings({ c }: { c: ProjectCtx }) {
         </Block></div>
 
         {/* the service's addresses in full: its subdomain, the owner's own domains with their DNS records and status */}
-        <div id="s-domains" className="stack" style={{ gap: 16 }}><ProjectDomains c={c} /></div>
+        <div id="s-domains" className="set-domains"><ProjectDomains c={c} /></div>
 
         <div id="s-resources"><Block title="Resurs rejasi" sub={lim ? `Ulushingiz: ${memText(maxMem)} RAM · ${maxCpu} yadro CPU — barcha servislaringiz uchun birga` : undefined}>
           <div className="plan-pick" role="radiogroup" aria-label="Resurs rejasi">

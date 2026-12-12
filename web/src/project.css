@@ -289,3 +289,8 @@ button.svc-status:hover { border-color: var(--line-2); }
 .cd-help { border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
 .cd-help summary { cursor: pointer; padding: 10px 0; font-weight: 600; font-size: 13.5px; }
 .cd-helpb { padding: 0 0 12px; }
+
+/* service settings → Domenlar: the domains page dropped into a narrow settings column; blocks fill the width, the side column goes under */
+.set-domains { display: flex; flex-direction: column; gap: 16px; min-width: 0; width: 100%; }
+.set-domains > .pblock, .set-domains .pgrid { width: 100%; }
+.set-domains .pgrid { grid-template-columns: minmax(0, 1fr); }
