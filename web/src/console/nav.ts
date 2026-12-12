@@ -26,4 +26,4 @@ export function parseRoute(path: string): Route | null {
 }
 export const useRoute = () => parseRoute(usePath());
 export const go = (view: View, o: { tab?: string } = {}) => navigate(view === 'account' ? `/profile${o.tab && o.tab !== 'profile' ? '/' + o.tab : ''}` : PATH_OF[view]);
-export const goProject = (gid: number, _ptab = 'canvas', sid?: string) => navigate(`/project/${gid}${sid ? '?s=' + encodeURIComponent(sid) : ''}`);
+export const goProject = (gid: number, ptab = 'canvas', sid?: string) => navigate(`/project/${gid}${ptab && ptab !== 'canvas' ? '/' + ptab : ''}${sid ? '?s=' + encodeURIComponent(sid) : ''}`);

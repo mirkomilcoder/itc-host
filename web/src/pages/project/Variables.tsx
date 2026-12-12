@@ -1,10 +1,15 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Copy, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Rocket, Search, Trash2, Upload } from 'lucide-react';
 import { post, type EnvKey } from '../../api';
 import { Modal } from '../../ui';
 import Select from '../../Select';
 import type { ProjectCtx } from '../Project';
 import { Confirm } from './parts';
+import { tx } from '../../console/i18n';
+
+/** Puts values into a translated sentence's {0}, {1} slots (text, or elements via `fill`). */
+const fmt = (s: string, ...v: (string | number)[]) => s.replace(/\{(\d)\}/g, (_, i) => String(v[+i]));
+const fill = (s: string, ...v: ReactNode[]) => s.split(/\{(\d)\}/).map((p, i) => (i % 2 ? <Fragment key={i}>{v[+p]}</Fragment> : p));
 
 const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const cleanKey = (s: string) => s.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
@@ -12,10 +17,10 @@ const REF_RE = /^\$\{\{[^}]+\}\}$/;
 
 function keyError(key: string, keys: EnvKey[], editing: string | null): string | null {
   const k = key.trim();
-  if (!k) return 'Name is required';
-  if (!KEY_RE.test(k)) return 'Start with a letter or _; only A–Z, 0–9 and _';
-  if (k === 'PORT') return 'PORT is set automatically';
-  if (k !== editing && keys.some((x) => x.key === k)) return 'A variable with this name already exists';
+  if (!k) return tx('Name is required');
+  if (!KEY_RE.test(k)) return tx('Start with a letter or _; only A–Z, 0–9 and _');
+  if (k === 'PORT') return tx('PORT is set automatically');
+  if (k !== editing && keys.some((x) => x.key === k)) return tx('A variable with this name already exists');
   return null;
 }
 
@@ -74,7 +79,7 @@ function VariablesEditor({ c }: { c: ProjectCtx }) {
       const keep = keys.map((k) => k.key).filter((k) => !(k in set) && !drop.includes(k));
       await post(`/api/v1/apps/${c.name}/env`, { env: set, keep, secret });
       setVals(null); setShown(new Set());
-      setMsg({ ok: true, text: `${note} Changes apply on the next deploy.`, redeploy: c.canDeploy });
+      setMsg({ ok: true, text: `${note} ${tx('Changes apply on the next deploy.')}`, redeploy: c.canDeploy });
       c.reload();
       return true;
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); return false; } finally { setBusy(false); }
@@ -86,19 +91,19 @@ function VariablesEditor({ c }: { c: ProjectCtx }) {
   async function copy(k: EnvKey) {
     const m = await load(); const v = m?.get(k.key);
     if (v == null) return;
-    try { await navigator.clipboard.writeText(v); setMsg({ ok: true, text: `${k.key} copied.` }); } catch { /* no clipboard */ }
+    try { await navigator.clipboard.writeText(v); setMsg({ ok: true, text: fmt(tx('{0} copied.'), k.key) }); } catch { /* no clipboard */ }
   }
   async function exportEnv() {
     const m = await load(); if (!m) return;
     const lines = keys.filter((k) => !k.secret).map((k) => `${k.key}=${m.get(k.key) ?? ''}`);
-    try { await navigator.clipboard.writeText(lines.join('\n') + '\n'); setMsg({ ok: true, text: `${lines.length} variables copied as .env${secrets.length ? ` (${secrets.length} secret left out)` : ''}.` }); } catch { /* no clipboard */ }
+    try { await navigator.clipboard.writeText(lines.join('\n') + '\n'); setMsg({ ok: true, text: secrets.length ? fmt(tx('{0} variables copied as .env ({1} secret left out).'), lines.length, secrets.length) : fmt(tx('{0} variables copied as .env.'), lines.length) }); } catch { /* no clipboard */ }
   }
   async function openEdit(k: EnvKey) {
     if (k.secret) { setForm({ edit: k.key, key: k.key, value: '', secret: true }); return; }
     const m = await load(); if (!m) return;
     setForm({ edit: k.key, key: k.key, value: m.get(k.key) ?? '', secret: false });
   }
-  const fErr = form ? keyError(form.key, keys, form.edit) || (/[\r\n]/.test(form.value) ? 'Value must be one line' : form.value.length > 8192 ? 'Value is too long (8192 max)' : null) : null;
+  const fErr = form ? keyError(form.key, keys, form.edit) || (/[\r\n]/.test(form.value) ? tx('Value must be one line') : form.value.length > 8192 ? tx('Value is too long (8192 max)') : null) : null;
   async function submit() {
     if (!form || fErr) return;
     const key = form.key.trim();
@@ -106,7 +111,7 @@ function VariablesEditor({ c }: { c: ProjectCtx }) {
     // an untouched secret keeps its value: only the flag may change
     const set = form.edit && form.secret && !form.value ? {} : { [key]: form.value };
     if (form.edit && !(key in set) && sec.has(key) === secrets.includes(key)) { setForm(null); return; }
-    if (await write(set, [], [...sec], form.edit ? `${key} saved.` : `${key} added.`)) setForm(null);
+    if (await write(set, [], [...sec], fmt(form.edit ? tx('{0} saved.') : tx('{0} added.'), key))) setForm(null);
   }
   function applyPaste(text: string) {
     const set: Record<string, string> = {};
@@ -120,105 +125,105 @@ function VariablesEditor({ c }: { c: ProjectCtx }) {
       set[m[1]] = v;
     }
     const n = Object.keys(set).length;
-    if (!n) { setMsg({ ok: false, text: 'No KEY=value lines found.' }); return; }
-    void write(set, [], secrets, `${n} variables imported.`).then((ok) => ok && setPaste(null));
+    if (!n) { setMsg({ ok: false, text: tx('No KEY=value lines found.') }); return; }
+    void write(set, [], secrets, fmt(tx('{0} variables imported.'), n)).then((ok) => ok && setPaste(null));
   }
 
   return (
     <div className="vx">
       <div className="vx-bar">
-        <label className="vx-search"><Search size={15} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search variables" aria-label="Search variables" /></label>
-        <Select className="input vx-sort" value={sort} onChange={(e) => setSort(e.target.value as 'key' | 'length')} aria-label="Sort"><option value="key">Name A–Z</option><option value="length">Longest value</option></Select>
+        <label className="vx-search"><Search size={15} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx('Search variables')} aria-label={tx('Search variables')} /></label>
+        <Select className="input vx-sort" value={sort} onChange={(e) => setSort(e.target.value as 'key' | 'length')} aria-label={tx('Sort')}><option value="key">{tx('Name A–Z')}</option><option value="length">{tx('Longest value')}</option></Select>
         <span className="grow" />
-        <button className="btn" onClick={() => setPaste('')}><Upload size={15} />Import .env</button>
-        {keys.length > 0 && <button className="btn" disabled={busy} onClick={exportEnv}><Copy size={15} />Copy as .env</button>}
-        <button className="btn btn-primary" onClick={() => setForm({ edit: null, key: '', value: '', secret: false })}><Plus size={15} />New variable</button>
+        <button className="btn" onClick={() => setPaste('')}><Upload size={15} />{tx('Import .env')}</button>
+        {keys.length > 0 && <button className="btn" disabled={busy} onClick={exportEnv}><Copy size={15} />{tx('Copy as .env')}</button>}
+        <button className="btn btn-primary" onClick={() => setForm({ edit: null, key: '', value: '', secret: false })}><Plus size={15} />{tx('New variable')}</button>
       </div>
 
       {keys.length === 0 ? (
         <div className="vx-card vx-empty">
           <span className="vx-eic"><KeyRound size={22} /></span>
-          <b>No variables in {env}</b>
-          <span>Variables are injected into the service at build and run time. Paste a .env file to add many at once.</span>
-          <div className="vx-row"><button className="btn btn-primary" onClick={() => setForm({ edit: null, key: '', value: '', secret: false })}>New variable</button><button className="btn" onClick={() => setPaste('')}>Import .env</button></div>
+          <b>{fmt(tx('No variables in {0}'), env)}</b>
+          <span>{tx('Variables are injected into the service at build and run time. Paste a .env file to add many at once.')}</span>
+          <div className="vx-row"><button className="btn btn-primary" onClick={() => setForm({ edit: null, key: '', value: '', secret: false })}>{tx('New variable')}</button><button className="btn" onClick={() => setPaste('')}>{tx('Import .env')}</button></div>
         </div>
       ) : (
         <div className="vx-card">
           <table className="vx-tb">
-            <thead><tr><th>Name</th><th>Value</th><th /></tr></thead>
+            <thead><tr><th>{tx('Name')}</th><th>{tx('Value')}</th><th /></tr></thead>
             <tbody>
               {list.map((k) => {
                 const v = vals?.get(k.key);
                 const ref = shown.has(k.key) && v != null && REF_RE.test(v);
                 return (
                   <tr key={k.key}>
-                    <td><span className="vx-k">{k.key}</span>{k.secret && <span className="vx-tag"><Lock size={11} />Secret</span>}{ref && <span className="vx-tag ac">Reference</span>}</td>
+                    <td><span className="vx-k">{k.key}</span>{k.secret && <span className="vx-tag"><Lock size={11} />{tx('Secret')}</span>}{ref && <span className="vx-tag ac">{tx('Reference')}</span>}</td>
                     <td><div className="vx-v">
-                      <span className={ref ? 'vx-ref' : ''}>{k.secret ? '••••••••••••••••' : shown.has(k.key) ? (v || <span className="dim">(empty)</span>) : '•'.repeat(Math.min(Math.max(k.length, 8), 24))}</span>
-                      {!k.secret && <button className="vx-ib" disabled={busy} onClick={() => toggle(k)} aria-label={shown.has(k.key) ? 'Hide value' : 'Reveal value'} title={shown.has(k.key) ? 'Hide' : 'Reveal'}>{shown.has(k.key) ? <EyeOff size={14} /> : <Eye size={14} />}</button>}
-                      {!k.secret && <button className="vx-ib" disabled={busy} onClick={() => copy(k)} aria-label="Copy value" title="Copy value"><Copy size={14} /></button>}
+                      <span className={ref ? 'vx-ref' : ''}>{k.secret ? '••••••••••••••••' : shown.has(k.key) ? (v || <span className="dim">{tx('(empty)')}</span>) : '•'.repeat(Math.min(Math.max(k.length, 8), 24))}</span>
+                      {!k.secret && <button className="vx-ib" disabled={busy} onClick={() => toggle(k)} aria-label={shown.has(k.key) ? tx('Hide value') : tx('Reveal value')} title={shown.has(k.key) ? tx('Hide') : tx('Reveal')}>{shown.has(k.key) ? <EyeOff size={14} /> : <Eye size={14} />}</button>}
+                      {!k.secret && <button className="vx-ib" disabled={busy} onClick={() => copy(k)} aria-label={tx('Copy value')} title={tx('Copy value')}><Copy size={14} /></button>}
                     </div></td>
                     <td><div className="vx-act">
-                      <button className="vx-ib" disabled={busy} onClick={() => openEdit(k)} aria-label={`Edit ${k.key}`} title="Edit"><Pencil size={14} /></button>
-                      <button className="vx-ib danger" disabled={busy} onClick={() => setDel(k.key)} aria-label={`Delete ${k.key}`} title="Delete"><Trash2 size={14} /></button>
+                      <button className="vx-ib" disabled={busy} onClick={() => openEdit(k)} aria-label={fmt(tx('Edit {0}'), k.key)} title={tx('Edit')}><Pencil size={14} /></button>
+                      <button className="vx-ib danger" disabled={busy} onClick={() => setDel(k.key)} aria-label={fmt(tx('Delete {0}'), k.key)} title={tx('Delete')}><Trash2 size={14} /></button>
                     </div></td>
                   </tr>
                 );
               })}
-              {list.length === 0 && <tr><td colSpan={3} className="dim">No variables match “{q}”.</td></tr>}
+              {list.length === 0 && <tr><td colSpan={3} className="dim">{fmt(tx('No variables match “{0}”.'), q)}</td></tr>}
             </tbody>
           </table>
         </div>
       )}
-      <p className="vx-foot">Reference variables like <code>{'${{postgres.DATABASE_URL}}'}</code> stay in sync when the database rotates its password. Secret values are never shown again, only replaced. Changes apply on the next deploy.</p>
+      <p className="vx-foot">{fill(tx('Reference variables like {0} stay in sync when the database rotates its password.'), <code>{'${{postgres.DATABASE_URL}}'}</code>)} {tx('Secret values are never shown again, only replaced.')} {tx('Changes apply on the next deploy.')}</p>
 
       {msg && (
         <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-bad'}`} role="status" style={{ alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
           <span className="grow">{msg.text}</span>
-          {msg.redeploy && <button className="btn btn-sm btn-primary" disabled={!!c.busy} onClick={() => { setMsg(null); c.deploy(true); }}><Rocket size={15} />Redeploy now</button>}
-          <button className="btn btn-ghost btn-sm" onClick={() => setMsg(null)}>Close</button>
+          {msg.redeploy && <button className="btn btn-sm btn-primary" disabled={!!c.busy} onClick={() => { setMsg(null); c.deploy(true); }}><Rocket size={15} />{tx('Redeploy now')}</button>}
+          <button className="btn btn-ghost btn-sm" onClick={() => setMsg(null)}>{tx('Close')}</button>
         </div>
       )}
 
       {form && (
-        <Modal title={form.edit ? `Edit ${form.edit}` : 'New variable'} onClose={() => setForm(null)} footer={<>
-          <button className="btn btn-ghost" onClick={() => setForm(null)}>Cancel</button>
-          <button className="btn btn-primary vx-ok" disabled={busy || !!fErr} onClick={submit}>{busy ? 'Saving…' : form.edit ? 'Save variable' : 'Add variable'}</button>
+        <Modal title={form.edit ? fmt(tx('Edit {0}'), form.edit) : tx('New variable')} onClose={() => setForm(null)} footer={<>
+          <button className="btn btn-ghost" onClick={() => setForm(null)}>{tx('Cancel')}</button>
+          <button className="btn btn-primary vx-ok" disabled={busy || !!fErr} onClick={submit}>{busy ? tx('Saving…') : form.edit ? tx('Save variable') : tx('Add variable')}</button>
         </>}>
           <form className="vx-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-            <label className="vx-fld"><span>Name</span>
+            <label className="vx-fld"><span>{tx('Name')}</span>
               <input className="input mono" autoFocus={!form.edit} disabled={!!form.edit} value={form.key} placeholder="API_KEY" spellCheck={false} autoComplete="off" onChange={(e) => setForm({ ...form, key: cleanKey(e.target.value) })} />
               {fErr && form.key && <em className="vx-er">{fErr}</em>}
             </label>
-            <label className="vx-fld"><span>Value</span>
+            <label className="vx-fld"><span>{tx('Value')}</span>
               <textarea className="input mono" rows={3} autoFocus={!!form.edit} value={form.value} spellCheck={false} autoComplete="off"
-                placeholder={form.edit && form.secret ? 'Enter a new value to replace the secret' : 'value, or ${{postgres.DATABASE_URL}}'}
+                placeholder={form.edit && form.secret ? tx('Enter a new value to replace the secret') : fmt(tx('value, or {0}'), '${{postgres.DATABASE_URL}}')}
                 onChange={(e) => setForm({ ...form, value: e.target.value })}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void submit(); } }} />
             </label>
             <label className="vx-sec">
               <button type="button" className="switch" role="switch" aria-checked={form.secret} onClick={() => setForm({ ...form, secret: !form.secret })} />
-              <span>Secret. Masked everywhere and left out of exports.</span>
+              <span>{tx('Secret. Masked everywhere and left out of exports.')}</span>
             </label>
-            <p className="vx-note">Saved to <b>{c.name}</b> in <b>{env}</b>.</p>
+            <p className="vx-note">{fill(tx('Saved to {0} in {1}.'), <b>{c.name}</b>, <b>{env}</b>)}</p>
           </form>
         </Modal>
       )}
 
       {del && (
-        <Confirm title={`Delete ${del}`} action="Delete variable" danger onClose={() => setDel(null)} onConfirm={async () => { if (await write({}, [del], secrets.filter((k) => k !== del), `${del} deleted.`)) setDel(null); }}>
-          <span>The value cannot be recovered. The service runs without it from the next deploy.</span>
+        <Confirm title={fmt(tx('Delete {0}'), del)} action={tx('Delete variable')} danger onClose={() => setDel(null)} onConfirm={async () => { if (await write({}, [del], secrets.filter((k) => k !== del), fmt(tx('{0} deleted.'), del))) setDel(null); }}>
+          <span>{tx('The value cannot be recovered. The service runs without it from the next deploy.')}</span>
         </Confirm>
       )}
 
       {paste !== null && (
-        <Modal title="Import .env" onClose={() => setPaste(null)} footer={<>
-          <button className="btn btn-ghost" onClick={() => setPaste(null)}>Cancel</button>
-          <button className="btn btn-primary" disabled={busy || !paste.trim()} onClick={() => applyPaste(paste)}><Upload size={16} />Import</button>
+        <Modal title={tx('Import .env')} onClose={() => setPaste(null)} footer={<>
+          <button className="btn btn-ghost" onClick={() => setPaste(null)}>{tx('Cancel')}</button>
+          <button className="btn btn-primary" disabled={busy || !paste.trim()} onClick={() => applyPaste(paste)}><Upload size={16} />{tx('Import')}</button>
         </>}>
           <textarea className="input mono" style={{ height: 220, padding: 12, resize: 'vertical' }} autoFocus placeholder={'DATABASE_URL=postgres://...\nSECRET_KEY=...'}
             value={paste} onChange={(e) => setPaste(e.target.value)} spellCheck={false} />
-          <span className="hint">KEY=value lines; comments, blank lines and PORT are skipped. Existing names are updated, secrets stay secret.</span>
+          <span className="hint">{tx('KEY=value lines; comments, blank lines and PORT are skipped. Existing names are updated, secrets stay secret.')}</span>
         </Modal>
       )}
     </div>

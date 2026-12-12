@@ -108,7 +108,7 @@ function route(path: string, admin: boolean, can: (need: Need) => boolean): Reac
   if (path === '/profile' || path === '/profile/classic') return <Profile />;
   if (admin && !can(needOf(path))) return NO_ACCESS;
   if (path.startsWith('/projects/')) return <Project path={path.slice(10)} />;
-  if (path.startsWith('/project/')) return <ProjectGroup id={path.slice(9).replace(/\D/g, '')} />;
+  if (path.startsWith('/project/')) { const id = path.slice(9).split('/')[0].replace(/\D/g, ''); return <ProjectGroup key={id} id={id} />; }
   if (path === '/new' || path.startsWith('/new/')) return <NewService kind={path.slice(5)} />;
   switch (path) {
     case '/': case '/projects': return <Home_ />;

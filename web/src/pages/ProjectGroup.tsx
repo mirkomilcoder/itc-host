@@ -15,6 +15,9 @@ const Project = lazy(() => import('./Project'));
 
 /** The open service (`name[/section[/id]]`), kept in `?s=` so a reload or a shared link opens it again. */
 const svcParam = () => new URLSearchParams(location.search).get('s') || null;
+const VIEWS = ['canvas', 'metrics', 'logs', 'activity', 'settings'] as const;
+/** The board's view from the address: `/project/12/logs` -> logs. */
+const viewParam = (): View => { const v = location.pathname.split('/')[3] as View; return VIEWS.includes(v) ? v : 'canvas'; };
 
 /** Small one-field dialog: add / rename an environment, rename the project. */
 function NameDialog({ title, label, initial, action, onClose, onSave }: {
@@ -112,7 +115,12 @@ export default function ProjectGroup({ id }: { id: string }) {
   const g = useData<Group>(`/api/projects/${id}`, undefined, 30000);
   const groups = useData<{ projects: Group[] }>('/api/projects');
   const apps = useData<{ apps: App[] }>('/api/v1/apps', undefined, 15000);
-  const [view, setView] = useState<View>('canvas');
+  // `/project/<id>/<view>` opens that view, so a project's logs or settings can be linked and searched (Ctrl K)
+  const [view, setViewState] = useState<View>(viewParam);
+  const setView = (v: View) => {
+    setViewState(v);
+    history.replaceState(null, '', `/project/${id}${v === 'canvas' ? '' : '/' + v}${location.search}`);
+  };
   const [envId, setEnvId] = useState<number | null>(null);
   const [dialog, setDialog] = useState<null | 'env' | 'existing' | 'db' | 'add'>(null);
   const [addAt, setAddAt] = useState<'repo' | 'db' | undefined>();
@@ -120,7 +128,7 @@ export default function ProjectGroup({ id }: { id: string }) {
   const [svc, setSvcState] = useState<string | null>(svcParam);
   const setSvc = (v: string | null) => {
     setSvcState(v);
-    history.replaceState(null, '', `/project/${id}${v ? `?s=${encodeURIComponent(v)}` : ''}`);
+    history.replaceState(null, '', `${location.pathname}${v ? `?s=${encodeURIComponent(v)}` : ''}`);
   };
   const svcName = svc?.split('/')[0] ?? null;
   const openSvc = (path: string) => { setView('canvas'); setSvc(path); };

@@ -146,7 +146,7 @@ export function Logs({ p, env, apps }: { p: Group; env: GroupEnv; apps: App[] })
   }, [key, paused]); // eslint-disable-line react-hooks/exhaustive-deps
   const mins = TR.find((x) => x[0] === tr)?.[2] || 0;
   const pool = useMemo(() => (lines || []).filter((l) => !mins || !l.ts || l.ts >= Date.now() - mins * 60000), [lines, mins]);
-  const vis = useMemo(() => pool.filter((l) => lv[l.lv] && (!q || l.msg.toLowerCase().includes(q.toLowerCase()) || l.svc.includes(q))).slice(-800), [pool, lv, q]);
+  const vis = useMemo(() => pool.filter((l) => lv[l.lv] && (!q || l.msg.toLowerCase().includes(q.toLowerCase()) || l.svc.toLowerCase().includes(q.toLowerCase()))).slice(-800), [pool, lv, q]);
   useEffect(() => { if (auto && body.current) body.current.scrollTop = body.current.scrollHeight; }, [vis.length, auto]);
   const mark = (s: string) => {
     if (!q) return s;
