@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Copy, ExternalLink, Globe, LockKeyhole, Plus } from 'lucide-react';
+import { Copy, ExternalLink, Globe, LockKeyhole } from 'lucide-react';
 import { get } from '../../api';
 import { useData } from '../../data';
 import { Empty, Link, SkelRows, useCopy } from '../../ui';
+import CustomDomains, { type CustomDomain } from './CustomDomains';
 import type { ProjectCtx } from '../Project';
 import { Block, Status, Unsupported } from './parts';
 
@@ -37,15 +38,17 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
   const host = url.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   const https = url.startsWith('https://');
   const t = tunnel.data;
+  const [own, setOwn] = useState<Record<string, CustomDomain>>({});
 
   const rows: { host: string; kind: string; primary: boolean }[] = [];
   if (web && host) rows.push({ host, kind: 'ITC-HOST subdomeni', primary: true });
   const apex = t?.apps_domain || t?.domain;
   if (web && t?.configured && t.root_app === c.name && apex) rows.push({ host: apex, kind: 'Asosiy domen (root)', primary: false });
   // extra domains the owner attached on the Domains page (the API lists them for everyone who sees the project)
-  for (const h of a.domains || []) if (web && h !== host && !rows.some((r) => r.host === h)) rows.push({ host: h, kind: "Qo'shimcha domen", primary: false });
+  for (const h of a.domains || []) if (web && h !== host && !rows.some((r) => r.host === h)) rows.push({ host: h, kind: own[h] ? "O'z domeni" : "Qo'shimcha domen", primary: false });
 
   const dns = (h: string): { tone: 'ok' | 'warn' | 'bad' | 'mute'; label: string } => {
+    if (own[h]) return own[h].status === 'active' ? { tone: 'ok', label: "CNAME sizning DNS'ingizda" } : { tone: 'warn', label: 'DNS kutilmoqda' };
     if (t?.configured) return t.hosts?.includes(h) ? { tone: 'ok', label: 'Cloudflare\'da yozilgan' } : { tone: 'warn', label: 'Keyingi sinxronda' };
     if (sync === undefined) return { tone: 'mute', label: 'Tekshirilmoqda…' };
     if (sync === 'ok') return { tone: 'ok', label: 'Cloudflare\'da yozilgan' };
@@ -85,6 +88,7 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
 
       <div className="pgrid">
         <div className="pmain">
+          {web && <CustomDomains c={c} onList={setOwn} />}
           <Block title="DNS sozlamasi">
             {(t?.configured || sync === 'ok') ? (
               <div className="dns-guide">
@@ -92,7 +96,7 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
                 <div className="scroll-x">
                   <table className="tbl" style={{ minWidth: 460 }}>
                     <thead><tr><th>Tur</th><th>Nom</th><th>Qiymat</th><th>Proxy</th></tr></thead>
-                    <tbody>{(rows.length ? rows.map((r) => r.host) : [host || `${c.name}.…`]).map((h) => (
+                    <tbody>{(rows.length ? rows.map((r) => r.host).filter((h) => !own[h]) : [host || `${c.name}.…`]).map((h) => (
                       <tr key={h}><td className="mono">CNAME</td><td className="mono">{h}</td><td className="mono">{t?.target || '<tunnel-id>.cfargotunnel.com'}</td><td>Yoqilgan</td></tr>
                     ))}</tbody>
                   </table>
@@ -113,15 +117,6 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
               <LockKeyhole size={18} style={{ flex: 'none', marginTop: 3, color: https ? 'var(--ok-text)' : 'var(--dim)' }} />
               <span>{https ? 'Sertifikatni Cloudflare chiqaradi va yangilaydi; server bilan aloqa shifrlangan tunnel orqali.' : 'Tunnel ulanmaguncha sayt HTTP orqali ochiladi.'}</span>
             </p>
-          </Block>
-          <Block title="O'z domeningiz">
-            <p className="muted" style={{ margin: 0 }}>
-              Loyiha <span className="mono">www.mijoz.uz</span> kabi boshqa domenda ham ochilishi mumkin. Domen server ulangan Cloudflare akkauntida bo'lsa,
-              DNS va SSL avtomatik sozlanadi.
-            </p>
-            {c.admin
-              ? <Link to="/domains?tab=projects" className="btn btn-sm" ><Plus size={15} />Domen ulash</Link>
-              : <p className="hint" style={{ margin: '10px 0 0' }}>Domen ulashni server egasi yoki super admin «Domenlar» sahifasida qiladi.</p>}
           </Block>
         </aside>
       </div>
