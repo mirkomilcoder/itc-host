@@ -58,3 +58,28 @@
 .cx.adm .notice.warn{background:var(--warns);color:var(--warn)}.cx.adm .notice.err{background:var(--errs);color:var(--err)}.cx.adm .notice.ok{background:var(--oks);color:var(--ok)}
 @media (max-width:760px){.cx .alog .ln{grid-template-columns:110px 48px minmax(0,1fr)}.cx .alog .ln>span:nth-child(3){display:none}}
 .cx .lg.lgin{display:flex;flex-direction:column;gap:16px;grid-template-columns:none;width:100%;position:static;inset:auto;min-height:0;background:transparent;border-radius:12px}
+/* sign-in: ITC Academy promo */
+.cx .auth2 .acard .sub{margin-bottom:14px}
+.cx .auth2 .acard{padding:48px 40px 22px;max-height:calc(100vh - 24px);overflow-y:auto;scrollbar-width:none}
+.cx .auth2 .acard .pr-note{font-size:12.5px;color:var(--tx3);opacity:0;animation:cx-upIn .7s var(--ease) 1.95s forwards}
+.cx .acard .promo{position:relative;display:grid;gap:9px;margin-top:10px;padding:16px 18px 14px;text-align:left;border-radius:14px;color:var(--tx);text-decoration:none;overflow:hidden;
+ background:linear-gradient(rgba(14,17,28,.92),rgba(14,17,28,.92)) padding-box,linear-gradient(120deg,#16d3f7,#2b5cff 45%,#9a3cf5) border-box;border:1px solid transparent;
+ box-shadow:0 18px 40px -22px rgba(43,92,255,.9);opacity:0;animation:cx-upIn .7s var(--ease) 1.85s forwards;transition:transform .25s var(--ease),box-shadow .25s}
+.cx .acard .promo::before{content:"";position:absolute;right:-60px;top:-70px;width:200px;height:200px;border-radius:50%;background:radial-gradient(closest-side,rgba(154,60,245,.35),transparent);pointer-events:none}
+.cx .acard .promo:hover{transform:translateY(-2px);box-shadow:0 24px 50px -20px rgba(43,92,255,1)}
+.cx .acard .promo>*{position:relative}
+.cx .promo .pr-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.cx .promo .pr-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font:600 11.5px/1.4 Inter,sans-serif;letter-spacing:.02em;color:#c7d2fe;background:rgba(43,92,255,.18);border:1px solid rgba(123,140,255,.3)}
+.cx .promo .pr-live{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--tx3)}
+.cx .promo .pr-live i{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 0 rgba(52,211,153,.6);animation:cx-prPing 2s ease-out infinite}
+@keyframes cx-prPing{70%{box-shadow:0 0 0 7px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+.cx .promo .pr-h{font:800 19px/1.2 'Plus Jakarta Sans',Inter,sans-serif;letter-spacing:-.02em;color:#fff}
+.cx .promo .pr-h span{background:linear-gradient(90deg,#16d3f7,#7b8cff,#c084fc);-webkit-background-clip:text;background-clip:text;color:transparent}
+.cx .promo .pr-p{font-size:13.5px;line-height:1.5;color:var(--tx2)}
+.cx .promo .pr-flow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--tx3)}
+.cx .promo .pr-flow>span{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;font-size:12px;font-weight:500;color:var(--tx);background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.cx .promo .pr-flow>span:last-child{color:#a7f3d0;border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.08)}
+.cx .promo .pr-cta{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:3px;height:38px;border-radius:9px;font-weight:600;font-size:13.5px;color:#fff;background:linear-gradient(90deg,#2b5cff,#7c3aed);transition:filter .2s}
+.cx .promo:hover .pr-cta{filter:brightness(1.15)}
+@media (max-height:800px){.cx .auth2 .acard .hlogo .lgm{width:52px;height:52px}.cx .auth2 .acard{padding-top:34px;gap:10px}.cx .promo .pr-flow{display:none}}
+@media (prefers-reduced-motion:reduce){.cx .promo .pr-live i{animation:none}.cx .auth2 .acard .pr-note{opacity:1}}
