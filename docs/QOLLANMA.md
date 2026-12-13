@@ -206,6 +206,20 @@ To'liq ro'yxat: `itc help`.
 huquqini bering (ko'rish, loglar, deploy, deployni to'xtatish, rollback, o'zgaruvchilar). Token huquqlarini
 o'zingiz tanlaysiz va istalgan vaqtda o'chirasiz. O'zgaruvchilar qiymati MCP orqali hech qachon o'qilmaydi.
 
+### Claude'ga bir bosishda ulash (token kerak emas)
+
+1. Claude → **Settings → Connectors → Add custom connector**.
+2. **Name**: `ITC-HOST`, **URL**: `https://<panel domeningiz>/mcp` (masalan `https://itc-host.uz/mcp`).
+3. Kirish usuli so'ralsa **Sign in** (OAuth) ni qoldiring; Client ID va Secret maydonlarini **bo'sh** qoldiring
+   (Claude o'zini o'zi tanitadi yoki avtomatik ro'yxatdan o'tadi). **Add** ni bosing.
+4. **Connect** → ITC-HOST sahifasi ochiladi: panelga kirmagan bo'lsangiz GitHub bilan kirasiz, keyin ruxsat
+   darajasini (O'qish / Deploy / To'liq) tanlab **Ruxsat berish** ni bosasiz. Tayyor.
+
+Ulanishni **Profil → API & MCP → Ulangan ilovalar** dan istalgan vaqt uzasiz. Claude Code uchun:
+`claude mcp add --transport http itc-host https://<panel domeningiz>/mcp`, keyin `/mcp` ichida **Authenticate**.
+
+Token bilan ulash ham ishlaydi (Cursor, skriptlar, CI): `Authorization: Bearer itc_mcp_…` sarlavhasi bilan.
+
 ## 14. Xatolar va ularning yechimi
 
 | Xabar | Sabab va yechim |

@@ -250,3 +250,159 @@ def test_root_shell_and_files_are_the_server_owners_alone(tmp_path):
         r = await c.get("/api/fs/list", cookies={gw.COOKIE: tok})
         assert (await r.json()).get("error") != "owner_only"
     run(tmp_path, s)
+
+
+# ---- OAuth for MCP clients (Claude's "Connect")
+
+def _pkce():
+    import base64
+    import hashlib
+    verifier = "a" * 60
+    return verifier, base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+
+
+CB = "https://claude.ai/api/mcp/auth_callback"
+
+
+def test_oauth_discovery_and_401(tmp_path):
+    async def s(app, c):
+        r = await c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        www = r.headers["WWW-Authenticate"]
+        assert r.status == 401 and f'resource_metadata="{ORIGIN}/.well-known/oauth-protected-resource/mcp"' in www
+        r = await c.get("/mcp")  # unauthenticated GET also says how to sign in
+        assert r.status == 401
+        for path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"):
+            r = await c.get(path)
+            prm = await r.json()
+            assert r.status == 200 and prm["resource"] == ORIGIN + "/mcp" and prm["authorization_servers"] == [ORIGIN]
+            assert r.headers["Access-Control-Allow-Origin"] == "*"
+        r = await c.get("/.well-known/oauth-authorization-server")
+        m = await r.json()
+        assert m["issuer"] == ORIGIN and m["authorization_endpoint"] == ORIGIN + "/oauth/authorize"
+        assert m["token_endpoint"] == ORIGIN + "/oauth/token" and m["registration_endpoint"] == ORIGIN + "/oauth/register"
+        assert m["code_challenge_methods_supported"] == ["S256"] and m["client_id_metadata_document_supported"] is True
+        r = await c.options("/oauth/token")
+        assert r.status == 204 and r.headers["Access-Control-Allow-Origin"] == "*"
+        # a client's metadata URL is never fetched from inside the network
+        assert not gw._public_ip("127.0.0.1") and not gw._public_ip("10.0.0.5") and not gw._public_ip("100.64.1.2")
+        assert gw._public_ip("8.8.8.8")
+    run(tmp_path, s)
+
+
+async def _connect(app, c, client_id, scope="deploy"):
+    """Claude's side of the dance plus the person's clicks, up to the redirect back with a code."""
+    _verifier, challenge = _pkce()
+    q = {"response_type": "code", "client_id": client_id, "redirect_uri": CB, "state": "xyz",
+         "code_challenge": challenge, "code_challenge_method": "S256", "scope": "read deploy write",
+         "resource": ORIGIN + "/mcp"}
+    r = await c.get("/oauth/authorize", params=q)  # arrives cross-site: no session cookie yet
+    body = await r.text()
+    assert r.status == 200 and "/oauth/authorize?rid=" in body  # same-site hop so the Strict cookie comes along
+    rid = body.split("rid=")[1].split('"')[0]
+    r = await c.get("/oauth/authorize", params={"rid": rid}, allow_redirects=False)
+    assert "/auth/github?next=" in await r.text()  # not signed in: the panel's login, then back here
+    r = await c.get("/auth/github", params={"next": "/oauth/authorize?rid=" + rid}, allow_redirects=False)
+    assert r.status == 302 and r.headers["Location"].startswith("https://github.com/login/oauth/authorize")
+    assert any(meta.get("next") == "/oauth/authorize?rid=" + rid for _v, _t, meta in app[gw.K_STATES].items.values())
+    tok, csrf = login(app)
+    ck = {gw.COOKIE: tok}
+    r = await c.get("/oauth/authorize", params={"rid": rid}, cookies=ck)
+    page = await r.text()
+    assert r.status == 200 and "Ruxsat berish" in page and "claude.ai" in page and csrf in page
+    assert "form-action 'self' https://claude.ai" in r.headers["Content-Security-Policy"]
+    form = {"rid": rid, "csrf": csrf, "scope": scope, "decision": "allow"}
+    r = await c.post("/oauth/authorize", data=form, cookies=ck, headers={"Origin": "https://evil.example"}, allow_redirects=False)
+    assert r.status == 403
+    r = await c.post("/oauth/authorize", data={**form, "csrf": "wrong"}, cookies=ck, headers={"Origin": ORIGIN}, allow_redirects=False)
+    assert r.status == 403
+    r = await c.post("/oauth/authorize", data=form, cookies=ck, headers={"Origin": ORIGIN}, allow_redirects=False)
+    loc = r.headers["Location"]
+    assert r.status == 303 and loc.startswith(CB + "?") and "state=xyz" in loc
+    from urllib.parse import parse_qs, urlsplit
+    code = parse_qs(urlsplit(loc).query)["code"][0]
+    r = await c.post("/oauth/token", data={"grant_type": "authorization_code", "code": code, "redirect_uri": CB,
+                                           "client_id": client_id, "code_verifier": "b" * 60})
+    assert r.status == 400 and (await r.json())["error"] == "invalid_grant"
+    return code
+
+
+def test_oauth_dynamic_registration_full_flow(tmp_path):
+    async def s(app, c):
+        r = await c.post("/oauth/register", json={"redirect_uris": [CB], "client_name": "Claude",
+                                                   "token_endpoint_auth_method": "none"})
+        reg = await r.json()
+        assert r.status == 201 and reg["client_id"].startswith("itc_cl_")
+        bad = await c.post("/oauth/register", json={"redirect_uris": ["http://evil.example/cb"]})
+        assert bad.status == 400
+        await _connect(app, c, reg["client_id"])  # the browser side; its code is spent by a wrong verifier there
+        verifier, challenge = _pkce()
+        p = app[gw.K_OAUTH].start({"response_type": "code", "client_id": reg["client_id"], "redirect_uri": CB,
+                                   "code_challenge": challenge, "code_challenge_method": "S256"},
+                                  app[gw.K_OAUTH].client(reg["client_id"]), (ORIGIN + "/mcp",))
+        code = app[gw.K_OAUTH].issue_code(app[gw.K_OAUTH].take(p["rid"]), 42, "deploy")
+        r = await c.post("/oauth/token", data={"grant_type": "authorization_code", "code": code, "redirect_uri": CB,
+                                               "client_id": reg["client_id"], "code_verifier": verifier})
+        out = await r.json()
+        assert r.status == 200 and out["token_type"] == "Bearer" and out["scope"] == "deploy" and out["refresh_token"]
+
+        def rpc(method, params=None, token=out["access_token"], **kw):
+            return c.post("/mcp", headers={"Authorization": "Bearer " + token, **kw.pop("headers", {})},
+                          json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+        r = await rpc("initialize", {"protocolVersion": "2025-11-25", "clientInfo": {"name": "claude-ai"}},
+                      headers={"Origin": "https://claude.ai"})
+        res = (await r.json())["result"]
+        assert r.status == 200 and res["protocolVersion"] == "2025-11-25" and res["serverInfo"]["name"] == "itc-host"
+        names = {t["name"] for t in (await (await rpc("tools/list")).json())["result"]["tools"]}
+        assert "deploy" in names and "write_file" not in names  # the scope chosen on the consent page
+        assert (await rpc("tools/list", headers={"Origin": "https://evil.example"})).status == 403
+        r = await c.get("/mcp", headers={"Authorization": "Bearer " + out["access_token"]})
+        assert r.status == 405  # no stream: every answer comes back on the POST
+        # the panel lists the connection; refresh rotates; revoking it ends it
+        tok, csrf = login(app)
+        ck, h = {gw.COOKIE: tok}, {"Origin": ORIGIN, gw.CSRF_HEADER: csrf}
+        apps = (await (await c.get("/api/me/mcp-tokens", cookies=ck)).json())["apps"]
+        assert len(apps) == 1 and apps[0]["client_name"] == "Claude" and apps[0]["last_client"] == "claude-ai"
+        r = await c.post("/oauth/token", data={"grant_type": "refresh_token", "refresh_token": out["refresh_token"],
+                                               "client_id": reg["client_id"]})
+        new = await r.json()
+        assert r.status == 200 and new["access_token"] != out["access_token"]
+        assert (await rpc("tools/list")).status == 401  # the old access token died with the refresh
+        r = await c.post(f"/api/me/mcp-apps/{apps[0]['id']}/revoke", cookies=ck, headers=h)
+        assert r.status == 200
+        assert (await rpc("tools/list", token=new["access_token"])).status == 401
+    run(tmp_path, s)
+
+
+def test_oauth_metadata_document_client_and_secrets(tmp_path):
+    async def s(app, c):
+        url = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+        import time as _t
+        app[gw.K_CIMD][url] = (_t.monotonic() + 600, gw.oamod.client_from_metadata(
+            url, {"client_id": url, "client_name": "Claude", "redirect_uris": [CB]}))
+        await _connect(app, c, url, scope="read")
+        # a confidential (registered with a secret) client must authenticate at the token endpoint
+        reg = await (await c.post("/oauth/register", json={"redirect_uris": [CB], "client_name": "Desk"})).json()
+        r = await c.post("/oauth/token", data={"grant_type": "authorization_code", "code": "x", "client_id": reg["client_id"]})
+        assert r.status == 401 and (await r.json())["error"] == "invalid_client"
+        import base64
+        basic = base64.b64encode(f"{reg['client_id']}:{reg['client_secret']}".encode()).decode()
+        r = await c.post("/oauth/token", data={"grant_type": "authorization_code", "code": "x"},
+                         headers={"Authorization": "Basic " + basic})
+        assert r.status == 400 and (await r.json())["error"] == "invalid_grant"  # authenticated; the code is wrong
+        # an unknown redirect address never gets the error; a known one does
+        _v, ch = _pkce()
+        r = await c.get("/oauth/authorize", params={"response_type": "code", "client_id": url, "redirect_uri": "https://evil.example/cb",
+                                                   "code_challenge": ch, "code_challenge_method": "S256"}, allow_redirects=False)
+        assert r.status == 400 and "evil" not in r.headers.get("Location", "")
+        r = await c.get("/oauth/authorize", params={"response_type": "token", "client_id": url, "redirect_uri": CB, "state": "s1",
+                                                   "code_challenge": ch, "code_challenge_method": "S256"}, allow_redirects=False)
+        assert r.status == 302 and "error=unsupported_response_type" in r.headers["Location"] and "state=s1" in r.headers["Location"]
+        # deny goes back as access_denied
+        r = await c.get("/oauth/authorize", params={"response_type": "code", "client_id": url, "redirect_uri": CB, "state": "s2",
+                                                   "code_challenge": ch, "code_challenge_method": "S256"})
+        rid = (await r.text()).split("rid=")[1].split('"')[0]
+        tok, csrf = login(app)
+        r = await c.post("/oauth/authorize", data={"rid": rid, "csrf": csrf, "decision": "deny"}, cookies={gw.COOKIE: tok},
+                         headers={"Origin": ORIGIN}, allow_redirects=False)
+        assert r.status == 303 and "error=access_denied" in r.headers["Location"]
+    run(tmp_path, s)

@@ -82,7 +82,8 @@ function Devices() {
 }
 
 interface Tok { id: number; name: string; hint: string; scope: string; created_at: number; expires_at: number; last_used: number | null; last_ip?: string | null; last_client?: string | null }
-interface Toks { tokens: Tok[]; scopes: string[]; days: number[]; url: string }
+interface App { id: number; client_name: string | null; scope: string; created_at: number; last_used: number | null; last_ip: string | null; last_client: string | null }
+interface Toks { tokens: Tok[]; apps?: App[]; scopes: string[]; days: number[]; url: string }
 const SCOPE: Record<string, string> = { read: 'Read projects and logs', deploy: 'Read, deploy and restart', write: 'Everything, including variables' };
 function newToken(t: Toks, reload: () => void) {
   const f = { name: '', scope: t.scopes[0] || 'read', days: t.days[1] || 30 };
@@ -111,9 +112,12 @@ function Tokens({ showUrl = false }: { showUrl?: boolean }) {
       {t.tokens.length ? <div className="mlist">{t.tokens.map((x) => <div key={x.id} className="mcl"><span className="mclic"><Ic n="key" s={15} /></span><div style={{ flex: 1 }}><b>{x.name}</b><p>{SCOPE[x.scope] || x.scope} · …{x.hint} · {x.last_used ? 'used ' + ago(x.last_used) : 'never used'} · expires {new Date(x.expires_at * 1000).toLocaleDateString()}</p></div>
         <button className="btn ghost sm" onClick={async () => { if (!(await confirmBox({ title: tx("Revoke token?"), body: `Anything using **${x.name}** stops working now.`, ok: 'Revoke token', danger: true }))) return; try { await post(`/api/me/mcp-tokens/${x.id}/revoke`); d.reload(); toast(`Revoked **${x.name}**`, 'ok'); } catch { toast(tx("Could not revoke"), 'err'); } }}>{tr('Revoke')}</button></div>)}</div>
         : <Empty i="key" t={tx("No tokens yet")} p={tx("Create one for a script, CI job or AI assistant.")} />}</div>
+    {(t.apps || []).length > 0 && <div className="scard"><b style={{ display: 'block', marginBottom: 12 }}>{tr('Connected apps')}</b><div className="mlist">{(t.apps || []).map((x) => <div key={x.id} className="mcl"><span className="mclic"><Ic n="zap" s={15} /></span><div style={{ flex: 1 }}><b>{x.client_name || 'MCP client'}</b><p>{SCOPE[x.scope] || x.scope} · {x.last_used ? 'used ' + ago(x.last_used) : 'connected ' + ago(x.created_at)}{x.last_client ? ' · ' + x.last_client : ''}</p></div>
+      <button className="btn ghost sm" onClick={async () => { if (!(await confirmBox({ title: tx("Disconnect app?"), body: `**${x.client_name || 'MCP client'}** loses access now.`, ok: 'Disconnect', danger: true }))) return; try { await post(`/api/me/mcp-apps/${x.id}/revoke`); d.reload(); toast(tx("Disconnected"), 'ok'); } catch { toast(tx("Could not disconnect"), 'err'); } }}>{tr('Disconnect')}</button></div>)}</div></div>}
     {showUrl && <div className="scard mcphero"><div className="mcpgrid">
       <div><div className="row" style={{ gap: 14, alignItems: 'flex-start' }}><span className="mcpic"><Ic n="zap" s={20} /></span><div style={{ flex: 1 }}><b>ITC-HOST MCP server</b><p className="mut sm" style={{ marginTop: 3 }}>Claude, Cursor or VS Code see your projects and read logs; with a deploy token they can also deploy. Scripts and CI use the same tokens with the API.</p></div></div>
-        <div className="fld" style={{ marginTop: 14 }}><label>{tr('Server URL')}</label><div className="row" style={{ gap: 8 }}><code className="mcode" style={{ flex: 1 }}>{t.url}</code><button className="btn" onClick={() => { void copyText(t.url, 'URL copied'); }}><Ic n="copy" s={15} /> Copy</button></div></div></div>
+        <div className="fld" style={{ marginTop: 14 }}><label>{tr('Server URL')}</label><div className="row" style={{ gap: 8 }}><code className="mcode" style={{ flex: 1 }}>{t.url}</code><button className="btn" onClick={() => { void copyText(t.url, 'URL copied'); }}><Ic n="copy" s={15} /> Copy</button></div></div>
+        <div className="fld" style={{ marginTop: 14 }}><label>Claude</label><p className="mut sm">Settings → Connectors → Add custom connector: paste the URL, press Add, then Connect and Allow. No token needed.</p></div></div>
       <div className="fld"><div className="row w"><label style={{ flex: 1 }}>{tr('Config file')}</label><button className="btn ghost sm" onClick={() => { void copyText(cfg, 'Config copied'); }}><Ic n="copy" s={14} /> Copy config</button></div><pre className="mpre">{cfg}</pre></div></div></div>}
   </>;
 }

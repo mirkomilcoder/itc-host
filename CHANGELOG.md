@@ -2,6 +2,7 @@
 
 ## Keyingi versiya
 
+- **Claude'ga bir bosishda ulanish (MCP OAuth)**: Claude'da Add custom connector → `https://<domen>/mcp` → Connect → panel login → «Ruxsat berish». Token nusxalash shart emas. Client ID Metadata Document va dynamic client registration qo'llanadi, kirish tokeni 1 soat, yangilash tokeni 30 kun (har safar almashadi). Ulanishlar Profil → API & MCP'da ko'rinadi va uziladi. Eski `itc_mcp_` tokenlar ham ishlayveradi.
 - **O‘z domeningiz**: loyiha egasi servisning «Domenlar» bo‘limida www.mijoz.uz kabi domenni ulaydi. Bitta CNAME yozuvi yetarli, SSL avtomatik (Cloudflare for SaaS). Server egasi Cloudflare’da Custom Hostnames’ni bir marta yoqadi.
 - **Chat soddalashdi**: bitta umumiy chat va ikki kishilik shaxsiy xabarlar. «Yordam» va «Loyihalar» kanallari, «Kashf etish» sahifasi, top reyting va jonli lenta olib tashlandi; eski xabarlar bazada qoladi.
 - **Reaksiyalar o‘rniga yulduzcha** (GitHub kabi), Premium darajasi olib tashlandi: bezaklar endi faqat o‘z darajasiga qarab ochiladi.

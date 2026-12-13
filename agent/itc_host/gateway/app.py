@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import html
 import ipaddress
@@ -21,9 +22,11 @@ import struct
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import unquote, urlencode, urlsplit
 
-from aiohttp import BasicAuth, ClientSession, ClientTimeout, UnixConnector, web
+from aiohttp import BasicAuth, ClientSession, ClientTimeout, TCPConnector, UnixConnector, web
+from aiohttp.abc import AbstractResolver
+from aiohttp.resolver import ThreadedResolver
 
 from . import config as cfgmod
 from .guard import OAuthStates, RateLimiter, resolve_inside, safe_equal
@@ -39,6 +42,8 @@ from .sessions import Session, SessionStore
 from .terminal import run_terminal
 from . import tokens as tokmod
 from .tokens import Tokens
+from . import oauth as oamod
+from .oauth import OAuth, OAuthError
 from .uiprefs import UiPrefs
 from . import social as socmod
 from .social import Social
@@ -73,6 +78,10 @@ K_STATES = web.AppKey("states", OAuthStates)
 K_LIMIT = web.AppKey("limit", RateLimiter)
 K_MCP_LIMIT = web.AppKey("mcp_limit", RateLimiter)
 K_TOKENS = web.AppKey("tokens", Tokens)
+K_OAUTH = web.AppKey("oauth", OAuth)
+K_OAUTH_LIMIT = web.AppKey("oauth_limit", RateLimiter)
+K_CIMD = web.AppKey("cimd", dict)  # client metadata documents: url -> (expires, client)
+K_CIMD_HTTP = web.AppKey("cimd_http", ClientSession)
 K_UIPREFS = web.AppKey("uiprefs", UiPrefs)
 K_TERM_TICKETS = web.AppKey("term_tickets", TermTickets)
 K_TERM_LIMIT = web.AppKey("term_limit", RateLimiter)
@@ -335,6 +344,14 @@ def _hash(v: str) -> str:
     return hashlib.sha256(v.encode()).hexdigest()
 
 
+# where a login may come back to besides "/": only an OAuth consent page that waits for it
+NEXT_RE = re.compile(r"^/oauth/authorize\?rid=[A-Za-z0-9_-]{20,64}$")
+
+
+def _next(v: object) -> str:
+    return v if isinstance(v, str) and NEXT_RE.match(v) else ""
+
+
 async def auth_github(req: web.Request) -> web.StreamResponse:
     """Start GitHub login. One OAuth App serves every domain: a domain other than the login domain
     sends the browser there with a nonce whose hash comes back with the one-time hand-off code."""
@@ -345,10 +362,12 @@ async def auth_github(req: web.Request) -> web.StreamResponse:
     if not cfg.oauth_ready:
         return html_redirect("/?login_error=setup")
     login_origin = sites.login_origin
+    nxt = _next(req.query.get("next"))
     if site.origin != login_origin:
         nonce = secrets.token_urlsafe(32)
         resp = web.Response(status=302, headers={
-            "Location": login_origin + "/auth/github?" + urlencode({"to": site.origin, "n": _hash(nonce)})})
+            "Location": login_origin + "/auth/github?" + urlencode({"to": site.origin, "n": _hash(nonce),
+                                                                    **({"next": nxt} if nxt else {})})})
         resp.set_cookie(PRE_COOKIE, nonce, path="/", secure=True, httponly=True, samesite="Lax", max_age=600)
         return resp
     to, n = req.query.get("to", ""), req.query.get("n", "")
@@ -358,6 +377,8 @@ async def auth_github(req: web.Request) -> web.StreamResponse:
         meta = {"to": to, "n": n}
     else:
         meta = {"to": site.origin}
+    if nxt:
+        meta["next"] = nxt
     state, _verifier, challenge = req.app[K_STATES].new(meta)
     q = urlencode({
         # repo too: signing in with GitHub also connects it, so the repo list works right away
@@ -428,7 +449,7 @@ async def auth_callback(req: web.Request) -> web.Response:
             del handoff[k]
         code_ = secrets.token_urlsafe(32)
         handoff[code_] = {"gh_id": gh_id, "login": login, "name": name, "avatar": avatar, "to": to,
-                          "n": meta.get("n", ""), "exp": now + HANDOFF_TTL}
+                          "n": meta.get("n", ""), "next": _next(meta.get("next")), "exp": now + HANDOFF_TTL}
         log.info("login OK: %s (id %s, %s) from %s, handed to %s", login, gh_id, role, ip, to)
         return html_redirect(to + "/auth/handoff?" + urlencode({"code": code_}))
     if role == "developer":
@@ -439,7 +460,7 @@ async def auth_callback(req: web.Request) -> web.Response:
     people.log(gh_id, login, "login", role, ip=ip)
     notify_login(req, gh_id, ip)
     log.info("login OK: %s (id %s, %s) from %s", login, gh_id, role, ip)
-    resp = html_redirect("/")
+    resp = html_redirect(_next(meta.get("next")) or "/")
     resp.set_cookie(COOKIE, token, path="/", secure=True, httponly=True, samesite="Strict", max_age=cfg.max_age)
     return resp
 
@@ -470,7 +491,7 @@ async def auth_handoff(req: web.Request) -> web.Response:
                                        req.headers.get("User-Agent", ""))
     people.log(gh_id, item["login"], "login", f"{role} @ {site.origin}", ip=ip)
     notify_login(req, gh_id, ip)
-    resp = html_redirect("/")
+    resp = html_redirect(_next(item.get("next")) or "/")
     resp.set_cookie(COOKIE, token, path="/", secure=True, httponly=True, samesite="Strict",
                     max_age=req.app[K_CFG].max_age)
     resp.del_cookie(PRE_COOKIE, path="/")
@@ -998,6 +1019,7 @@ async def api_sessions_end_all(req: web.Request) -> web.Response:
     n = req.app[K_SESSIONS].end_all(req.cookies.get(COOKIE, ""), keep)
     q = "DELETE FROM mcp_tokens" + (f" WHERE gh_id NOT IN ({','.join('?' * len(keep))})" if keep else "")
     req.app[K_TOKENS].db.execute(q, keep)  # stolen MCP tokens die with the sessions
+    req.app[K_OAUTH].revoke_all_except(keep)  # and so do Claude's (OAuth) connections
     audit(req, "security.end_all", "", str(n))
     log.warning("all sessions ended by %s (%d)", req[K_SESS].login, n)
     return web.json_response({"ended": n})
@@ -1037,7 +1059,9 @@ async def api_security(req: web.Request) -> web.Response:
 #  - the owner's "who sees the secrets" switches apply here too;
 #  - every call is rate limited and written to the audit log.
 
-MCP_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+MCP_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+# Claude's web app may name itself; any other web page is refused (DNS rebinding)
+MCP_ORIGINS = ("https://claude.ai", "https://claude.com")
 MCP_BODY = 1_200_000
 MCP_FILE_MAX = 1_000_000
 
@@ -1238,28 +1262,35 @@ def _rpc(mid: Any, result: Any = None, error: tuple[int, str] | None = None) -> 
     return web.json_response(doc, headers={"Cache-Control": "no-store"})
 
 
-def _mcp_unauthorized(code: str) -> web.Response:
-    return web.json_response({"error": code}, status=401, headers={"WWW-Authenticate": 'Bearer realm="itc-host"'})
+def _mcp_unauthorized(req: web.Request, code: str, bad: bool = False) -> web.Response:
+    """401 that tells an MCP client where to sign in (MCP authorization spec, RFC 9728)."""
+    site: Site = req[K_SITE]
+    www = (f'Bearer realm="itc-host", resource_metadata="{site.origin}/.well-known/oauth-protected-resource/mcp", '
+           f'scope="{" ".join(tokmod.SCOPES)}"' + (', error="invalid_token"' if bad else ""))
+    return web.json_response({"error": code}, status=401, headers={"WWW-Authenticate": www})
 
 
 async def api_mcp(req: web.Request) -> web.StreamResponse:
     site: Site | None = req.get(K_SITE)
     origin = req.headers.get("Origin")
-    if origin and (site is None or origin != site.origin):  # a web page must not drive it (DNS rebinding)
+    if origin and (site is None or origin not in (site.origin, *MCP_ORIGINS)):  # a web page must not drive it (DNS rebinding)
         return web.json_response({"error": "origin"}, status=403)
-    if req.method != "POST":
-        return web.Response(status=405, headers={"Allow": "POST"})
     ip = client_ip(req)
     auth = req.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
-        return _mcp_unauthorized("token")
-    tok = req.app[K_TOKENS].check(auth[7:].strip(), ip)
+        return _mcp_unauthorized(req, "token")  # first: a client learns from this 401 how to sign in
+    raw = auth[7:].strip()
+    # a personal access token (Profil -> MCP) or an OAuth access token (Claude's "Connect")
+    tok = req.app[K_TOKENS].check(raw, ip) or req.app[K_OAUTH].check(raw, ip)
     role = role_of(req.app, tok["gh_id"]) if tok else None
     if not tok or role is None:
         if not req.app[K_LIMIT].allow("mcp-bad:" + ip):
             return web.json_response({"error": "rate"}, status=429)
-        return _mcp_unauthorized("token")
-    if not req.app[K_MCP_LIMIT].allow(f"mcp:{tok['id']}"):
+        return _mcp_unauthorized(req, "token", bad=True)
+    if req.method != "POST":  # no server-sent stream: every answer comes back on the POST
+        return web.Response(status=405, headers={"Allow": "POST"})
+    kind = tok.get("kind", "pat")
+    if not req.app[K_MCP_LIMIT].allow(f"mcp:{kind}:{tok['id']}"):
         return web.json_response({"error": "rate"}, status=429, headers={"Retry-After": "30"})
     if (req.content_length or 0) > MCP_BODY:
         return web.json_response({"error": "too_big"}, status=413)
@@ -1282,10 +1313,12 @@ async def api_mcp(req: web.Request) -> web.StreamResponse:
         ci = params.get("clientInfo") if isinstance(params.get("clientInfo"), dict) else {}
         client = " ".join(str(ci.get(k, ""))[:40] for k in ("name", "version")).strip() or "MCP client"
         client = re.sub(r"[^\w .@/+-]", "", client)[:80] or "MCP client"
-        if req.app[K_TOKENS].connected(tok["id"], ip, client):
+        store = req.app[K_OAUTH] if kind == "oauth" else req.app[K_TOKENS]
+        if store.connected(tok["id"], ip, client):
             # a sign-in like any other: in the login history and, for its owner, on Telegram — marked "MCP"
             req.app[K_PEOPLE].log(tok["gh_id"], login, "login.mcp", f"{role} · MCP · {client}", tok["name"][:80], ip=ip)
-            spawn(req.app[K_BOT].notify_login(tok["gh_id"], f"{client}, token «{tok['name']}», IP {ip}", mcp=True))
+            what = f"ulanish «{tok['name']}»" if kind == "oauth" else f"token «{tok['name']}»"
+            spawn(req.app[K_BOT].notify_login(tok["gh_id"], f"{client}, {what}, IP {ip}", mcp=True))
         return _rpc(mid, {
             "protocolVersion": want if want in MCP_VERSIONS else MCP_VERSIONS[0],
             "capabilities": {"tools": {"listChanged": False}},
@@ -1321,7 +1354,8 @@ async def api_mcp(req: web.Request) -> web.StreamResponse:
 # ---- the panel side: make, list and revoke one's own tokens
 
 async def api_mcp_tokens(req: web.Request) -> web.Response:
-    return web.json_response({"tokens": req.app[K_TOKENS].of(req[K_SESS].gh_id), "scopes": list(tokmod.SCOPES),
+    return web.json_response({"tokens": req.app[K_TOKENS].of(req[K_SESS].gh_id), "apps": req.app[K_OAUTH].of(req[K_SESS].gh_id),
+                              "scopes": list(tokmod.SCOPES),
                               "days": list(tokmod.DAYS), "url": req[K_SITE].origin + "/mcp"})
 
 
@@ -1350,6 +1384,307 @@ async def api_mcp_token_revoke(req: web.Request) -> web.Response:
         raise jerr(web.HTTPNotFound, "token")
     audit(req, "mcp.token_revoke", str(tid))
     return web.json_response({"ok": True})
+
+
+async def api_mcp_app_revoke(req: web.Request) -> web.Response:
+    gid = int(req.match_info["gid"])
+    if not req.app[K_OAUTH].revoke(req[K_SESS].gh_id, gid):
+        raise jerr(web.HTTPNotFound, "app")
+    audit(req, "mcp.oauth_revoke", str(gid))
+    return web.json_response({"ok": True})
+
+
+# ---------------------------------------------------------------- OAuth for MCP clients (Claude's "Connect")
+#
+# Discovery (RFC 9728 + RFC 8414), client registration (Client ID Metadata Documents and RFC 7591),
+# authorization code + PKCE with the panel's own GitHub login and a consent page, tokens, revocation.
+# The logic and the store are in oauth.py; here: HTTP, the login round trip and the consent page.
+
+OAUTH_CORS = {
+    "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type, MCP-Protocol-Version",
+    "Access-Control-Max-Age": "86400", "Cross-Origin-Resource-Policy": "cross-origin", "Cache-Control": "no-store",
+}
+CIMD_MAX = 10_000  # bytes of a client metadata document
+CIMD_TTL = 600
+CLAUDE_HOSTS = ("claude.ai", "claude.com")
+SCOPE_UZ = {
+    "read": ("O'qish", "Loyihalaringiz holati, deploylar va loglarni ko'radi."),
+    "deploy": ("Deploy", "O'qish + deploy, to'xtatish, qayta ishga tushirish va orqaga qaytarish."),
+    "write": ("To'liq", "Deploy + kod fayllari, o'zgaruvchilar va sozlamalarni o'zgartirish."),
+}
+
+
+def _ojson(doc: dict, status: int = 200, extra: dict | None = None) -> web.Response:
+    return web.json_response(doc, status=status, headers={**OAUTH_CORS, **(extra or {})})
+
+
+async def oauth_options(_req: web.Request) -> web.Response:
+    return web.Response(status=204, headers=OAUTH_CORS)
+
+
+def _mcp_resources(site: Site) -> tuple[str, ...]:
+    return (site.origin + "/mcp", site.origin)
+
+
+async def oauth_resource_meta(req: web.Request) -> web.Response:
+    site: Site = req[K_SITE]
+    return _ojson({"resource": site.origin + "/mcp", "authorization_servers": [site.origin],
+                   "scopes_supported": list(tokmod.SCOPES), "bearer_methods_supported": ["header"],
+                   "resource_name": "ITC-HOST"})
+
+
+async def oauth_server_meta(req: web.Request) -> web.Response:
+    o = req[K_SITE].origin
+    return _ojson({
+        "issuer": o, "authorization_endpoint": o + "/oauth/authorize", "token_endpoint": o + "/oauth/token",
+        "registration_endpoint": o + "/oauth/register", "revocation_endpoint": o + "/oauth/revoke",
+        "response_types_supported": ["code"], "response_modes_supported": ["query"],
+        "grant_types_supported": ["authorization_code", "refresh_token"], "code_challenge_methods_supported": ["S256"],
+        "token_endpoint_auth_methods_supported": list(oamod.AUTH_METHODS),
+        "revocation_endpoint_auth_methods_supported": list(oamod.AUTH_METHODS),
+        "scopes_supported": list(tokmod.SCOPES), "client_id_metadata_document_supported": True,
+        "authorization_response_iss_parameter_supported": True,
+    })
+
+
+def _public_ip(v: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(v.split("%")[0])
+    except ValueError:
+        return False
+    return ip.is_global and not ip.is_multicast
+
+
+class PublicResolver(AbstractResolver):
+    """Resolves only to public internet addresses: a client metadata URL cannot point the gateway at
+    localhost, the tailnet or the LAN (checked at connect time, so DNS rebinding does not help either)."""
+
+    def __init__(self) -> None:
+        self._inner = ThreadedResolver()
+
+    async def resolve(self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET) -> list:
+        out = [r for r in await self._inner.resolve(host, port, family) if _public_ip(str(r["host"]))]
+        if not out:
+            raise OSError(f"{host}: not a public address")
+        return out
+
+    async def close(self) -> None:
+        await self._inner.close()
+
+
+async def cimd_client(app: web.Application, client_id: str) -> dict:
+    """The client a Client ID Metadata Document describes (fetched over https, cached for 10 minutes)."""
+    cache, now = app[K_CIMD], time.monotonic()
+    hit = cache.get(client_id)
+    if hit and hit[0] > now:
+        return hit[1]
+    host = urlsplit(client_id).hostname or ""
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        raise OAuthError("invalid_client", "a client metadata URL must use a domain name")
+    except ValueError:
+        pass
+    try:
+        async with app[K_CIMD_HTTP].get(client_id, allow_redirects=False, headers={"Accept": "application/json"}) as r:
+            if r.status != 200:
+                raise OAuthError("invalid_client", f"client metadata document: HTTP {r.status}")
+            raw = await r.content.read(CIMD_MAX + 1)
+        if len(raw) > CIMD_MAX:
+            raise OAuthError("invalid_client", "client metadata document is too big")
+        doc = json.loads(raw)
+    except OAuthError:
+        raise
+    except Exception as e:  # noqa: BLE001 — network, TLS, JSON
+        log.warning("client metadata fetch failed for %s: %s", client_id[:200], type(e).__name__)
+        raise OAuthError("invalid_client", "could not fetch the client metadata document")
+    client = oamod.client_from_metadata(client_id, doc)
+    if len(cache) > 200:
+        cache.clear()
+    cache[client_id] = (now + CIMD_TTL, client)
+    return client
+
+
+async def find_client(app: web.Application, client_id: str) -> dict | None:
+    if oamod.is_cimd(client_id):
+        return await cimd_client(app, client_id)
+    return app[K_OAUTH].client(client_id)
+
+
+def _oauth_page(title: str, body: str, status: int = 200, form_to: str = "") -> web.Response:
+    """A small self-contained page (no script). form_to: the client's origin, which the consent form's
+    redirect goes to — CSP form-action must allow it or the browser stops the redirect."""
+    page = (
+        '<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>{html.escape(title)} · ITC-HOST</title><style>'
+        "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0B0916;color:#ECEAF6;"
+        "font:15px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}"
+        ".c{width:min(440px,calc(100vw - 32px));background:#15122A;border:1px solid #2A2547;border-radius:16px;padding:26px}"
+        ".b{font-weight:700;letter-spacing:.06em;color:#9C8CFF;font-size:13px}h1{font-size:20px;margin:10px 0 14px;line-height:1.3}"
+        ".m{color:#A9A4C4;font-size:13px}.r{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid #2A2547;"
+        "border-radius:10px;margin:8px 0;cursor:pointer}.r input{margin-top:4px}.r b{display:block}"
+        ".a{display:flex;flex-direction:row-reverse;gap:10px;margin-top:18px}button{flex:1;padding:11px;border-radius:10px;border:0;font:inherit;"
+        "font-weight:600;cursor:pointer}.y{background:#7C6CFF;color:#fff}.n{background:#2A2547;color:#ECEAF6}"
+        ".k{display:inline-block;padding:1px 8px;border-radius:99px;background:#1F3B2E;color:#7EE2A8;font-size:12px}"
+        ".u{display:flex;gap:10px;align-items:center;margin:12px 0}.u img{width:32px;height:32px;border-radius:50%}"
+        f'</style><body><main class="c"><div class="b">ITC-HOST</div>{body}</main></body></html>'
+    )
+    csp = ("default-src 'none'; style-src 'unsafe-inline'; img-src https://avatars.githubusercontent.com data:; "
+           f"form-action 'self'{(' ' + form_to) if form_to else ''}; frame-ancestors 'none'; base-uri 'none'")
+    return web.Response(text=page, status=status, content_type="text/html",
+                        headers={"Content-Security-Policy": csp, "Cache-Control": "no-store"})
+
+
+def _oauth_error_page(msg: str, status: int = 400) -> web.Response:
+    return _oauth_page("Ulanib bo'lmadi", f"<h1>Ulanib bo'lmadi</h1><p>{html.escape(msg)}</p>"
+                       "<p class=\"m\">Claude'ga qayting va <b>Connect</b> tugmasini qayta bosing.</p>", status)
+
+
+def _consent_page(p: dict, rid: str, sess: Session) -> web.Response:
+    to = urlsplit(p["redirect_uri"])
+    host = to.hostname or ""
+    claude = host in CLAUDE_HOSTS or host.endswith(tuple("." + h for h in CLAUDE_HOSTS))
+    radios = "".join(
+        f'<label class="r"><input type="radio" name="scope" value="{s}"{" checked" if s == p["scope"] else ""}>'
+        f'<span><b>{html.escape(t)}</b><span class="m">{html.escape(d)}</span></span></label>'
+        for s, (t, d) in SCOPE_UZ.items())
+    avatar = f'<img src="{html.escape(sess.avatar)}" alt="">' if sess.avatar.startswith("https://avatars.githubusercontent.com/") else ""
+    body = (
+        f'<h1>{html.escape(p["client_name"])} ITC-HOST hisobingizga ulanmoqchi</h1>'
+        f'<div class="m">Javob shu manzilga qaytadi: <b>{html.escape(host)}</b>'
+        f'{" <span class=k>Claude</span>" if claude else ""}</div>'
+        f'<div class="u">{avatar}<span>@{html.escape(sess.login)}</span></div>'
+        '<form method="post" action="/oauth/authorize">'
+        f'<input type="hidden" name="rid" value="{html.escape(rid)}"><input type="hidden" name="csrf" value="{html.escape(sess.csrf)}">'
+        f'<div class="m" style="margin-top:6px">Ruxsat darajasi</div>{radios}'
+        '<p class="m">Faqat siz yaratgan yoki sizni qo\'shishgan loyihalar. O\'zgaruvchilarning qiymatlari hech qachon '
+        "ko'rsatilmaydi. Ulanishni Profil → API &amp; MCP sahifasida istalgan vaqt uzasiz.</p>"
+        # Allow comes first in the form (Enter presses it) but is drawn on the right
+        '<div class="a"><button class="y" name="decision" value="allow">Ruxsat berish</button>'
+        '<button class="n" name="decision" value="deny">Bekor qilish</button></div></form>'
+    )
+    return _oauth_page("Ruxsat berish", body, form_to=oamod.redirect_origin(p["redirect_uri"]))
+
+
+def _see_other(to: str) -> web.Response:
+    return web.Response(status=303, headers={"Location": to, "Cache-Control": "no-store"})
+
+
+async def oauth_authorize(req: web.Request) -> web.Response:
+    """Step 1 arrives cross-site (no Strict session cookie): check it, park it under a random id and come
+    back same-site. Step 2 (?rid=): signed in -> the consent page, else the panel's login, then back here."""
+    site: Site = req[K_SITE]
+    oa = req.app[K_OAUTH]
+    rid = req.query.get("rid")
+    if rid is not None:
+        p = oa.peek(rid)
+        if p is None:
+            return _oauth_error_page("Bu so'rov eskirgan yoki allaqachon ishlatilgan.")
+        sess = current(req)
+        if sess is None or role_of(req.app, sess.gh_id) is None:
+            return html_redirect("/auth/github?" + urlencode({"next": "/oauth/authorize?rid=" + rid}))
+        return _consent_page(p, rid, sess)
+    if not req.app[K_OAUTH_LIMIT].allow("authz:" + client_ip(req)):
+        return _oauth_error_page("Juda ko'p urinish. Bir daqiqadan keyin qayta urinib ko'ring.", 429)
+    q = {k: v for k, v in req.query.items()}
+    try:
+        client = await find_client(req.app, q.get("client_id", ""))
+        if client is None:
+            raise OAuthError("invalid_client", "noma'lum client_id")
+        p = oa.start(q, client, _mcp_resources(site))
+    except OAuthError as e:
+        back = getattr(e, "redirect", "")
+        if back:
+            return web.Response(status=302, headers={"Location": oa.redirect_with(back, {
+                "error": e.code, "error_description": e.desc, "state": getattr(e, "state", ""), "iss": site.origin})})
+        return _oauth_error_page(e.desc or e.code)
+    return html_redirect("/oauth/authorize?" + urlencode({"rid": p["rid"]}))
+
+
+async def oauth_decide(req: web.Request) -> web.Response:
+    """The consent form: same-site POST with the session's CSRF value; answers with a redirect to the client."""
+    site: Site = req[K_SITE]
+    if req.headers.get("Origin") != site.origin:
+        return _oauth_error_page("So'rov boshqa saytdan keldi.", 403)
+    sess = current(req)
+    if sess is None or role_of(req.app, sess.gh_id) is None:
+        return _oauth_error_page("Panelga kirish muddati tugagan.", 401)
+    form = await req.post()
+    if not safe_equal(str(form.get("csrf", "")), sess.csrf):
+        return _oauth_error_page("Sahifa eskirgan.", 403)
+    p = req.app[K_OAUTH].take(str(form.get("rid", "")))
+    if p is None:
+        return _oauth_error_page("Bu so'rov eskirgan yoki allaqachon ishlatilgan.")
+    oa = req.app[K_OAUTH]
+    if form.get("decision") != "allow":
+        return _see_other(oa.redirect_with(p["redirect_uri"], {"error": "access_denied", "state": p["state"], "iss": site.origin}))
+    scope = str(form.get("scope", ""))
+    scope = scope if scope in tokmod.SCOPES else p["scope"]
+    code = oa.issue_code(p, sess.gh_id, scope)
+    req[K_SESS] = sess
+    audit(req, "mcp.oauth_allow", p["client_name"][:80], f"{scope} → {urlsplit(p['redirect_uri']).hostname}")
+    return _see_other(oa.redirect_with(p["redirect_uri"], {"code": code, "state": p["state"], "iss": site.origin}))
+
+
+async def _client_auth(req: web.Request, form: dict) -> dict:
+    """client_secret_basic, client_secret_post or none (public clients, PKCE)."""
+    cid, secret = form.get("client_id", ""), form.get("client_secret")
+    basic = req.headers.get("Authorization", "")
+    if basic.startswith("Basic "):
+        try:
+            bid, _, bsec = base64.b64decode(basic[6:].strip(), validate=True).decode().partition(":")
+        except ValueError:
+            raise OAuthError("invalid_client", "bad Basic credentials", 401)
+        cid, secret = unquote(bid), unquote(bsec)
+    client = await find_client(req.app, cid)
+    if client is None or not OAuth.client_secret_ok(client, secret):
+        raise OAuthError("invalid_client", "unknown client or wrong secret", 401)
+    return client
+
+
+async def oauth_token(req: web.Request) -> web.Response:
+    if not req.app[K_OAUTH_LIMIT].allow("token:" + client_ip(req)):
+        return _ojson({"error": "slow_down"}, 429, {"Retry-After": "30"})
+    oa = req.app[K_OAUTH]
+    try:
+        form = {k: v for k, v in (await req.post()).items() if isinstance(v, str)}
+        client = await _client_auth(req, form)
+        grant = form.get("grant_type")
+        if grant == "authorization_code":
+            out, item = oa.exchange(form.get("code", ""), client["client_id"], form.get("redirect_uri", ""),
+                                    form.get("code_verifier", ""))
+            gh_id = item["gh_id"]
+        elif grant == "refresh_token":
+            out, gh_id = oa.refresh(form.get("refresh_token", ""), client["client_id"], form.get("scope"))
+        else:
+            raise OAuthError("unsupported_grant_type")
+        if role_of(req.app, gh_id) is None:  # removed or disabled since: the connection ends too
+            oa.revoke_token(out["access_token"])
+            raise OAuthError("invalid_grant", "this account no longer has access to the panel")
+    except OAuthError as e:
+        return _ojson(e.doc(), e.status, {"WWW-Authenticate": 'Basic realm="itc-host"'} if e.status == 401 else None)
+    return _ojson(out, extra={"Pragma": "no-cache"})
+
+
+async def oauth_register(req: web.Request) -> web.Response:
+    if not req.app[K_OAUTH_LIMIT].allow("register:" + client_ip(req)):
+        return _ojson({"error": "slow_down"}, 429, {"Retry-After": "60"})
+    try:
+        try:
+            doc = await req.json()
+        except ValueError:
+            raise OAuthError("invalid_client_metadata", "send JSON")
+        return _ojson(req.app[K_OAUTH].register(doc), 201)
+    except OAuthError as e:
+        return _ojson(e.doc(), e.status)
+
+
+async def oauth_revoke(req: web.Request) -> web.Response:
+    """RFC 7009: always 200, so it tells nobody whether a token existed."""
+    if req.app[K_OAUTH_LIMIT].allow("revoke:" + client_ip(req)):
+        form = await req.post()
+        req.app[K_OAUTH].revoke_token(str(form.get("token", "")))
+    return _ojson({})
 
 
 # ---------------------------------------------------------------- Guardian API proxy
@@ -3075,6 +3410,9 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     app[K_GROUPS] = Groups(app[K_PEOPLE].db)
     app[K_CRON] = Cron(app[K_PEOPLE].db)
     app[K_TOKENS] = Tokens(app[K_PEOPLE].db)
+    app[K_OAUTH] = OAuth(app[K_PEOPLE].db)
+    app[K_OAUTH_LIMIT] = RateLimiter(limit=60, window=60)
+    app[K_CIMD] = {}
     app[K_UIPREFS] = UiPrefs(app[K_PEOPLE].db)
     app[K_SOCIAL] = Social(app[K_PEOPLE].db)
     app[K_PEOPLE].on_log = app[K_SOCIAL].record
@@ -3112,6 +3450,8 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     async def on_start(a: web.Application) -> None:
         a[K_AGENT] = ClientSession(connector=UnixConnector(path=cfg.agent_socket), timeout=ClientTimeout(total=60))
         a[K_HTTP] = ClientSession(timeout=GH_TIMEOUT, headers={"User-Agent": "ITC-HOST-gateway"})
+        a[K_CIMD_HTTP] = ClientSession(connector=TCPConnector(resolver=PublicResolver()), timeout=ClientTimeout(total=5),
+                                       headers={"User-Agent": "ITC-HOST-gateway"})
         a[K_TASKS] = [asyncio.create_task(refresh_sites(a)),
                       asyncio.create_task(a[K_CRON].loop(cron_runner, a[K_BOT].notify_cron)),
                       asyncio.create_task(uptime_loop(a))]
@@ -3123,6 +3463,7 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
             t.cancel()
         await a[K_AGENT].close()
         await a[K_HTTP].close()
+        await a[K_CIMD_HTTP].close()
 
     app.on_startup.append(on_start)
     app.on_cleanup.append(on_stop)
@@ -3161,6 +3502,18 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_get("/api/projects/{pid:[0-9]+}", project_get)
     r.add_get("/api/projects/where", project_where)
     r.add_route("*", "/mcp", api_mcp)
+    for path, handler in (("/.well-known/oauth-protected-resource", oauth_resource_meta),
+                          ("/.well-known/oauth-protected-resource/mcp", oauth_resource_meta),
+                          ("/.well-known/oauth-authorization-server", oauth_server_meta),
+                          ("/.well-known/openid-configuration", oauth_server_meta)):
+        r.add_get(path, handler)
+        r.add_route("OPTIONS", path, oauth_options)
+    r.add_get("/oauth/authorize", oauth_authorize)
+    r.add_post("/oauth/authorize", oauth_decide)
+    for path, handler in (("/oauth/token", oauth_token), ("/oauth/register", oauth_register), ("/oauth/revoke", oauth_revoke)):
+        r.add_post(path, handler)
+        r.add_route("OPTIONS", path, oauth_options)
+    r.add_post("/api/me/mcp-apps/{gid:[0-9]+}/revoke", api_mcp_app_revoke)
     r.add_get("/api/me/mcp-tokens", api_mcp_tokens)
     r.add_post("/api/me/mcp-tokens", api_mcp_token_create)
     r.add_post("/api/me/mcp-tokens/{tid:[0-9]+}/revoke", api_mcp_token_revoke)
