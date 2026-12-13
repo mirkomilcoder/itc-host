@@ -2,6 +2,11 @@
 
 ## Keyingi versiya
 
+- **Claude'ga bir bosishda ulanish (MCP + OAuth 2.1)**: claude.ai, Claude Desktop va Claude Code panelga token nusxalamasdan ulanadi. Buning uchun Settings → Connectors → Add custom connector oynasiga `https://<panel>/mcp` manzilini yozasiz, keyin panelning ruxsat sahifasida darajani va muddatni tanlaysiz. PKCE majburiy, kod faqat Claude manziliga yoki shu kompyuterga qaytadi, kirish tokeni 1 soat yashaydi, refresh token har safar almashadi. «Profil → API & MCP» sahifasida qadamma-qadam ko‘rsatma va ulangan ilovalar ro‘yxati bor.
+- **Admin MCP**: adminlar uchun yangi `admin` ruxsat darajasi qo‘shildi. U server holati va tarixi, Guardian hodisalari, barcha loyihalar, bazalar, konteynerlar, domenlar va tunnel, odamlar, audit jurnali, xavfsizlik va sessiyalarni ochadi. Bazani qayta ishga tushirish, servisni ulashish, yaratish va o‘chirish ham mumkin, lekin faqat adminning o‘z huquqlari doirasida. Servis uchun yangi vositalar: metrikalar va o‘z domenlarini boshqarish.
+- **Domenlar bo‘limi qayta chizildi**: subdomen, asosiy domen va o‘z domenlaringiz endi bitta ro‘yxatda, har biri bitta qatorda (holat, HTTPS, nusxalash, tekshirish, uzish). DNS kutayotgan domen o‘z qatori ostida ochiladi: unda holat bosqichlari va «Tur / Nom / Qiymat» ko‘rinishidagi yozuvlar nusxalash tugmalari bilan turadi. Ulash formasi pastda. Avvalgi takrorlanuvchi jadval va bloklar olib tashlandi.
+- **Xavfsizlik auditi**: [docs/security-audit.md](docs/security-audit.md). Shu audit doirasida ruxsat so‘rovlari IP bo‘yicha cheklandi, maxfiy fayl filtri esa endi `.ENV` / `KEY.PEM` kabi nomlarni ham ushlaydi.
+
 - **O‘z domeningiz**: loyiha egasi servisning «Domenlar» bo‘limida www.mijoz.uz kabi domenni ulaydi. Bitta CNAME yozuvi yetarli, SSL avtomatik (Cloudflare for SaaS). Server egasi Cloudflare’da Custom Hostnames’ni bir marta yoqadi.
 - **Chat soddalashdi**: bitta umumiy chat va ikki kishilik shaxsiy xabarlar. «Yordam» va «Loyihalar» kanallari, «Kashf etish» sahifasi, top reyting va jonli lenta olib tashlandi; eski xabarlar bazada qoladi.
 - **Reaksiyalar o‘rniga yulduzcha** (GitHub kabi), Premium darajasi olib tashlandi: bezaklar endi faqat o‘z darajasiga qarab ochiladi.

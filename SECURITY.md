@@ -60,6 +60,15 @@ only the access it needs**, and that the web UI cannot become a remote shell.
   `X-Hub-Signature-256` HMAC is verified in constant time before the body is parsed. Unknown apps,
   apps without a webhook and bad signatures get the same terse answer. Only a push to the app's
   configured branch starts a deploy; concurrent pushes are queued, never run in parallel.
+* MCP (AI assistants) → `POST /mcp` only with a bearer token: a personal token (`itc_mcp_…`) or an
+  OAuth 2.1 grant (claude.ai / Claude Desktop / Claude Code). OAuth: dynamic client registration limited to
+  redirect URIs on an allowlist (Claude's hosted callback, loopback), PKCE `S256` required, 60-second
+  single-use codes, consent page behind the panel's GitHub login with `Origin` + CSRF checks and
+  `frame-ancestors 'none'`, 1-hour access tokens, rotating refresh tokens with reuse detection (a reused
+  one ends the grant), role re-checked on every refresh. Only SHA-256 hashes of tokens are stored. Scopes
+  `read < deploy < write < admin`; `admin` is staff-only, bounded by the admin's own permissions and drops to
+  `write` once they are no longer staff. Variable values are never returned; `.env`/`.pem`/`.key` files are
+  never served. Writes and admin calls are audited. Audit notes: `docs/security-audit.md`.
 * Apps as sites → web frameworks (Django, FastAPI, Flask, static) are always published; bots and
   workers (e.g. aiogram) stay private unless explicitly published (e.g. for a webhook).
 * SSH brute force → key-only login (enabled only after key login is proven to work), fail2ban with

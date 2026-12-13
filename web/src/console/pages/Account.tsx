@@ -81,40 +81,99 @@ function Devices() {
   </>;
 }
 
-interface Tok { id: number; name: string; hint: string; scope: string; created_at: number; expires_at: number; last_used: number | null; last_ip?: string | null; last_client?: string | null }
-interface Toks { tokens: Tok[]; scopes: string[]; days: number[]; url: string }
-const SCOPE: Record<string, string> = { read: 'Read projects and logs', deploy: 'Read, deploy and restart', write: 'Everything, including variables' };
+interface Tok { id: number; name: string; hint: string; scope: string; created_at: number; expires_at: number; last_used: number | null; last_ip?: string | null; last_client?: string | null; kind?: 'pat' | 'oauth'; redirect_host?: string | null }
+interface Toks { tokens: Tok[]; scopes: string[]; days: number[]; url: string; local_url?: string; public?: boolean }
+const SCOPE: Record<string, string> = { read: 'Read only', deploy: 'Read and deploy', write: 'Full access to my services', admin: 'Administrator: the whole server' };
+const SCOPE_ABOUT: Record<string, string> = {
+  read: 'Services, status, logs and code. Changes nothing.',
+  deploy: 'Also deploy, stop, restart and roll back.',
+  write: 'Also code, variables (write only), settings and domains.',
+  admin: 'Every service and the server: monitoring, databases, domains, people, audit. Within your admin permissions.',
+};
 function newToken(t: Toks, reload: () => void) {
-  const f = { name: '', scope: t.scopes[0] || 'read', days: t.days[1] || 30 };
+  const f = { name: '', scope: t.scopes.includes('write') ? 'write' : t.scopes[0] || 'read', days: t.days[1] || 30 };
   openModal({
     title: tx("New API token"),
     render: () => <div style={{ display: 'grid', gap: 14 }}>
+      <p className="mut sm" style={{ margin: 0 }}>{tx('For clients that send a fixed header (Cursor, VS Code, scripts, CI). Claude connects without a token: just paste the URL.')}</p>
       <div className="fld"><label htmlFor="tn">{tx('Name')}</label><input id="tn" className="inp" autoFocus maxLength={40} placeholder="Laptop · Cursor" onChange={(e) => { f.name = e.target.value; }} /></div>
-      <div className="fld"><label htmlFor="ts">{tx('Access')}</label><Select id="ts" className="inp" onChange={(e) => { f.scope = e.target.value; }}>{t.scopes.map((s) => <option key={s} value={s}>{SCOPE[s] || s}</option>)}</Select></div>
-      <div className="fld"><label htmlFor="td">{tx('Expires after')}</label><Select id="td" className="inp" defaultValue={f.days} onChange={(e) => { f.days = +e.target.value; }}>{t.days.map((d) => <option key={d} value={d}>{d} days</option>)}</Select></div></div>,
+      <div className="fld"><label htmlFor="ts">{tx('Access')}</label><Select id="ts" className="inp" defaultValue={f.scope} onChange={(e) => { f.scope = e.target.value; }}>{t.scopes.map((s) => <option key={s} value={s}>{tx(SCOPE[s] || s)}</option>)}</Select></div>
+      <div className="fld"><label htmlFor="td">{tx('Expires after')}</label><Select id="td" className="inp" defaultValue={f.days} onChange={(e) => { f.days = +e.target.value; }}>{t.days.map((d) => <option key={d} value={d}>{d} {tx('days')}</option>)}</Select></div></div>,
     foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>{tx('Cancel')}</button><button className="btn pri" onClick={async () => {
       try {
         const r = await post<{ token: string }>('/api/me/mcp-tokens', f); close(); reload();
-        openModal({ title: tx("Copy your token now"), render: () => <div style={{ display: 'grid', gap: 12 }}><p className="mut">It is shown once. Store it in a password manager.</p><code className="mcode">{r.token}</code></div>, foot: (c2) => <><span className="sp" /><button className="btn pri" onClick={() => { void copyText(r.token, 'Token copied'); c2(); }}><Ic n="copy" s={14} /> Copy and close</button></> });
-      } catch (e) { toast(e instanceof Error ? e.message : 'Could not create the token', 'err'); }
+        openModal({ title: tx("Copy your token now"), render: () => <div style={{ display: 'grid', gap: 12 }}><p className="mut">{tx('It is shown once. Store it in a password manager.')}</p><code className="mcode">{r.token}</code></div>, foot: (c2) => <><span className="sp" /><button className="btn pri" onClick={() => { void copyText(r.token, tx('Token copied')); c2(); }}><Ic n="copy" s={14} /> {tx('Copy and close')}</button></> });
+      } catch (e) { toast(e instanceof Error ? e.message : tx('Could not create the token'), 'err'); }
     }}>{tx('Create token')}</button></>,
   });
 }
+
+/** A value with its own copy button, one line, never wrapped mid-token. */
+function CopyLine({ v, label, msg }: { v: string; label: string; msg?: string }) {
+  return <div className="mcpline"><code className="mcode" title={v}>{v}</code><button className="btn" aria-label={label} onClick={() => { void copyText(v, msg || tx('Copied')); }}><Ic n="copy" s={15} /> {tx('Copy')}</button></div>;
+}
+
+function Step({ n, title, children }: { n: number; title: string; children?: ReactNode }) {
+  return <li className="mcpstep"><span className="mcpn">{n}</span><div><b>{title}</b>{children && <div className="mcpstepb">{children}</div>}</div></li>;
+}
+
+type Client = 'claude' | 'code' | 'other';
+function Connect({ t }: { t: Toks }) {
+  const tr = useT();
+  const [c, setC] = useState<Client>('claude');
+  const code = `claude mcp add --transport http itc-host ${t.url}`;
+  const cfg = `{\n  "mcpServers": {\n    "itc-host": {\n      "url": "${t.url}",\n      "headers": { "Authorization": "Bearer <token>" }\n    }\n  }\n}`;
+  return <div className="scard mcphero">
+    <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}><span className="mcpic"><Ic n="zap" s={20} /></span><div style={{ flex: 1, minWidth: 0 }}>
+      <b>{tr('Connect Claude to ITC-HOST')}</b>
+      <p className="mut sm" style={{ marginTop: 3 }}>{tr('Claude sees your services, reads logs, deploys and fixes things for you. You sign in with GitHub and choose how much it may do; nothing to copy but the address.')}</p></div></div>
+    <div className="fld" style={{ marginTop: 14 }}><label>{tr('Server URL')}</label><CopyLine v={t.url} label={tx('Copy the server URL')} msg={tx('URL copied')} /></div>
+    {t.public === false && <p className="mcpwarn"><Ic n="alert" s={15} /><span>{tr('This address works only inside your Tailscale network. claude.ai reaches the server through a public domain: connect one in Admin → Domains, then come back here.')}</span></p>}
+    <div style={{ marginTop: 16 }}><Seg<Client> label={tx('Where you use Claude')} val={c} onChange={setC} opts={[['claude', tr('Claude (web, Desktop, phone)')], ['code', 'Claude Code'], ['other', tr('Other clients')]]} /></div>
+    {c === 'claude' && <ol className="mcpsteps">
+      <Step n={1} title={tr('Open Connectors in Claude')}><p>{tr('Settings → Connectors → Add custom connector. On Team and Enterprise plans an Owner adds it once in Organization settings.')}</p>
+        <a className="btn sm" href="https://claude.ai/settings/connectors" target="_blank" rel="noopener noreferrer"><Ic n="ext" s={14} /> {tr('Open claude.ai connectors')}</a></Step>
+      <Step n={2} title={tr('Paste the address')}><p>{tr('Name: ITC-HOST. Remote MCP server URL: the address above. Leave the advanced settings empty.')}</p></Step>
+      <Step n={3} title={tr('Press Connect and allow')}><p>{tr('A page of this panel opens: sign in with GitHub, choose the access and press «Ruxsat berish». It works in Claude Desktop and on the phone at once.')}</p></Step>
+    </ol>}
+    {c === 'code' && <ol className="mcpsteps">
+      <Step n={1} title={tr('Add the server in a terminal')}><CopyLine v={code} label={tx('Copy the command')} msg={tx('Command copied')} /></Step>
+      <Step n={2} title={tr('Sign in')}><p>{tr('In Claude Code type /mcp, pick itc-host and choose Authenticate. The browser opens the same consent page.')}</p></Step>
+    </ol>}
+    {c === 'other' && <ol className="mcpsteps">
+      <Step n={1} title={tr('Make a token below')}><p>{tr('Cursor, VS Code and scripts send a fixed header. Give each its own token so you can revoke one alone.')}</p></Step>
+      <Step n={2} title={tr('Put it in the client’s MCP config')}><pre className="mpre">{cfg}</pre><button className="btn ghost sm" onClick={() => { void copyText(cfg, tx('Config copied')); }}><Ic n="copy" s={14} /> {tr('Copy config')}</button></Step>
+    </ol>}
+    <div className="mcpsafe"><Ic n="shield" s={15} /><span>{tr('Variable values never leave the server, logs hide them, and every change Claude makes is in the audit log. Sign-ins are announced on Telegram.')}</span></div>
+  </div>;
+}
+
+function TokRow({ x, reload }: { x: Tok; reload: () => void }) {
+  const tr = useT();
+  const oauth = x.kind === 'oauth';
+  const where = oauth ? (x.redirect_host || '—') : `…${x.hint}`;
+  return <div className="mcl"><span className={`mclic ${x.scope === 'admin' ? 'adm' : ''}`}><Ic n={oauth ? 'link' : 'key'} s={15} /></span><div style={{ flex: 1, minWidth: 0 }}>
+    <b>{oauth ? (x.last_client || x.name) : x.name}<span className={`tag ${x.scope === 'admin' ? 'err' : ''}`} style={{ marginLeft: 8 }}>{tr(SCOPE[x.scope] || x.scope)}</span></b>
+    <p>{where} · {x.last_used ? `${tr('used')} ${ago(x.last_used)}${x.last_ip ? ' · ' + x.last_ip : ''}` : tr('never used')} · {tr('until')} {new Date(x.expires_at * 1000).toLocaleDateString()}</p></div>
+    <button className="btn ghost sm" onClick={async () => { if (!(await confirmBox({ title: tx(oauth ? 'Disconnect this app?' : 'Revoke token?'), body: `${tx('Anything using it stops working now:')} **${x.name}**`, ok: tx(oauth ? 'Disconnect' : 'Revoke token'), danger: true }))) return; try { await post(`/api/me/mcp-tokens/${x.id}/revoke`); reload(); toast(`${tx('Revoked')} **${x.name}**`, 'ok'); } catch { toast(tx("Could not revoke"), 'err'); } }}>{tr(oauth ? 'Disconnect' : 'Revoke')}</button></div>;
+}
+
 function Tokens({ showUrl = false }: { showUrl?: boolean }) {
   const tr = useT();
   const d = useData<Toks>('/api/me/mcp-tokens');
   if (!d.data) return <div className="skl" style={{ height: 160 }} />;
   const t = d.data;
-  const cfg = `{\n  "mcpServers": {\n    "itc-host": {\n      "url": "${t.url}",\n      "headers": { "Authorization": "Bearer <token>" }\n    }\n  }\n}`;
+  const apps = t.tokens.filter((x) => x.kind === 'oauth');
+  const pats = t.tokens.filter((x) => x.kind !== 'oauth');
   return <>
-    <div className="scard"><div className="row w" style={{ gap: 12, marginBottom: 12 }}><b style={{ flex: 1 }}>{t.tokens.length} active token{t.tokens.length === 1 ? '' : 's'}</b><button className="btn pri sm" onClick={() => newToken(t, d.reload)}><Ic n="plus" s={14} /> New token</button></div>
-      {t.tokens.length ? <div className="mlist">{t.tokens.map((x) => <div key={x.id} className="mcl"><span className="mclic"><Ic n="key" s={15} /></span><div style={{ flex: 1 }}><b>{x.name}</b><p>{SCOPE[x.scope] || x.scope} · …{x.hint} · {x.last_used ? 'used ' + ago(x.last_used) : 'never used'} · expires {new Date(x.expires_at * 1000).toLocaleDateString()}</p></div>
-        <button className="btn ghost sm" onClick={async () => { if (!(await confirmBox({ title: tx("Revoke token?"), body: `Anything using **${x.name}** stops working now.`, ok: 'Revoke token', danger: true }))) return; try { await post(`/api/me/mcp-tokens/${x.id}/revoke`); d.reload(); toast(`Revoked **${x.name}**`, 'ok'); } catch { toast(tx("Could not revoke"), 'err'); } }}>{tr('Revoke')}</button></div>)}</div>
+    {showUrl && <Connect t={t} />}
+    <div className="scard"><div className="row w" style={{ gap: 12, marginBottom: 12 }}><div style={{ flex: 1 }}><b>{tr('Connected apps')}</b><p className="mut sm">{tr('Claude and other apps you allowed on the consent page. Each keeps working until it expires or you disconnect it.')}</p></div></div>
+      {apps.length ? <div className="mlist">{apps.map((x) => <TokRow key={x.id} x={x} reload={d.reload} />)}</div>
+        : <p className="mut sm" style={{ margin: 0 }}>{tr('Nothing connected yet.')}</p>}</div>
+    <div className="scard"><div className="row w" style={{ gap: 12, marginBottom: 12 }}><div style={{ flex: 1 }}><b>{tr('Personal tokens')}</b><p className="mut sm">{tr('For clients with a fixed header and for scripts.')}</p></div><button className="btn pri sm" onClick={() => newToken(t, d.reload)}><Ic n="plus" s={14} /> {tr('New token')}</button></div>
+      {pats.length ? <div className="mlist">{pats.map((x) => <TokRow key={x.id} x={x} reload={d.reload} />)}</div>
         : <Empty i="key" t={tx("No tokens yet")} p={tx("Create one for a script, CI job or AI assistant.")} />}</div>
-    {showUrl && <div className="scard mcphero"><div className="mcpgrid">
-      <div><div className="row" style={{ gap: 14, alignItems: 'flex-start' }}><span className="mcpic"><Ic n="zap" s={20} /></span><div style={{ flex: 1 }}><b>ITC-HOST MCP server</b><p className="mut sm" style={{ marginTop: 3 }}>Claude, Cursor or VS Code see your projects and read logs; with a deploy token they can also deploy. Scripts and CI use the same tokens with the API.</p></div></div>
-        <div className="fld" style={{ marginTop: 14 }}><label>{tr('Server URL')}</label><div className="row" style={{ gap: 8 }}><code className="mcode" style={{ flex: 1 }}>{t.url}</code><button className="btn" onClick={() => { void copyText(t.url, 'URL copied'); }}><Ic n="copy" s={15} /> Copy</button></div></div></div>
-      <div className="fld"><div className="row w"><label style={{ flex: 1 }}>{tr('Config file')}</label><button className="btn ghost sm" onClick={() => { void copyText(cfg, 'Config copied'); }}><Ic n="copy" s={14} /> Copy config</button></div><pre className="mpre">{cfg}</pre></div></div></div>}
+    {showUrl && <div className="scard"><b>{tr('What each access level allows')}</b><div style={{ marginTop: 8 }}>{t.scopes.map((s) => <div key={s} className="mperm"><div style={{ flex: 1 }}><b>{tr(SCOPE[s] || s)}</b><p className="mut sm">{tr(SCOPE_ABOUT[s] || '')}</p></div></div>)}</div></div>}
   </>;
 }
 

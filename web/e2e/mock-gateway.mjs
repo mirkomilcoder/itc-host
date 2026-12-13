@@ -23,7 +23,7 @@ let user = process.env.MOCK_ROLE === 'admin' ? adminUser : devUser;
 const dep = (state, msg, ago, sha, by = 'github') => ({ id: 'd' + sha, app: '', by, state, step: state === 'running' ? 'build' : 'switch', started: NOW() - ago, finished: state === 'running' ? undefined : NOW() - ago + 74, commit: `${sha} ${msg}`, message: msg, branch: 'main', commit_sha: sha + 'ffee' });
 const app = (name, type, extra = {}) => ({ name, repo: `https://github.com/mirkomilcoder/${name}`, branch: 'main', type, port: 8000, mem_mb: 256, cpus: 0.5, created_by: 'mirkomilcoder', created_at: NOW() - 90 * D, hook: false, site_mode: 'auto', url: extra.url ?? null, domains: [], current: { type, web: !!extra.url, ...(extra.down ? {} : { container: `itc-${name}` }) }, last_deploy: extra.dep, stats: extra.down ? null : { cpu: '0.4%', mem: '96MiB / 256MiB', memPerc: '37%' }, mine: true, ...extra.rest });
 const apps = [
-  app('milano-web', 'django', { url: 'https://milano-kafe.uz', dep: dep('success', 'Add Uzbek translations for menu', 42 * 60, '6db10ea') }),
+  app('milano-web', 'django', { url: 'https://milano-web.itc-host.uz', dep: dep('success', 'Add Uzbek translations for menu', 42 * 60, '6db10ea'), rest: { domains: ['milano-kafe.uz', 'www.milano-kafe.uz'] } }),
   app('celery-worker', 'bot', { dep: dep('success', 'Tune worker concurrency', 11 * H, '2c917a2') }),
   app('movzenbot', 'bot', { dep: dep('failed', 'Upgrade aiogram to 3.13', 38 * 60, '95e5a28'), down: true }),
   app('itc-docs', 'static', { url: 'https://docs.itc-host.uz', dep: dep('success', 'Document private networking', 3 * 60, '8da5409') }),
@@ -46,7 +46,13 @@ const audit = [
 audit.push({ id: 99, ts: NOW() - 38 * 60, gh_id: 1, login: 'mirkomilcoder', action: 'api.deploy', target: 'apps/movzenbot', detail: 'build failed', ip: '10.0.0.2', ok: false });
 let prefs = { theme: 'dark', ui: 'default', density: 'comfortable', lang: 'en' };
 const cron = [{ id: 1, app: 'milano-web', name: 'nightly-report', cmd: 'python manage.py report', schedule: '0 3 * * *', enabled: true, running: false, created_login: 'mirkomilcoder', last_at: NOW() - 9 * H, last_code: 0, last_ms: 4200, last_out: 'ok', next_at: NOW() + 15 * H }];
-let tokens = [{ id: 1, name: 'Claude Code', hint: 'a1f9', scope: 'deploy', created_at: NOW() - 21 * D, expires_at: NOW() + 60 * D, last_used: NOW() - 3 * H, last_ip: '10.0.0.2' }];
+let tokens = [{ id: 1, name: 'Cursor', hint: 'a1f9', scope: 'deploy', kind: 'pat', created_at: NOW() - 21 * D, expires_at: NOW() + 60 * D, last_used: NOW() - 3 * H, last_ip: '10.0.0.2' },
+  { id: 2, name: 'Claude', hint: 'q7c2', scope: 'write', kind: 'oauth', redirect_host: 'claude.ai', last_client: 'claude-ai 0.1.0', created_at: NOW() - 2 * D, expires_at: NOW() + 28 * D, last_used: NOW() - 20 * 60, last_ip: '160.79.104.10' }];
+// own domains per service (Cloudflare for SaaS): one live, one waiting for its CNAME
+const ownDomains = { 'milano-web': [
+  { host: 'milano-kafe.uz', status: 'active', ssl: 'active', target: 'cname.itc-host.uz', error: '', apex: true, added: NOW() - 30 * D, checked: NOW() - 5 * 60 },
+  { host: 'www.milano-kafe.uz', status: 'pending', ssl: 'pending_validation', target: 'cname.itc-host.uz', error: '', apex: false, added: NOW() - 40 * 60, checked: NOW() - 60, txt: { name: '_cf-custom-hostname.www.milano-kafe.uz', value: '3f1c7a2e-9b44-4d1e-8a77-1b2c3d4e5f60' } },
+] };
 
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.png': 'image/png' };
@@ -75,6 +81,13 @@ const server = http.createServer(async (req, res) => {
     m = p.match(/^\/api\/projects\/(\d+)\/delete$/);
     if (m) { projects = projects.filter((x) => x.id !== +m[1]); return json(res, 200, { ok: true }); }
     if (p === '/api/v1/apps') return json(res, 200, { apps, domain: 'itc-host.uz' });
+    m = p.match(/^\/api\/v1\/apps\/([a-z0-9-]+)\/domains(\/check|\/remove)?$/);
+    if (m) {
+      const list = (ownDomains[m[1]] ||= []);
+      if (req.method === 'POST' && !m[2]) list.push({ host: doc.host, status: 'pending', ssl: 'initializing', target: 'cname.itc-host.uz', error: '', apex: doc.host.split('.').length === 2, added: NOW(), checked: NOW() });
+      if (m[2] === '/remove') ownDomains[m[1]] = list.filter((d) => d.host !== doc.host);
+      return json(res, 200, { domains: ownDomains[m[1]], target: 'cname.itc-host.uz', configured: true, per_app: 5, total: 2, max: 100, fallback: 'active' });
+    }
     m = p.match(/^\/api\/v1\/apps\/([a-z0-9-]+)$/);
     if (m && req.method === 'GET') { const a = apps.find((x) => x.name === m[1]); if (!a) return json(res, 404, { error: 'app' }); const ds = [a.last_deploy, dep('success', 'Fix order total rounding', 11 * H, '2c917a2'), dep('success', 'Sync menu prices', 2 * D, '02df178'), dep('failed', 'Upgrade Django to 5.1.4', 4 * D, '95e5a28')].filter(Boolean).map((d, i) => ({ ...d, id: 'd' + i, app: a.name })); return json(res, 200, { ...a, deploys: ds, env: [{ key: 'DATABASE_URL', length: 34 }, { key: 'SECRET_KEY', length: 50, secret: true }, { key: 'ALLOWED_HOSTS', length: 22 }] }); }
     if (/^\/api\/v1\/apps\/[^/]+\/env\/reveal$/.test(p)) return json(res, 200, { env: [{ key: 'DATABASE_URL', value: '${{postgres.DATABASE_URL}}' }, { key: 'SECRET_KEY', value: null, secret: true }, { key: 'ALLOWED_HOSTS', value: 'milano-kafe.uz,localhost' }] });
@@ -89,7 +102,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/me/sessions') return json(res, 200, { sessions: [{ created: NOW() - 2 * H, last_seen: NOW() - 60, ip: '10.0.0.2', ua: 'Chrome on Linux', current: true }, { created: NOW() - 3 * D, last_seen: NOW() - 1 * D, ip: '10.0.0.9', ua: 'Safari on iPhone', current: false }] });
     if (p === '/api/me/github') return json(res, 200, { ready: true, linked: { login: 'mirkomilcoder', scopes: 'repo', at: NOW() - 30 * D } });
     if (p === '/api/me/github/repos') return json(res, 200, { ready: true, repos: ['milano-kafe', 'movzenbot', 'itc-docs', 'jelair-site', 'django-shop-api'].map((n) => ({ full_name: 'mirkomilcoder/' + n, private: n !== 'itc-docs', branch: 'main', pushed_at: new Date().toISOString(), language: 'Python', description: '', admin: true })) });
-    if (p === '/api/me/mcp-tokens' && req.method === 'GET') return json(res, 200, { tokens, scopes: ['read', 'deploy', 'write'], days: [7, 30, 90], url: 'https://panel.itc-host.uz/api/v1/mcp' });
+    if (p === '/api/me/mcp-tokens' && req.method === 'GET') return json(res, 200, { tokens, scopes: user.role === 'admin' ? ['read', 'deploy', 'write', 'admin'] : ['read', 'deploy', 'write'], days: [7, 30, 90], url: 'https://panel.itc-host.uz/mcp', local_url: 'https://itc.tail1234.ts.net:8443/mcp', public: true });
     if (p === '/api/me/mcp-tokens' && req.method === 'POST') { const t = { id: tokens.length + 1, name: doc.name, hint: 'zz99', scope: doc.scope, created_at: NOW(), expires_at: NOW() + (doc.days || 30) * D, last_used: null, last_ip: null }; tokens.push(t); return json(res, 200, { token: 'itc_mcp_mocktoken0000', id: t.id }); }
     if (p.match(/^\/api\/me\/mcp-tokens\/\d+\/revoke$/)) { tokens = tokens.filter((t) => t.id !== +p.split('/')[4]); return json(res, 200, { ok: true }); }
     if (p === '/api/me/notify') return json(res, 200, { prefs: { deploys: true, failures_only: false, alerts: true, logins: true, cron: true }, global: {} });
@@ -125,7 +138,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/admin/bot') return json(res, 200, { configured: true, enabled: true, username: 'itchost_bot', name: 'ITC-HOST', token_hint: '7123…9fa', error: '', linked: 3, notify: { deploys: true, alerts: true, power: true, logins: true } });
     if (p === '/api/admin/bot/watch') return json(res, 200, { enabled: false, configured: true, target: 'panel.itc-host.uz' });
     if (p === '/api/v1/tunnel/outage') return json(res, 200, { enabled: false, configured: true, hosts: ['milano-kafe.uz'], title: 'Vaqtinchalik server muammosi', html: '<h1>Vaqtinchalik server muammosi</h1>' });
-    if (p === '/api/v1/tunnel') return json(res, 200, { configured: false });
+    if (p === '/api/v1/tunnel') return json(res, 200, { configured: true, domain: 'itc-host.uz', apps_domain: 'itc-host.uz', hosts: ['milano-web.itc-host.uz', 'itc-docs.itc-host.uz', 'jelair-site.itc-host.uz'], root_app: null, status: 'healthy', target: '7f3e1c2a.cfargotunnel.com' });
     if (p === '/api/terminal/unlock') return doc.password === 'test' ? json(res, 200, { ticket: 'mock-ticket' }) : json(res, 403, { error: 'password' });
     return json(res, 200, {});
   }

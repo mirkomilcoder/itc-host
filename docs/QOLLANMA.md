@@ -202,9 +202,37 @@ To'liq ro'yxat: `itc help`.
 
 ## 13. AI agentlar uchun MCP
 
-**Sozlamalar** (profil sahifasi) → **MCP tokenlar** — Claude, Cursor va boshqa AI yordamchilarga servislaringizni boshqarish
-huquqini bering (ko'rish, loglar, deploy, deployni to'xtatish, rollback, o'zgaruvchilar). Token huquqlarini
-o'zingiz tanlaysiz va istalgan vaqtda o'chirasiz. O'zgaruvchilar qiymati MCP orqali hech qachon o'qilmaydi.
+Claude servislaringizni ko'radi, loglarni o'qiydi, deploy qiladi va sozlaydi. O'zgaruvchilar qiymati MCP orqali
+hech qachon o'qilmaydi. Kerakli manzil va qadamlar **Profil → API & MCP** sahifasida tayyor turadi.
+
+**claude.ai (veb) va Claude Desktop** — eng oson va xavfsiz yo'l, token nusxalash shart emas:
+
+1. claude.ai → **Settings → Connectors → Add custom connector**.
+2. Nom: `ITC-HOST`, manzil: profilingizda ko'rsatilgan `https://<panel-domeni>/mcp`. **Add** tugmasini bosing.
+3. **Connect** tugmasini bosing — panelning ruxsat sahifasi ochiladi. GitHub orqali kirasiz, ruxsat darajasini
+   (ko'rish / deploy / to'liq; adminlarda «Administrator — butun server») va muddatni (7, 30 yoki 90 kun) tanlaysiz.
+
+Ulanish shu zahoti **Profil → API & MCP → Ulangan ilovalar** ro'yxatida paydo bo'ladi. Uni bir bosishda uzish
+mumkin. Kirish tokeni 1 soat yashaydi va Claude uni o'zi yangilab turadi.
+
+**Claude Code** (terminal):
+
+```bash
+claude mcp add --transport http itc-host https://<panel-domeni>/mcp
+```
+
+So'ng Claude Code ichida `/mcp` → `itc-host` → **Authenticate** ni tanlang: brauzerda xuddi shu ruxsat sahifasi ochiladi.
+
+**Boshqa MCP mijozlari** (Cursor va h.k.) uchun **Profil → API & MCP → Shaxsiy tokenlar** bo'limida
+`itc_mcp_…` token yarating va uni `Authorization: Bearer <token>` sarlavhasi bilan yuboring.
+
+Ruxsat darajalari: **read** — faqat ko'rish; **deploy** — qo'shimcha ravishda deploy, to'xtatish, rollback;
+**write** — qo'shimcha ravishda kod, o'zgaruvchilar (faqat yozish), sozlamalar va domenlar; **admin** (faqat
+adminlar uchun) — butun server: monitoring, barcha loyihalar, bazalar, konteynerlar, domenlar, odamlar, audit
+va sessiyalar, servis yaratish va o'chirish. Bunda ham faqat sizning admin huquqlaringiz doirasida ishlaydi.
+
+> claude.ai Anthropic serverlaridan ulanadi, shuning uchun MCP manzili ochiq domen bo'lishi kerak. Tailscale
+> manzili yoki Cloudflare Access ortidagi domen ishlamaydi. Batafsil: [docs/security-audit.md](security-audit.md).
 
 ## 14. Xatolar va ularning yechimi
 
