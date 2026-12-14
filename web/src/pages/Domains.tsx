@@ -581,7 +581,7 @@ function EditTunnel({ t, onClose, onDone }: { t: Tunnel; onClose: () => void; on
         <ol className="steps-list" style={{ fontSize: 14.5 }}>
           <li>dash.cloudflare.com → Profil → <b>API tokens → Create Token</b> (yoki Manage Account → Account API Tokens)</li>
           <li>Account policy: <span className="mono">Cloudflare Tunnel · Edit</span>; ixtiyoriy <span className="mono">Workers Scripts · Edit</span>, <span className="mono">Workers KV Storage · Edit</span></li>
-          <li>Zone policy, <b>All zones</b>: <span className="mono">Zone · Edit</span>, <span className="mono">DNS · Edit</span></li>
+          <li>Zone policy, <b>All zones</b>: <span className="mono">Zone · Edit</span>, <span className="mono">DNS · Edit</span>; Metrika uchun <span className="mono">Analytics · Read</span></li>
         </ol>
         <div className="field">
           <label htmlFor="et-token">Yangi API token</label>

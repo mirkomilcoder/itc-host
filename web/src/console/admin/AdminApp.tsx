@@ -15,7 +15,7 @@ export type Need = Perm | 'super' | null;
 type Item = [string, string, string, Need, string?];
 export const MENU: Item[] = [
   ['/admin', 'Boshqaruv', 'grid', null, 'Umumiy'], ['/admin/monitoring', 'Monitoring', 'activity', 'monitoring'],
-  ['/admin/developers', 'Dasturchilar', 'users', 'developers', 'Odamlar'], ['/admin/admins', 'Adminlar', 'shield', 'super'],
+  ['/admin/developers', 'Dasturchilar', 'users', 'developers', 'Odamlar'], ['/admin/admins', 'Adminlar', 'shield', 'super'], ['/admin/help', "So'rovlar", 'mail', 'super'],
   ['/admin/projects', 'Barcha servislar', 'box', 'super', 'Resurslar'], ['/admin/databases', "Ma'lumotlar bazalari", 'db', 'projects'],
   ['/admin/domains', 'Domenlar va SSL', 'globe', 'domains'], ['/admin/servers', 'Server', 'server', 'monitoring'],
   ['/admin/logs', 'Server loglari', 'list', 'monitoring', 'Server'], ['/admin/files', 'Fayllar', 'folder', 'files'], ['/admin/terminal', 'Terminal', 'term', 'terminal'],
@@ -30,6 +30,7 @@ const Pages: Record<string, ReturnType<typeof lazy>> = {
   '/admin/monitoring': lazy(() => import('./Monitoring')),
   '/admin/developers': lazy(() => import('./Developers')),
   '/admin/admins': lazy(() => import('./Admins')),
+  '/admin/help': lazy(() => import('./Help')),
   '/admin/projects': lazy(() => import('./Services')),
   '/admin/databases': lazy(() => import('../pages/Databases')),
   '/admin/domains': lazy(() => import('./Domains')),
