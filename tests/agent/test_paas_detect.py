@@ -179,7 +179,7 @@ def test_node_installs_from_the_lock_file_first(tmp_path):
     assert node_deps_copy(mk("f", {"prisma": {"schema": "db/schema.prisma"}})) == "COPY --chown=node:node . ."
 
 
-def test_django_template_ships_the_gunicorn_settings_that_log_500s():
+def test_django_template_ships_the_gunicorn_settings_that_log_500s(monkeypatch):
     """The Django image logs a 500's traceback even with DEBUG=False: the settings file travels as base64."""
     import base64
     import re
@@ -194,6 +194,12 @@ def test_django_template_ships_the_gunicorn_settings_that_log_500s():
     blob = base64.b64encode(conf).decode()
     assert re.fullmatch(r"[A-Za-z0-9+/=]+", blob)  # safe inside echo "…"
     assert base64.b64decode(blob) == conf
+    monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+    monkeypatch.chdir(root)  # no project gunicorn.conf.py here
     ns: dict = {}
     exec(compile(conf, "gunicorn_conf.py", "exec"), ns)
     assert callable(ns["post_worker_init"])
+    assert ns["forwarded_allow_ips"] == "*"  # only ITC-HOST's router reaches the app: an https visit counts as secure
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "10.0.0.1")
+    exec(compile(conf, "gunicorn_conf.py", "exec"), ns)
+    assert ns["forwarded_allow_ips"] == "10.0.0.1"
