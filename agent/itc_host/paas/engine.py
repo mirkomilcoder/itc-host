@@ -19,6 +19,7 @@ Layout (root:itc-host, so Guardian can read status/logs but not secrets):
 
 from __future__ import annotations
 
+import base64
 import grp
 import json
 import os
@@ -865,6 +866,8 @@ def deploy(spec_path: Path) -> int:
                     text = with_commands(text, d.commands, "sh" if d.type == "node" else "bash")
                     job.log("ishga tushirish: " + " | ".join(f"{k}: {v}" for k, v in d.commands.items()))
                 text = text.replace("{{BUILD_ARGS}}", "\n".join(f"ARG {k}" for k in sorted(public_env)))
+                if "{{GUNICORN_CONF}}" in text:  # shipped as base64: no quoting games inside the Dockerfile
+                    text = text.replace("{{GUNICORN_CONF}}", base64.b64encode((TEMPLATES / "gunicorn_conf.py").read_bytes()).decode())
                 if "PY" in d.vars:
                     job.log(f"python: {d.vars['PY']}")
                 if "NODE" in d.vars:

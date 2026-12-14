@@ -7,8 +7,10 @@ COPY {{DEPS}} ./
 RUN --mount=type=cache,target=/root/.cache/pip {{INSTALL}} && pip install gunicorn
 COPY . .
 RUN python manage.py collectstatic --noinput || echo "collectstatic skipped"
+# a 500's traceback goes to the service's logs even with DEBUG=False (see paas/templates/gunicorn_conf.py)
+RUN mkdir -p /etc/itc && echo "{{GUNICORN_CONF}}" | base64 -d > /etc/itc/gunicorn.py
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app && chown -R app:app /app
 USER 10001
 EXPOSE 8000
 # migrations run on every start (idempotent), then gunicorn
-CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn {{WSGI}}:application --bind 0.0.0.0:${PORT} --workers ${WEB_CONCURRENCY:-2} --access-logfile - --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn -c /etc/itc/gunicorn.py {{WSGI}}:application --bind 0.0.0.0:${PORT} --workers ${WEB_CONCURRENCY:-2} --access-logfile - --forwarded-allow-ips='*'"]
