@@ -2,6 +2,7 @@
 
 ## Keyingi versiya
 
+- **Claude'ga bir bosishda ulanish (MCP OAuth)**: Claude'da Add custom connector → `https://<domen>/mcp` → Connect → panel login → «Ruxsat berish». Token nusxalash shart emas. Client ID Metadata Document va dynamic client registration qo'llanadi, kirish tokeni 1 soat, yangilash tokeni 30 kun (har safar almashadi). Ulanishlar Profil → API & MCP'da ko'rinadi va uziladi. Eski `itc_mcp_` tokenlar ham ishlayveradi.
 - **Metrika** («Odamlar» o‘rniga): loyihani tanlaysiz va Cloudflare kabi ko‘rasiz: so‘rovlar, tashriflar, uzatilgan ma’lumot, kesh ulushi, 5xx xatolar (oldingi davrga nisbatan), vaqt bo‘yicha grafik (status kodi va kesh holati bo‘yicha guruhlash), top sahifalar, davlatlar, manbalar, brauzer va qurilmalar. Faqat loyihaning o‘z manzillari hisoblanadi. Cloudflare tokeniga **Zone · Analytics · Read** ruxsati kerak.
 - **Google Search’ga chiqarish**: har loyiha uchun oddiy tilda 3 qadam. Search Console bergan HTML fayl nomini qo‘ysangiz, server uni saytda o‘zi ko‘rsatadi (fayl yuklash shart emas). Sayt Google’ga tayyorligini tekshirish (sarlavha, tavsif, robots.txt, sitemap.xml va boshqalar), robots/sitemap namunalari. Google paroli hech qachon so‘ralmaydi.
 - **«Qila olmayapman, admin qilsin»**: dasturchi bosadi, super adminlarga Telegram bot orqali xabar boradi; so‘rovlar admin paneldagi «So‘rovlar» bo‘limida (soatiga 5 tadan ko‘p emas).

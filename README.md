@@ -140,6 +140,11 @@ boradi. Panel → **Nazorat** → *Avtomatik tuzatish* bo'limida tarixni ko'rib 
 | Internet yo'q (3 daq+) | tarmoq servisini va Tailscale'ni qayta ishga tushirish |
 | Internet 15 daq+ yo'q | serverni qayta yoqish — **sukut bo'yicha o'chiq**, panelda yoqiladi |
 
+## Claude bilan ulash (MCP)
+
+Claude → Settings → Connectors → **Add custom connector** → URL: `https://<panel domeningiz>/mcp` → **Add** →
+**Connect** → panelga kirish → **Ruxsat berish**. Token kerak emas (OAuth). Batafsil: [docs/QOLLANMA.md](docs/QOLLANMA.md#13-ai-agentlar-uchun-mcp).
+
 ## Dasturchilar uchun
 
 ```
