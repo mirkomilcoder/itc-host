@@ -17,7 +17,7 @@ export default function Domains() {
     return hosts.map((h, i) => ({ host: h, app: a.name, gid: p.gid, primary: i === 0, live: !!a.url && a.last_deploy?.state !== 'failed' }));
   }));
   const shown = rows.filter((r) => f === 'all' || (f === 'live' ? r.live : !r.live));
-  const openSvc = (r: Row) => (r.gid ? goProject(r.gid) : navigate(`/projects/${r.app}`));
+  const openSvc = (r: Row, section = 'domains') => (r.gid ? goProject(r.gid, 'canvas', `${r.app}/${section}`) : navigate(`/projects/${r.app}/${section}`));
   const head = <div className="row w" style={{ gap: 14, alignItems: 'flex-end' }}><div style={{ flex: 1, minWidth: 0 }}><h1>{t('Domains')}</h1><p className="mut" style={{ marginTop: 6 }}>{t('Every address your services answer on. HTTPS is set up and renewed for you.')}</p></div></div>;
   if (!ws.loaded) return <div className="wrap">{head}<div className="skl" style={{ height: 160, marginTop: 20 }} /></div>;
   if (!rows.length) return <div className="wrap">{head}<div className="card" style={{ marginTop: 20 }}><Empty i="globe" t={tx("No addresses yet")} p={tx("Deploy a web service and it gets an HTTPS address. Your own domain is connected in the service’s Domains tab.")} /></div></div>;
