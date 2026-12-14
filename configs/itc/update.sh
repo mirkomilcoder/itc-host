@@ -71,7 +71,7 @@ if ! python3 -c 'import pytest' 2>/dev/null; then
     </dev/null >/dev/null 2>&1 || warn "pytest o'rnatilmadi — oddiy import tekshiruvi ishlatiladi"
 fi
 tdir="$(mktemp -d)"; trap 'rm -rf "$tdir" "$src"' EXIT
-cp -a "$src/agent" "$src/tests" "$tdir/" 2>/dev/null || cp -a "$src/agent" "$tdir/"
+cp -a "$src/agent" "$src/tests" "$src/paas" "$tdir/" 2>/dev/null || cp -a "$src/agent" "$tdir/"
 chown -R "$gwuser" "$tdir"
 bad=0
 for f in "$src"/configs/itc/*.sh "$src"/configs/tailscale/*.sh "$src"/bin/itc-host; do bash -n "$f" || bad=1; done
