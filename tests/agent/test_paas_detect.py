@@ -177,3 +177,21 @@ def test_node_installs_from_the_lock_file_first(tmp_path):
     assert node_deps_copy(mk("d", {"scripts": {"postinstall": "node setup.js"}})) == "COPY --chown=node:node . ."
     assert node_deps_copy(mk("e", {"workspaces": ["packages/*"]})) == "COPY --chown=node:node . ."
     assert node_deps_copy(mk("f", {"prisma": {"schema": "db/schema.prisma"}})) == "COPY --chown=node:node . ."
+
+
+def test_django_template_ships_the_gunicorn_settings_that_log_500s():
+    """The Django image logs a 500's traceback even with DEBUG=False: the settings file travels as base64."""
+    import base64
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "paas" / "templates"
+    tmpl = (root / "django.Dockerfile").read_text()
+    conf = (root / "gunicorn_conf.py").read_bytes()
+    assert "{{GUNICORN_CONF}}" in tmpl and "gunicorn -c /etc/itc/gunicorn.py" in tmpl
+    blob = base64.b64encode(conf).decode()
+    assert re.fullmatch(r"[A-Za-z0-9+/=]+", blob)  # safe inside echo "…"
+    assert base64.b64decode(blob) == conf
+    ns: dict = {}
+    exec(compile(conf, "gunicorn_conf.py", "exec"), ns)
+    assert callable(ns["post_worker_init"])
