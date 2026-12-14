@@ -186,6 +186,8 @@ def test_django_template_ships_the_gunicorn_settings_that_log_500s():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2] / "paas" / "templates"
+    if not root.is_dir():  # an older updater copies only agent/ and tests/ to run the tests
+        pytest.skip("paas/templates is not next to the tests here")
     tmpl = (root / "django.Dockerfile").read_text()
     conf = (root / "gunicorn_conf.py").read_bytes()
     assert "{{GUNICORN_CONF}}" in tmpl and "gunicorn -c /etc/itc/gunicorn.py" in tmpl
