@@ -41,6 +41,8 @@ def test_caddyfile_routes_and_default():
     assert "http://shop.itc-host.uz {" in text
     assert "reverse_proxy mk-shop-abc:8000" in text
     assert "auto_https off" in text and ":80 {" in text
+    # cloudflared's X-Forwarded-Proto: https reaches the app (Django's SECURE_SSL_REDIRECT would loop otherwise)
+    assert "trusted_proxies static private_ranges" in text
 
 
 def test_env_keys():
