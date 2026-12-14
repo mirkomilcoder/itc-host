@@ -2,6 +2,10 @@
 
 ## Keyingi versiya
 
+- **Metrika** («Odamlar» o‘rniga): loyihani tanlaysiz va Cloudflare kabi ko‘rasiz: so‘rovlar, tashriflar, uzatilgan ma’lumot, kesh ulushi, 5xx xatolar (oldingi davrga nisbatan), vaqt bo‘yicha grafik (status kodi va kesh holati bo‘yicha guruhlash), top sahifalar, davlatlar, manbalar, brauzer va qurilmalar. Faqat loyihaning o‘z manzillari hisoblanadi. Cloudflare tokeniga **Zone · Analytics · Read** ruxsati kerak.
+- **Google Search’ga chiqarish**: har loyiha uchun oddiy tilda 3 qadam. Search Console bergan HTML fayl nomini qo‘ysangiz, server uni saytda o‘zi ko‘rsatadi (fayl yuklash shart emas). Sayt Google’ga tayyorligini tekshirish (sarlavha, tavsif, robots.txt, sitemap.xml va boshqalar), robots/sitemap namunalari. Google paroli hech qachon so‘ralmaydi.
+- **«Qila olmayapman, admin qilsin»**: dasturchi bosadi, super adminlarga Telegram bot orqali xabar boradi; so‘rovlar admin paneldagi «So‘rovlar» bo‘limida (soatiga 5 tadan ko‘p emas).
+
 - **O‘z domeningiz**: loyiha egasi servisning «Domenlar» bo‘limida www.mijoz.uz kabi domenni ulaydi. Bitta CNAME yozuvi yetarli, SSL avtomatik (Cloudflare for SaaS). Server egasi Cloudflare’da Custom Hostnames’ni bir marta yoqadi.
 - **Chat soddalashdi**: bitta umumiy chat va ikki kishilik shaxsiy xabarlar. «Yordam» va «Loyihalar» kanallari, «Kashf etish» sahifasi, top reyting va jonli lenta olib tashlandi; eski xabarlar bazada qoladi.
 - **Reaksiyalar o‘rniga yulduzcha** (GitHub kabi), Premium darajasi olib tashlandi: bezaklar endi faqat o‘z darajasiga qarab ochiladi.

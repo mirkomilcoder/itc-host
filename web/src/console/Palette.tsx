@@ -48,6 +48,7 @@ const remember = (id: string) => { try { localStorage.setItem(RECENT, JSON.strin
 
 /** `/project/<id>?s=<service>/<section>` on a board, `/projects/<service>/<section>` for a service without one. */
 const svcPath = (p: Proj, s: Svc, section = '') => (p.gid ? `/project/${p.gid}?s=${encodeURIComponent(section ? `${s.name}/${section}` : s.name)}` : `/projects/${s.name}${section ? '/' + section : ''}`);
+  ['metrics', 'Analytics', 'chart', 'G M'], ['databases', 'Databases', 'db', 'G D'], ['volumes', 'Volumes', 'disk', 'G V'], ['domains', 'Domains', 'globe', 'G O'], ['crons', 'Cron jobs', 'clock', 'G C'], ['account', 'Account settings', 'gear', 'G S']];
 
 export function Palette({ onNew }: { onNew: () => void }) {
   const open = paletteOpen.use();

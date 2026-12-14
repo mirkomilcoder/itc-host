@@ -20,7 +20,7 @@ const Pages = {
   templates: lazy(() => import('./pages/Templates')),
   activity: lazy(() => import('./pages/Activity')),
   usage: lazy(() => import('./pages/Usage')),
-  team: lazy(() => import('./pages/People')),
+  metrics: lazy(() => import('./pages/Metrics')),
   databases: lazy(() => import('./pages/Databases')),
   volumes: lazy(() => import('./pages/Volumes')),
   domains: lazy(() => import('./pages/Domains')),
@@ -31,7 +31,7 @@ const Pages = {
 };
 const ProjectView = lazy(() => import('./project/ProjectView'));
 
-const G: Record<string, View> = { h: 'chat', p: 'projects', t: 'templates', a: 'activity', u: 'usage', m: 'team', d: 'databases', v: 'volumes', o: 'domains', c: 'crons', s: 'account' };
+const G: Record<string, View> = { h: 'chat', p: 'projects', t: 'templates', a: 'activity', u: 'usage', m: 'metrics', d: 'databases', v: 'volumes', o: 'domains', c: 'crons', s: 'account' };
 
 function Fallback() { return <div className="dwrap"><div className="skl" style={{ width: 170, height: 34 }} /><div className="skl" style={{ height: 46, margin: '30px 0' }} /><div className="skl" style={{ height: 300 }} /></div>; }
 

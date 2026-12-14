@@ -46,6 +46,8 @@ class Api:
 
     def route(self, method: str, path: str, role: str = "viewer"):
         def deco(fn: Handler) -> Handler:
+            if (method, path) in self.routes:  # a second handler would silently replace the first
+                raise ValueError(f"route registered twice: {method} {path}")
             self.routes[(method, path)] = (role, fn)
             return fn
         return deco

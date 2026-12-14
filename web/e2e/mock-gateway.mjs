@@ -48,6 +48,43 @@ let prefs = { theme: 'dark', ui: 'default', density: 'comfortable', lang: 'en' }
 const cron = [{ id: 1, app: 'milano-web', name: 'nightly-report', cmd: 'python manage.py report', schedule: '0 3 * * *', enabled: true, running: false, created_login: 'mirkomilcoder', last_at: NOW() - 9 * H, last_code: 0, last_ms: 4200, last_out: 'ok', next_at: NOW() + 15 * H }];
 let tokens = [{ id: 1, name: 'Claude Code', hint: 'a1f9', scope: 'deploy', created_at: NOW() - 21 * D, expires_at: NOW() + 60 * D, last_used: NOW() - 3 * H, last_ip: '10.0.0.2' }];
 
+// Metrika fixtures: the same shape as itc_host/analytics.py returns.
+let seoFiles = [];
+const helpReqs = [
+  { id: 1, ts: NOW() - 25 * 60, gh_id: 2, login: 'azizdev', name: 'Aziz', app: 'jelair-site', topic: 'google', topic_title: 'Google Search’ga chiqarish', text: 'Search Console’ga kira olmadim, iltimos ulab bering.', status: 'open', done_by: '', done_at: 0 },
+  { id: 2, ts: NOW() - 2 * D, gh_id: 3, login: 'dilnoza-r', name: 'Dilnoza', app: 'itc-docs', topic: 'domain', topic_title: 'Domen ulash', text: '', status: 'done', done_by: 'mirkomilcoder', done_at: NOW() - D },
+];
+function traffic(app, range) {
+  const R = { '6h': [300, 72], '24h': [900, 96], '7d': [3600, 168], '30d': [86400, 30] }[range] || [900, 96];
+  const [step, n] = R, until = Math.floor(NOW() / step) * step, since = until - step * n;
+  const rnd = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+  const series = Array.from({ length: n }, (_, i) => {
+    const hour = new Date((since + i * step) * 1000).getUTCHours() + 5;
+    const day = range === '30d' ? 1 : 0.35 + 0.65 * Math.max(0, Math.sin(((hour % 24) - 7) / 24 * Math.PI * 2 * 0.5 + 0.2));
+    const req = Math.round((range === '30d' ? 5200 : step / 900 * 210) * day * (0.7 + 0.6 * rnd(i, 1)) + (i === Math.floor(n * 0.62) ? 900 : 0));
+    const s5 = Math.round(req * (i % 17 === 3 ? 0.06 : 0.004)), s4 = Math.round(req * 0.05), s3 = Math.round(req * 0.12), s1 = 0;
+    const hit = Math.round(req * 0.46), miss = Math.round(req * 0.09), dyn = Math.round(req * 0.38), none = Math.round(req * 0.05);
+    return { t: since + i * step, requests: req, bytes: req * 38000, visits: Math.round(req * 0.11), '1xx': s1, '2xx': req - s3 - s4 - s5, '3xx': s3, '4xx': s4, '5xx': s5,
+      c_hit: hit, c_miss: miss, c_dynamic: dyn, c_none: none, c_expired: Math.round(req * 0.01), c_other: req - hit - miss - dyn - none - Math.round(req * 0.01) };
+  });
+  const sum = (k) => series.reduce((a, b) => a + b[k], 0);
+  const requests = sum('requests');
+  return { app, range, hosts: ['milano-web.itc-host.uz', 'milano-kafe.uz'], since, until, step, at: NOW(), sampled: true,
+    totals: { requests, bytes: sum('bytes'), visits: sum('visits'), cached: sum('c_hit'), cache_hit_rate: sum('c_hit') / requests, errors_5xx: sum('5xx'), error_rate: sum('5xx') / requests },
+    prev: range === '30d' ? null : { requests: Math.round(requests * 0.82), bytes: Math.round(sum('bytes') * 0.9), visits: Math.round(sum('visits') * 1.07) },
+    series,
+    top: {
+      paths: [['/', 0.31], ['/menu/', 0.18], ['/static/css/site.css', 0.12], ['/api/menu/', 0.09], ['/static/js/app.js', 0.07], ['/order/', 0.05], ['/favicon.ico', 0.03], ['/wp-login.php', 0.01]].map(([k, f]) => ({ k, n: Math.round(requests * f) })),
+      countries: [['UZ', 0.78], ['RU', 0.07], ['KZ', 0.04], ['US', 0.03], ['DE', 0.02], ['TR', 0.01]].map(([k, f]) => ({ k, n: Math.round(requests * f) })),
+      referrers: [['www.google.com', 0.06], ['t.me', 0.04], ['www.instagram.com', 0.03], ['milano-kafe.uz', 0.2], ['yandex.uz', 0.01]].map(([k, f]) => ({ k, n: Math.round(requests * f) })),
+      browsers: [['Chrome', 0.52], ['Safari', 0.21], ['Telegram', 0.11], ['YandexBrowser', 0.08], ['Firefox', 0.03]].map(([k, f]) => ({ k, n: Math.round(requests * f) })),
+      devices: [['mobile', 0.71], ['desktop', 0.26], ['tablet', 0.03]].map(([k, f]) => ({ k, n: Math.round(requests * f) })),
+      hosts: [['milano-kafe.uz', 0.83], ['milano-web.itc-host.uz', 0.17]].map(([k, f]) => ({ k, n: Math.round(requests * f) })),
+      codes: [['200', 0.79], ['304', 0.11], ['404', 0.045], ['502', 0.004], ['403', 0.005], ['301', 0.01]].map(([k, f]) => ({ k, n: Math.round(requests * f) })),
+    },
+    seo: { googlebot: Math.round(requests * 0.004), googlebot_paths: [{ k: '/', n: 41 }, { k: '/menu/', n: 17 }, { k: '/robots.txt', n: 9 }], from_google: Math.round(requests * 0.06) } };
+}
+
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.png': 'image/png' };
 
@@ -78,6 +115,18 @@ const server = http.createServer(async (req, res) => {
     m = p.match(/^\/api\/v1\/apps\/([a-z0-9-]+)$/);
     if (m && req.method === 'GET') { const a = apps.find((x) => x.name === m[1]); if (!a) return json(res, 404, { error: 'app' }); const ds = [a.last_deploy, dep('success', 'Fix order total rounding', 11 * H, '2c917a2'), dep('success', 'Sync menu prices', 2 * D, '02df178'), dep('failed', 'Upgrade Django to 5.1.4', 4 * D, '95e5a28')].filter(Boolean).map((d, i) => ({ ...d, id: 'd' + i, app: a.name })); return json(res, 200, { ...a, deploys: ds, env: [{ key: 'DATABASE_URL', length: 34 }, { key: 'SECRET_KEY', length: 50, secret: true }, { key: 'ALLOWED_HOSTS', length: 22 }] }); }
     if (/^\/api\/v1\/apps\/[^/]+\/env\/reveal$/.test(p)) return json(res, 200, { env: [{ key: 'DATABASE_URL', value: '${{postgres.DATABASE_URL}}' }, { key: 'SECRET_KEY', value: null, secret: true }, { key: 'ALLOWED_HOSTS', value: 'milano-kafe.uz,localhost' }] });
+    m = p.match(/^\/api\/v1\/apps\/([a-z0-9-]+)\/traffic$/);
+    if (m) return json(res, 200, traffic(m[1], url.searchParams.get('range') || '24h'));
+    if (p.match(/^\/api\/v1\/apps\/[a-z0-9-]+\/seo$/)) { if (req.method === 'POST') { seoFiles = doc.remove ? [] : [String(doc.code || '').match(/google[0-9a-f]{16}\.html/)?.[0] || 'google1a2b3c4d5e6f7a8b.html']; } return json(res, 200, { google: seoFiles, host: 'milano-kafe.uz', url: 'https://milano-kafe.uz/', live: true }); }
+    if (p.match(/^\/api\/v1\/apps\/[a-z0-9-]+\/seo\/check$/)) return json(res, 200, { host: 'milano-kafe.uz', score: 72, items: [
+      { id: 'home', level: 'good', title: 'Bosh sahifa ochiladi (200)', hint: '' }, { id: 'title', level: 'good', title: 'Sarlavha bor: «Milano kafe — Toshkent»', hint: '' },
+      { id: 'description', level: 'warn', title: 'Qisqa tavsif (meta description) yo‘q', hint: 'Google natijada sahifangiz ostida shu matnni ko‘rsatadi. 120–160 belgi yozing.' },
+      { id: 'robots', level: 'good', title: 'robots.txt Google’ni to‘smaydi', hint: '' }, { id: 'sitemap', level: 'bad', title: 'sitemap.xml topilmadi', hint: 'Pastdagi namunani loyihangizga qo‘ying.' },
+      { id: 'viewport', level: 'good', title: 'Telefonga moslashgan', hint: '' }, { id: 'verify', level: 'warn', title: 'Google tasdiq fayli hali qo‘shilmagan', hint: '2-qadamni bajaring.' }] });
+    if (p === '/api/me/help' && req.method === 'GET') return json(res, 200, { requests: helpReqs.filter((r) => !url.searchParams.get('app') || r.app === url.searchParams.get('app')) });
+    if (p === '/api/me/help' && req.method === 'POST') { const r = { id: helpReqs.length + 1, ts: NOW(), gh_id: 1, login: 'mirkomilcoder', name: 'Mirkomil', app: doc.app, topic: doc.topic, topic_title: 'Google Search’ga chiqarish', text: doc.text || '', status: 'open', done_by: '', done_at: 0 }; helpReqs.push(r); return json(res, 200, { request: r }); }
+    if (p === '/api/admin/help' && req.method === 'GET') { const st = url.searchParams.get('status'); return json(res, 200, { requests: helpReqs.filter((r) => !st || r.status === st), open: helpReqs.filter((r) => r.status === 'open').length }); }
+    if (p === '/api/admin/help' && req.method === 'POST') { const r = helpReqs.find((x) => x.id === +doc.id); if (r) Object.assign(r, { status: doc.status, done_by: 'mirkomilcoder', done_at: NOW() }); return json(res, 200, { request: r }); }
     if (p.match(/^\/api\/v1\/apps\/[a-z0-9-]+\/metrics$/)) { const r = url.searchParams.get('range') || '1h'; const span = { '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 }[r] || 3600; const n = 60; const seed = p.length; const pts = (base, amp, k) => Array.from({ length: n }, (_, i) => [NOW() - Math.round((n - 1 - i) * span / n), +(Math.max(0, base + amp * Math.sin((i + seed) / k) + ((i * 7 + seed) % 11 === 0 ? amp * 3 : 0))).toFixed(2)]); return json(res, 200, { range: r, limit_mb: 256, cpus: 0.5, cpu: pts(8, 4, 5), mem: pts(96 + seed, 12, 9) }); }
     if (p.match(/^\/api\/v1\/apps\/[a-z0-9-]+\/logs$/)) { const msgs = ['INFO  GET /api/menu/ 200 12ms', 'INFO  POST /api/orders/ 201 17ms', 'DEBUG cache hit menu:uz', 'INFO  Task menu.sync_iiko received', 'WARN  slow query 812ms  SELECT * FROM menu_item', 'INFO  Order accepted, total 186 000 UZS', 'ERROR upstream timed out (iiko)', 'INFO  GET /static/css/site.css 304 2ms']; const seed = p.length; return json(res, 200, { text: Array.from({ length: 40 }, (_, i) => `${new Date((NOW() - (40 - i) * 47 - seed) * 1000).toISOString()} ${msgs[(i * 3 + seed) % msgs.length]}`).join('\n') }); }
     if (p.match(/^\/api\/v1\/apps\/[a-z0-9-]+\/(deploy|rollback|control|settings|env)$/)) return json(res, 200, { ok: true });
