@@ -9,6 +9,7 @@ import { appState } from './groups';
 import { DbDetail, kindLabel, SqliteView, type SqliteFile } from './DbTools';
 import { Ic } from '../console/kit';
 import { InkTabs, PvMenu, type MenuEntry } from './project/Chrome';
+import { tx } from '../console/i18n';
 
 const W = 280, H = 128, GAP_X = 96, GAP_Y = 88, PAD = 72;
 type Pos = Record<string, [number, number]>;
@@ -33,7 +34,7 @@ function NodeState({ a }: { a: App }) {
   const st = appState(a);
   if (st === 'building') return <div className="rst ac"><span className="spin" /><span>Build{a.last_deploy?.started ? ` (${ago(a.last_deploy.started)})` : ''}…</span></div>;
   if (st === 'failed') return <div className="rst err"><Ic n="alert" s={15} /><span>Build xato{a.last_deploy?.started ? ` · ${ago(a.last_deploy.started)}` : ''}</span></div>;
-  if (st === 'running') return <div className="rst ok"><span className="live" /><span>Online</span></div>;
+  if (st === 'running') return <div className="rst ok"><span className="live" /><span>{tx('Online')}</span></div>;
   return <div className="rst"><Ic n="stop" s={15} /><span>To'xtagan</span></div>;
 }
 
@@ -42,7 +43,7 @@ function ListState({ a }: { a: App }) {
   const st = appState(a);
   if (st === 'building') return <div className="pn-state pn-build"><span className="pn-spin" />Build</div>;
   if (st === 'failed') return <div className="pn-state pn-bad"><span className="pn-dot" />Xato</div>;
-  if (st === 'running') return <div className="pn-state pn-ok"><span className="pn-dot" />Online</div>;
+  if (st === 'running') return <div className="pn-state pn-ok"><span className="pn-dot" />{tx('Online')}</div>;
   return <div className="pn-state pn-off"><span className="pn-dot" />To'xtagan</div>;
 }
 
@@ -346,7 +347,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
               <span className={`pn-ico pn-ico-db${db ? '' : ' pn-ico-sq'}`}>{db ? <Database size={18} strokeWidth={1.8} /> : <FileText size={18} strokeWidth={1.8} />}</span>
               <span className="grow"><b className="truncate">{db ? n.db.name : n.file.path.split('/').pop()}</b>
                 <small className="truncate">{db ? `${kindLabel(n.db.kind)} · ichki tarmoq` : `SQLite · ${n.app} ichida`}</small></span>
-              <div className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{db ? (up ? 'Online' : n.db.state) : 'Fayl'}</div>
+              <div className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{db ? (up ? tx('Online') : n.db.state) : 'Fayl'}</div>
             </button>
           );
         })}
@@ -430,7 +431,7 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
           if (n.kind === 'db') {
             const up = n.db.state === 'running';
             return node(n.id, `t-${n.db.kind === 'redis' ? 'redis' : 'postgres'}`, <Ic n="db" s={22} />, n.db.name, `${kindLabel(n.db.kind)} · ichki tarmoq`,
-              up ? <div className="rst ok"><span className="live" /><span>Online</span></div> : <div className="rst"><Ic n="stop" s={15} /><span>{n.db.state}</span></div>);
+              up ? <div className="rst ok"><span className="live" /><span>{tx('Online')}</span></div> : <div className="rst"><Ic n="stop" s={15} /><span>{n.db.state}</span></div>);
           }
           const a = n.app, Icon = appIcon(a);
           return node(n.id, `t-${a.public === 0 ? 'private' : 'web'}`, <FrameworkLogo type={frameworkOf(a)} size={24} fallback={<Icon size={20} strokeWidth={1.8} />} />, a.name,
@@ -489,7 +490,7 @@ function DbPanel({ db, staff, leaving, onClose, onOpen, onChanged }: { db: Db; s
       <div className="spb">
         <div className="svp-pane">
           <div className="svp-meta">
-            <span className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{up ? 'Online' : db.state}</span>
+            <span className={`pn-state ${up ? 'pn-ok' : 'pn-off'}`}><span className="pn-dot" />{up ? tx('Online') : db.state}</span>
             <span>{kindLabel(db.kind)}</span><span className="mono">{db.image}</span><span>{db.mem_mb} MB RAM</span>
             <span>{db.owner_login || db.created_by}, {ago(db.created_at)}</span>
           </div>

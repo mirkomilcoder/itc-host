@@ -6,6 +6,7 @@ import { DeployRow } from './Deployments';
 import { commitOf, commitUrl, deployState, shortId, took, trigger } from './deploy';
 import { Block, KV, Status } from './parts';
 import StopDeploy from './StopDeploy';
+import { tx } from '../../console/i18n';
 
 const TYPE_LABEL: Record<string, string> = {
   django: 'Django', fastapi: 'FastAPI', flask: 'Flask', node: 'Node.js', static: 'Statik sayt', dockerfile: 'Dockerfile', bot: 'Bot / worker',
@@ -121,7 +122,7 @@ export default function Overview({ c }: { c: ProjectCtx }) {
           <KV rows={[
             ['Turi', type ? TYPE_LABEL[type] || type : 'Avtomatik'],
             ['Rejim', a.current?.web === undefined ? '—' : a.current.web ? 'Veb-sayt (HTTP)' : 'Ichki (worker / bot)'],
-            ['Port', a.current?.port ? <span className="mono">{a.current.port}</span> : a.port ? <span className="mono">{a.port}</span> : 'auto'],
+            ['Port', a.current?.port ? <span className="mono">{a.current.port}</span> : a.port ? <span className="mono">{a.port}</span> : tx('auto')],
             ['Papka', a.root_dir ? <span className="mono">{a.root_dir}</span> : 'repo ildizi'],
             ['Konteyner', a.current?.container ? <span className="mono truncate" style={{ display: 'block' }}>{a.current.container}</span> : '—'],
           ]} />
@@ -142,7 +143,7 @@ export default function Overview({ c }: { c: ProjectCtx }) {
           <Block title="Tezkor amallar">
             <div className="quick">
               <button className="btn btn-sm" disabled={!!c.busy || latest?.state === 'running'} onClick={() => c.deploy()}><Rocket size={15} />Qayta deploy</button>
-              {a.current?.container && <button className="btn btn-sm" disabled={!!c.busy} onClick={() => c.act('Qayta ishga tushirish', `/api/v1/apps/${c.name}/control`, { op: 'restart' }).catch(() => {})}><RotateCcw size={15} />Restart</button>}
+              {a.current?.container && <button className="btn btn-sm" disabled={!!c.busy} onClick={() => c.act('Qayta ishga tushirish', `/api/v1/apps/${c.name}/control`, { op: 'restart' }).catch(() => {})}><RotateCcw size={15} />{tx('Restart')}</button>}
               {a.current?.container && (running
                 ? <button className="btn btn-sm" disabled={!!c.busy} onClick={() => { if (confirm("Servis to'xtatilsinmi? Qayta ishga tushirilmaguncha ishlamaydi.")) c.act("Servisni to'xtatish", `/api/v1/apps/${c.name}/control`, { op: 'stop' }).catch(() => {}); }}><Square size={15} />Servisni to'xtatish</button>
                 : <button className="btn btn-sm" disabled={!!c.busy} onClick={() => c.act('Ishga tushirish', `/api/v1/apps/${c.name}/control`, { op: 'start' }).catch(() => {})}><Play size={15} />Ishga tushirish</button>)}

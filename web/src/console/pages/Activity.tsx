@@ -6,10 +6,11 @@ import { Empty, Ic, useDebounced } from '../kit';
 import { actionText, kindOfAction, type ActKind } from '../activity';
 import { ago } from '../fmt';
 import { useT, tx } from '../i18n';
+import { getPrefs } from '../store';
 
 const KINDS: Record<ActKind, [string, string, string]> = { deploy: ['rocket', 'Deploy', 'ac'], config: ['key', 'Variables', 'warn'], infra: ['server', 'Infrastructure', 'vi'], team: ['users', 'Team', 'pk'] };
 const DAY = 86400;
-const dayLabel = (ts: number) => { const d = new Date(ts * 1000), n = new Date(); const diff = Math.floor((+new Date(n.getFullYear(), n.getMonth(), n.getDate()) - +new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5); return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }); };
+const dayLabel = (ts: number) => { const d = new Date(ts * 1000), n = new Date(); const diff = Math.floor((+new Date(n.getFullYear(), n.getMonth(), n.getDate()) - +new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5); return diff === 0 ? tx('Today') : diff === 1 ? tx('Yesterday') : d.toLocaleDateString(({ uz: 'uz-UZ', ru: 'ru-RU', en: 'en-GB' } as Record<string, string>)[getPrefs().lang], { weekday: 'long', day: 'numeric', month: 'long' }); };
 
 export function ActivityFeed({ rows, filters = true, scope }: { rows: AuditRow[]; filters?: boolean; scope?: string }) {
   const t = useT();
@@ -46,7 +47,7 @@ export function ActivityFeed({ rows, filters = true, scope }: { rows: AuditRow[]
       <div className="toolbar" style={{ margin: '18px 0 6px' }}>
         <div className="inpi"><Ic n="search" s={15} /><input className="inp" placeholder={t('Search activity')} value={q} aria-label={tx("Search activity")} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="chips">{([['all', 'All', 'activity'], ...Object.entries(KINDS).map(([k, v]) => [k, v[1], v[0]])] as [string, string, string][]).map(([k, l, i]) => (
-          <button key={k} className={`chip ${f === k ? 'on' : ''}`} onClick={() => setF(k as 'all' | ActKind)}><span style={{ display: 'inline-flex', verticalAlign: -2, marginRight: 5 }}><Ic n={i} s={13} /></span>{l}<span className="cn">{k === 'all' ? rows.length : rows.filter((a) => kindOfAction(a) === k).length}</span></button>))}</div>
+          <button key={k} className={`chip ${f === k ? 'on' : ''}`} onClick={() => setF(k as 'all' | ActKind)}><span style={{ display: 'inline-flex', verticalAlign: -2, marginRight: 5 }}><Ic n={i} s={13} /></span>{tx(l)}<span className="cn">{k === 'all' ? rows.length : rows.filter((a) => kindOfAction(a) === k).length}</span></button>))}</div>
       </div>
       <div className="tl2">{items.length ? items : <Empty i="activity" t={tx("Nothing matches")} p={tx("Try another filter or search word.")} />}</div>
     </>

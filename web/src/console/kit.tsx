@@ -45,7 +45,7 @@ export const STATUS: Record<string, [string, string]> = {
   stopped: ['Stopped', ''], sleeping: ['Sleeping', ''], healthy: ['Healthy', 'ok'], attention: ['Needs attention', 'err'], new: ['New', 'ac'],
   success: ['Active', 'ok'], cancelled: ['Cancelled', ''], replaced: ['Replaced', ''], rolledback: ['Rolled back', 'warn'], queued: ['Queued', ''],
 };
-export const Badge = ({ s }: { s: string }) => { const [l, c] = STATUS[s] || [s, '']; return <span className={`bdg ${c}`}><i />{l}</span>; };
+export const Badge = ({ s }: { s: string }) => { const [l, c] = STATUS[s] || [s, '']; return <span className={`bdg ${c}`}><i />{tx(l)}</span>; };
 
 export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return <button className={`sw ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}><i /></button>;
@@ -56,7 +56,7 @@ export function Seg<T extends string>({ opts, val, onChange, label }: { opts: [T
 }
 
 export function Empty({ i, t, p, children }: { i: string; t: string; p: string; children?: ReactNode }) {
-  return <div className="empty"><div className="eic"><Ic n={i} s={22} /></div><h2>{t}</h2><p>{p}</p>{children && <div className="row" style={{ marginTop: 6 }}>{children}</div>}</div>;
+  return <div className="empty"><div className="eic"><Ic n={i} s={22} /></div><h2>{tx(t)}</h2><p>{tx(p)}</p>{children && <div className="row" style={{ marginTop: 6 }}>{children}</div>}</div>;
 }
 
 /** Tab strip with a sliding ink bar under the active tab (transform-free left/width on a 2px element). */

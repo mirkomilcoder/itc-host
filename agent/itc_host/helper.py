@@ -402,6 +402,31 @@ def v_app_files_write(a: dict[str, Any]) -> Any:
         raise VerbError(str(e) if isinstance(e, files.FileError) else "faylni yozib bo'lmadi")
 
 
+def v_tunnel_analytics(a: dict[str, Any]) -> Any:
+    """One project's traffic from Cloudflare analytics, filtered by its own hostnames (the token stays here)."""
+    from . import analytics
+    app = _app(a)
+    return _cf_call(lambda: analytics.analytics(app, str(a.get("range") or "24h")))
+
+
+def v_app_seo(a: dict[str, Any]) -> Any:
+    """Search engine ownership files the proxy serves for a project: op get / set."""
+    from .paas import engine
+    app = _app(a)
+    op = str(a.get("op") or "get")
+    if op == "get":
+        return {"google": engine.seo_files(app)}
+    if op == "set":
+        files = a.get("google")
+        if not isinstance(files, list):
+            raise VerbError("google: ro'yxat kerak")
+        try:
+            return {"google": engine.set_seo_files(app, [str(f) for f in files])}
+        except engine.DeployError as e:
+            raise VerbError(str(e))
+    raise VerbError("op: get / set")
+
+
 def v_app_delete(a: dict[str, Any]) -> Any:
     from .paas import engine
     app = _app(a)
@@ -415,6 +440,7 @@ def v_app_delete(a: dict[str, Any]) -> Any:
     drop_app_network(app)
     from . import cloudflare
     cloudflare.forget_app(app)
+    engine.drop_seo(app)
     if app in engine.load_routes():
         engine.set_route(app, None, None)
         sync_tunnel_quietly()
@@ -845,6 +871,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "tunnel.token": v_tunnel_token,
     "tunnel.watch": v_tunnel_watch,
     "tunnel.outage": v_tunnel_outage,
+    "tunnel.analytics": v_tunnel_analytics,
     "app.deploykey": v_app_deploykey,
     "app.remote_head": v_app_remote_head,
     "app.changed": v_app_changed,
@@ -870,6 +897,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "app.delete": v_app_delete,
     "app.files": v_app_files,
     "app.files.write": v_app_files_write,
+    "app.seo": v_app_seo,
     "app.stats": v_app_stats,
     "docker.container": v_docker_container,
     "docker.logs": v_docker_logs,

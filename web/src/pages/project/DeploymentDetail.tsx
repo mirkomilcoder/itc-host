@@ -9,6 +9,7 @@ import LogViewer from './LogViewer';
 import { Block, Confirm, KV, Status } from './parts';
 import RuntimeLogs from './RuntimeLogs';
 import StopDeploy from './StopDeploy';
+import { tx } from '../../console/i18n';
 
 /** Incremental read of the deploy log (the API returns bytes from `offset`); polls while the job runs. */
 function useDeployLog(app: string, id: string) {
@@ -73,7 +74,7 @@ export default function DeploymentDetail({ c, id, drawer }: { c: ProjectCtx; id:
           <h2 className="mono">{shortId(d.id)}</h2>
           <span className="tag">Production</span>
           {current && <span className="tag tag-ok">Hozirgi versiya</span>}
-          {d.rollback && <span className="tag">Rollback</span>}
+          {d.rollback && <span className="tag">{tx('Rollback')}</span>}
           <span className="grow" />
           {d.url && d.state === 'success' && <a className="btn btn-sm" href={d.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} />Ochish</a>}
           {canRollback && <button className="btn btn-sm" disabled={!!c.busy} onClick={() => setRollback(true)}><Undo2 size={15} />Shu versiyaga qaytish</button>}
@@ -149,7 +150,7 @@ export default function DeploymentDetail({ c, id, drawer }: { c: ProjectCtx; id:
       {rollback && (
         <Confirm title="Shu versiyaga qaytish" action="Rollback qilish" onClose={() => setRollback(false)}
           onConfirm={async () => {
-            const r = await c.act<{ deploy_id?: string }>('Rollback', `/api/v1/apps/${c.name}/rollback`, { deploy_id: d.id });
+            const r = await c.act<{ deploy_id?: string }>(tx('Rollback'), `/api/v1/apps/${c.name}/rollback`, { deploy_id: d.id });
             if (r?.deploy_id) c.go(`deployments/${r.deploy_id}`);
           }}>
           <span>Production <b className="mono">{shortId(d.id)}</b> obraziga o'tadi. Kod qayta yig'ilmaydi, hozirgi o'zgaruvchilar ishlatiladi; sog'liq tekshiruvidan o'tmasa hozirgi versiya qoladi.</span>

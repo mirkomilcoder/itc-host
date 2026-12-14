@@ -1,0 +1,18 @@
+/* Small fixes on top of the console design: help link, notification footer, palette hints, onboarding checklist, focus rings. */
+.cx .dhelp{margin:auto 10px 6px;width:auto;flex:none}
+.cx .dhelp + .dadm{margin-top:0}
+.cx .dhelp ~ .dfoot{margin-top:8px}
+.cx .notif .nf{display:flex;justify-content:center;padding:8px;border-top:1px solid var(--line)}
+.cx .onb{margin:0 0 22px;padding:16px 18px}
+.cx .onbh{display:flex;align-items:center;gap:14px}
+.cx .onbbar{width:120px;height:6px;border-radius:4px;background:var(--s2);overflow:hidden}
+.cx .onbbar i{display:block;height:100%;background:var(--ac,#5f6cf5);border-radius:inherit;transition:width .3s}
+.cx .onbl{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.cx .onbl button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--tx);min-height:56px}
+.cx .onbl button:not(:disabled):hover{background:var(--s2)}
+.cx .onbl button:focus-visible{outline:2px solid var(--ac,#5f6cf5);outline-offset:2px}
+.cx .onbl small{display:block;color:var(--tx3);font-size:12.5px;line-height:1.35;margin-top:2px}
+.cx .onbl .onbi{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--s2);color:var(--tx2);flex:none}
+.cx .onbl li.ok button{opacity:.65;cursor:default}
+.cx .onbl li.ok .onbi{background:var(--oks);color:var(--ok)}
+.cx .onbl li.ok b{text-decoration:line-through;text-decoration-color:var(--tx3)}

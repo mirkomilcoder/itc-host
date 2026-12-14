@@ -16,7 +16,7 @@ CHOICES: dict[str, tuple[str, ...]] = {
     "density": ("comfortable", "compact"),
     "lang": ("en", "uz", "ru"),
 }
-DEFAULTS = {"theme": "dark", "ui": "default", "density": "comfortable", "lang": "en"}
+DEFAULTS = {"theme": "dark", "ui": "default", "density": "comfortable", "lang": "uz"}
 
 
 def clean(raw: dict) -> dict:
