@@ -36,7 +36,7 @@ export function shortcutsSheet() {
 }
 
 const NAV: [View, string, string, string?][] = [['chat', 'Chat', 'chat', 'G H'], ['projects', 'Projects', 'grid', 'G P'], ['templates', 'Templates', 'layers', 'G T'], ['activity', 'Activity', 'activity', 'G A'], ['usage', 'Usage', 'chart', 'G U'],
-  ['team', 'People', 'users', 'G M'], ['databases', 'Databases', 'db', 'G D'], ['volumes', 'Volumes', 'disk', 'G V'], ['domains', 'Domains', 'globe', 'G O'], ['crons', 'Cron jobs', 'clock', 'G C'], ['account', 'Account settings', 'gear', 'G S']];
+  ['metrics', 'Analytics', 'chart', 'G M'], ['databases', 'Databases', 'db', 'G D'], ['volumes', 'Volumes', 'disk', 'G V'], ['domains', 'Domains', 'globe', 'G O'], ['crons', 'Cron jobs', 'clock', 'G C'], ['account', 'Account settings', 'gear', 'G S']];
 /** Pages that live outside the console frame, plus settings tabs: hard to find from the sidebar alone. */
 const MORE: [string, string, string][] = [['/deploys', 'All deploys', 'rocket'], ['/logs', 'All logs', 'term'], ['/guide', 'Guide', 'book'],
   ['/profile/appearance', 'Appearance', 'sun'], ['/profile/notifications', 'Notifications', 'bell'], ['/profile/devices', 'Devices', 'server'], ['/profile/mcp', 'API & MCP', 'key'], ['/profile/github', 'GitHub', 'github']];
@@ -48,7 +48,6 @@ const remember = (id: string) => { try { localStorage.setItem(RECENT, JSON.strin
 
 /** `/project/<id>?s=<service>/<section>` on a board, `/projects/<service>/<section>` for a service without one. */
 const svcPath = (p: Proj, s: Svc, section = '') => (p.gid ? `/project/${p.gid}?s=${encodeURIComponent(section ? `${s.name}/${section}` : s.name)}` : `/projects/${s.name}${section ? '/' + section : ''}`);
-  ['metrics', 'Analytics', 'chart', 'G M'], ['databases', 'Databases', 'db', 'G D'], ['volumes', 'Volumes', 'disk', 'G V'], ['domains', 'Domains', 'globe', 'G O'], ['crons', 'Cron jobs', 'clock', 'G C'], ['account', 'Account settings', 'gear', 'G S']];
 
 export function Palette({ onNew }: { onNew: () => void }) {
   const open = paletteOpen.use();
