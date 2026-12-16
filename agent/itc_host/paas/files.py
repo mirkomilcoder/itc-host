@@ -98,7 +98,9 @@ def write_file(app: str, rel: str, content: str) -> dict[str, Any]:
         raise FileError("papka topilmadi")
     if p.exists() and not stat.S_ISREG(os.lstat(p).st_mode):
         raise FileError("bu fayl emas")
-    mode = stat.S_IMODE(os.lstat(p).st_mode) if p.exists() else 0o644
+    # always readable by the app's own user (git keeps only 644 / 755 anyway); an executable stays executable.
+    # | 0o644 also repairs a file an older version left 0600
+    mode = (stat.S_IMODE(os.lstat(p).st_mode) | 0o644) if p.exists() else 0o644
     tmp = p.with_name("." + p.name + ".mk-tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
     # the helper runs with a strict umask: without this a new or edited file is 0600 (root only), and an app
