@@ -69,12 +69,16 @@ def test_spec_carries_local_flag():
 def test_written_files_stay_readable_under_the_helpers_strict_umask(src):
     """itc-helper runs with UMask=0077: an edited index.html came out 0600 and the static site's Caddy
     (uid 10001) answered 404 after deploy(local=true)."""
-    (src / "app" / "main.py").chmod(0o644)
+    (src / "app" / "main.py").chmod(0o600)  # as an older version left it: repaired on the next write
+    (src / "run.sh").write_text("#!/bin/sh\n")
+    (src / "run.sh").chmod(0o755)
     old = os.umask(0o077)
     try:
         files.write_file("shop", "app/main.py", "print('salom')\n")
         files.write_file("shop", "app/new.html", "<h1>yangi</h1>")
+        files.write_file("shop", "run.sh", "#!/bin/sh\necho hi\n")
     finally:
         os.umask(old)
     assert (src / "app" / "main.py").stat().st_mode & 0o777 == 0o644
     assert (src / "app" / "new.html").stat().st_mode & 0o777 == 0o644
+    assert (src / "run.sh").stat().st_mode & 0o777 == 0o755

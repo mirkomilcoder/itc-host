@@ -72,6 +72,8 @@ if ! python3 -c 'import pytest' 2>/dev/null; then
 fi
 tdir="$(mktemp -d)"; trap 'rm -rf "$tdir" "$src"' EXIT
 cp -a "$src/agent" "$src/tests" "$src/paas" "$tdir/" 2>/dev/null || cp -a "$src/agent" "$tdir/"
+# what the tests read besides the code: the Claude plugin and its marketplace file (optional in older releases)
+for d in plugins .claude-plugin; do [[ -d "$src/$d" ]] && cp -a "$src/$d" "$tdir/"; done
 chown -R "$gwuser" "$tdir"
 bad=0
 for f in "$src"/configs/itc/*.sh "$src"/configs/tailscale/*.sh "$src"/bin/itc-host; do bash -n "$f" || bad=1; done
