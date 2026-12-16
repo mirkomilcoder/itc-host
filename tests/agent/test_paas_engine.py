@@ -57,3 +57,50 @@ def test_pick_port_prefers_app_ports_over_admin_ports():
     assert pick_port([3000]) == 3000
     assert pick_port([443, 2019]) is None
     assert pick_port([]) is None
+
+
+def test_a_site_is_told_its_own_addresses():
+    from itc_host.paas.engine import host_vars
+    hosts = ["shop.itc-host.uz", "shop.uz"]
+    v = host_vars(hosts, django=False)
+    assert v["ITC_HOSTS"] == "shop.itc-host.uz,shop.uz" and v["ITC_PUBLIC_URL"] == "https://shop.itc-host.uz"
+    assert v["RENDER_EXTERNAL_HOSTNAME"] == v["RAILWAY_PUBLIC_DOMAIN"] == "shop.itc-host.uz"
+    assert "DJANGO_ALLOWED_HOSTS" not in v  # only Django gets its settings' names
+    d = host_vars(hosts, django=True)
+    assert d["DJANGO_ALLOWED_HOSTS"] == d["ALLOWED_HOSTS"] == "shop.itc-host.uz,shop.uz"
+    assert d["DJANGO_CSRF_TRUSTED_ORIGINS"] == d["CSRF_TRUSTED_ORIGINS"] == "https://shop.itc-host.uz,https://shop.uz"
+    assert host_vars(hosts, django=True, scheme="http")["CSRF_TRUSTED_ORIGINS"].startswith("http://shop.itc-host.uz,")
+    assert host_vars([], django=True) == {}  # not a site: nothing to say
+
+
+def test_an_allowed_hosts_variable_without_the_site_is_flagged():
+    from itc_host.paas.engine import stale_hosts
+    hosts = ["shop-2.itc-host.uz"]
+    assert stale_hosts({"DJANGO_ALLOWED_HOSTS": "shop.itc-host.uz"}, hosts) == ["DJANGO_ALLOWED_HOSTS"]
+    assert stale_hosts({"ALLOWED_HOSTS": ""}, hosts) == ["ALLOWED_HOSTS"]
+    for ok in ("shop-2.itc-host.uz", "a.uz, SHOP-2.itc-host.uz", "a.uz shop-2.itc-host.uz", "*", ".itc-host.uz"):
+        assert stale_hosts({"DJANGO_ALLOWED_HOSTS": ok}, hosts) == [], ok
+    assert stale_hosts({}, hosts) == [] and stale_hosts({"DJANGO_ALLOWED_HOSTS": "x.uz"}, []) == []
+
+
+def test_health_check_asks_with_the_sites_address(monkeypatch):
+    import subprocess
+    from itc_host.paas import engine
+    calls = []
+
+    def fake_quiet(argv, timeout=60):
+        calls.append(argv)
+        out = "true 0" if argv[1] == "inspect" else ""
+        return subprocess.CompletedProcess(argv, 0, out, "  HTTP/1.1 200 OK\n" if argv[1] == "exec" else "")
+    monkeypatch.setattr(engine, "quiet", fake_quiet)
+    monkeypatch.setattr(engine, "_scheme", lambda: "https")
+
+    class J:
+        def log(self, _m): pass
+    assert engine.healthy(J(), "itc-shop-1", 8000, True, host="shop.itc-host.uz")
+    wget = next(a for a in calls if a[1] == "exec")
+    assert wget[-1] == "http://itc-shop-1:8000/"
+    assert ["--header", "Host: shop.itc-host.uz", "--header", "X-Forwarded-Proto: https"] == wget[-5:-1]
+    calls.clear()
+    assert engine.healthy(J(), "itc-shop-1", 8000, True)
+    assert "--header" not in next(a for a in calls if a[1] == "exec")
