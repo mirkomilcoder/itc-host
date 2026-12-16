@@ -101,6 +101,9 @@ def write_file(app: str, rel: str, content: str) -> dict[str, Any]:
     mode = stat.S_IMODE(os.lstat(p).st_mode) if p.exists() else 0o644
     tmp = p.with_name("." + p.name + ".mk-tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    # the helper runs with a strict umask: without this a new or edited file is 0600 (root only), and an app
+    # whose image runs as another user (the static Caddy image: uid 10001) cannot read it and answers 404
+    os.fchmod(fd, mode)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
     os.replace(tmp, p)
