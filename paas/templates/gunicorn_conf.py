@@ -7,6 +7,11 @@ import logging
 import os
 import sys
 
+# Only ITC-HOST's own router reaches the app, and it sets X-Forwarded-Proto itself (a visitor's value is
+# replaced): trusting it lets an https visit count as secure, so SECURE_SSL_REDIRECT does not loop even when
+# the project never set SECURE_PROXY_SSL_HEADER. FORWARDED_ALLOW_IPS or the project's own setting still wins.
+forwarded_allow_ips = os.environ.get("FORWARDED_ALLOW_IPS", "*")
+
 if os.path.isfile("gunicorn.conf.py"):
     with open("gunicorn.conf.py", encoding="utf-8") as _f:
         exec(compile(_f.read(), "gunicorn.conf.py", "exec"))

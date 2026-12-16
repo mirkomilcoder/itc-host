@@ -659,6 +659,38 @@ def git_vars(sha: str, branch: str, deploy_id: str) -> dict[str, str]:
     return out
 
 
+# Django refuses a Host it was not told about (400, or a bare 500 when DEBUG is off), and a form POST from an
+# origin it does not trust: the usual names projects read these from, filled in with the site's own addresses
+DJANGO_HOST_VARS = ("DJANGO_ALLOWED_HOSTS", "ALLOWED_HOSTS")
+DJANGO_ORIGIN_VARS = ("DJANGO_CSRF_TRUSTED_ORIGINS", "CSRF_TRUSTED_ORIGINS")
+
+
+def host_vars(hosts: list[str], django: bool, scheme: str = "https") -> dict[str, str]:
+    """A site's own addresses (comma-separated, its subdomain first), so it needs no variable that only repeats
+    them. Render's and Railway's names too, which many settings files already read."""
+    if not hosts:
+        return {}
+    out = {"ITC_HOSTS": ",".join(hosts), "ITC_PUBLIC_URL": f"{scheme}://{hosts[0]}",
+           "RENDER_EXTERNAL_HOSTNAME": hosts[0], "RAILWAY_PUBLIC_DOMAIN": hosts[0]}
+    if django:
+        out.update(dict.fromkeys(DJANGO_HOST_VARS, ",".join(hosts)))
+        out.update(dict.fromkeys(DJANGO_ORIGIN_VARS, ",".join(f"{scheme}://{h}" for h in hosts)))
+    return out
+
+
+def stale_hosts(own: dict[str, str], hosts: list[str]) -> list[str]:
+    """The user's own ALLOWED_HOSTS-style variables that leave out the site's address (an old domain, say)."""
+    if not hosts:
+        return []
+    out = []
+    for k in DJANGO_HOST_VARS:
+        items = [x.strip().lower() for x in re.split(r"[,\s]+", own.get(k, "")) if x.strip()]
+        if k in own and not any(x == "*" or x == hosts[0] or (x.startswith(".") and hosts[0].endswith(x))
+                                for x in items):
+            out.append(k)
+    return out
+
+
 def prepare_volume(job: Job, app: str, image: str, path: str) -> None:
     """The service's disk: created once, kept across deploys and rollbacks; writable by the image's user."""
     vol = volume_name(app)
@@ -692,8 +724,10 @@ def prepare_volume(job: Job, app: str, image: str, path: str) -> None:
         job.log("disk: papka egasini o'zgartirib bo'lmadi: " + r.stderr.strip()[-200:])
 
 
-def create_container(job: Job, spec: dict[str, Any], image: str, port: int, web: bool, git: dict[str, str]) -> str:
+def create_container(job: Job, spec: dict[str, Any], image: str, port: int, web: bool, git: dict[str, str],
+                     hosts: list[str] | None = None) -> str:
     """Created, not started: the old container's SQLite files move in before the app opens them."""
+    hosts = hosts or []
     name = container_name(spec["app"], spec["deploy_id"])
     quiet(["docker", "rm", "-f", name])
     net = ensure_app_network(spec["app"])
@@ -708,6 +742,9 @@ def create_container(job: Job, spec: dict[str, Any], image: str, port: int, web:
     for k, v in git.items():
         if k not in own:  # a variable the user set wins
             argv += ["-e", f"{k}={v}"]
+    for k in stale_hosts(own, hosts):
+        job.log(f"diqqat: {k} = «{own[k]}» — saytning manzili ({hosts[0]}) unda yo'q, Django so'rovlarni rad etadi "
+                "(400/500). Bu o'zgaruvchini o'chiring (ITC-HOST o'zi to'g'ri qiymatni beradi) yoki manzilni qo'shing.")
     if web:
         argv += ["-e", f"PORT={port}"]
     if spec["volume"]:
@@ -717,9 +754,12 @@ def create_container(job: Job, spec: dict[str, Any], image: str, port: int, web:
     return name
 
 
-def healthy(job: Job, name: str, port: int, web: bool, path: str = "", wait_s: int = 60) -> bool:
-    """Web: any HTTP answer on / — or, with a health path, a 2xx/3xx from it. Worker: still running after 15 s."""
+def healthy(job: Job, name: str, port: int, web: bool, path: str = "", wait_s: int = 60, host: str = "") -> bool:
+    """Web: any HTTP answer on / — or, with a health path, a 2xx/3xx from it. Worker: still running after 15 s.
+    With the site's address, asked the way a visitor's request arrives: an app that checks the Host header
+    (Django's ALLOWED_HOSTS) answers the check as it answers its visitors."""
     url = f"http://{name}:{port}{path or '/'}"
+    headers = ["--header", f"Host: {host}", "--header", f"X-Forwarded-Proto: {_scheme()}"] if host else []
     deadline = time.monotonic() + (wait_s if web else 15)
     last = ""
     while time.monotonic() < deadline:
@@ -728,7 +768,7 @@ def healthy(job: Job, name: str, port: int, web: bool, path: str = "", wait_s: i
             job.log(f"konteyner to'xtadi yoki qayta ishga tushdi: {' '.join(st)}")
             return False
         if web:
-            r = quiet(["docker", "exec", PROXY_NAME, "wget", "-q", "-S", "-O", "/dev/null", "-T", "3", url])
+            r = quiet(["docker", "exec", PROXY_NAME, "wget", "-q", "-S", "-O", "/dev/null", "-T", "3", *headers, url])
             codes = re.findall(r"HTTP/\d(?:\.\d)?\s+(\d{3})", r.stdout + r.stderr)
             if codes and (not path or int(codes[-1]) < 400):
                 job.log(f"health: {url} javob berdi ({codes[-1]})")
@@ -906,7 +946,19 @@ def deploy(spec_path: Path) -> int:
             prepare_volume(job, app, image, spec["volume"])
             job.log(f"disk: {volume_name(app)} → {spec['volume']} (deploylar orasida saqlanadi)")
         sha = job.status.get("commit_sha") or job.status.get("base_sha") or ""
-        name = create_container(job, spec, image, port, web, git_vars(sha, spec["branch"], did))
+        hosts: list[str] = []
+        if web and spec["domain"]:
+            from ..cloudflare import app_hosts
+            hosts = app_hosts(app, spec["domain"])
+        django = "django" in (det_type, fw)
+        platform = {**git_vars(sha, spec["branch"], did), **host_vars(hosts, django, _scheme())}
+        if hosts:
+            mine = set(read_env(app))
+            given = [k for k in host_vars(hosts, django) if k not in mine]
+            if given:
+                job.log(f"sayt manzillari ({', '.join(hosts)}) ilovaga berildi: " + ", ".join(given)
+                        + " — o'zingiz shu nomli o'zgaruvchi qo'ysangiz, sizniki ishlatiladi")
+        name = create_container(job, spec, image, port, web, platform, hosts)
         new_container = name
         from . import sqlite
         old = sqlite.live_container(app)
@@ -926,7 +978,8 @@ def deploy(spec_path: Path) -> int:
         sh(job, ["docker", "start", name], timeout=120)
 
         job.step("health", "Sog'liq tekshiruvi")
-        if not healthy(job, name, port, web, spec["health_path"], wait_s=120 if spec["health_path"] else 60):
+        if not healthy(job, name, port, web, spec["health_path"], wait_s=120 if spec["health_path"] else 60,
+                       host=hosts[0] if hosts else ""):
             r = quiet(["docker", "logs", "--tail", "40", name])
             logs = r.stdout + r.stderr
             job.log("--- konteyner loglari ---\n" + logs)
@@ -940,9 +993,8 @@ def deploy(spec_path: Path) -> int:
 
         job.cancellable = False  # from here on the deploy always finishes (no half-switched routes)
         job.step("switch", "Trafik yangi versiyaga o'tkazilmoqda")
-        if web and spec["domain"]:
-            from ..cloudflare import app_hosts
-            set_route(app, app_hosts(app, spec["domain"]), f"{name}:{port}")
+        if hosts:
+            set_route(app, hosts, f"{name}:{port}")
         elif app in load_routes():
             set_route(app, None, None)  # no longer a site: unpublish
         stopped_old = None  # traffic is on the new version: no way back from here
