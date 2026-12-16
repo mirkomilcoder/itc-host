@@ -11,8 +11,10 @@ Quyida har qadam uchun nima tanlash va qaysi matnni nusxalash (inglizcha) yozilg
 
 * *Or choose a connector you've already added* → **ITC-HOST — https://itc-host.uz/mcp**.
 * URL turi: **Universal URL** (hamma bitta `https://itc-host.uz/mcp` manzilidan foydalanadi).
-* Autentifikatsiya: **OAuth — Dynamic Client Registration** (serverda CIMD ham bor; ikkalasini ham
-  belgilash mumkin bo'lsa, ikkalasini belgilang). Client ID/secret kiritilmaydi.
+* Authentication requirement: **Always required** (portal o'zi aniqlaydi).
+* OAuth client: **Client ID Metadata Document** (portal "Detected" deb belgilaydi; serverda DCR ham bor,
+  lekin bittasini tanlash kifoya). Client ID/secret, qo'shimcha yoki static header'lar kerak emas.
+* Auto-connect / Setup guide for admins: bo'sh qoldiring (faqat Verified bo'lgandan keyin).
 * Callback URL'lar qo'lda ro'yxatga olinmaydi: server `https://claude.ai/api/mcp/auth_callback` va
   Claude Code'ning `http://localhost:<port>/callback` manzillarini o'zi qabul qiladi.
 
