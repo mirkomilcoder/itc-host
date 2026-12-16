@@ -417,7 +417,8 @@ def test_oauth_metadata_document_client_and_secrets(tmp_path):
 def test_mcp_list_services_reports_container_state(monkeypatch):
     """list_services used to say state: null for every service; the agent reports it as health."""
     apps = [{"name": "up-one", "health": "up", "current": {"container": "c1"}, "last_deploy": {"id": "d1", "state": "ok"}},
-            {"name": "fresh", "health": None, "current": {}, "last_deploy": None}]
+            {"name": "fresh", "health": None, "current": {}, "last_deploy": None},
+            {"name": "just-deployed", "health": None, "current": {"container": "c3"}, "last_deploy": None}]
 
     async def agent(_req, method, path, doc=None, timeout=120):
         assert (method, path) == ("GET", "apps")
@@ -435,3 +436,4 @@ def test_mcp_list_services_reports_container_state(monkeypatch):
     out = asyncio.run(gw.mcp_call(Req(), "read", gw.MCP_BY_NAME["list_services"], {}))["services"]
     assert out[0]["state"] == "up" and out[0]["last_deploy"]["state"] == "ok"
     assert out[1]["state"] == "not_running" and out[1]["last_deploy"] is None
+    assert out[2]["state"] == "starting"  # deployed seconds ago: the guardian has not looked yet

@@ -1263,6 +1263,13 @@ async def _mcp_agent(req: web.Request, method: str, path: str, doc: dict | None 
     return body
 
 
+def mcp_state(health: str | None, current: dict | None) -> str:
+    """The container as MCP reports it: up | down | stopped (by hand) from the guardian; starting when a
+    container exists but the guardian has not looked yet (it checks about every minute); not_running when
+    nothing was ever deployed."""
+    return health or ("starting" if (current or {}).get("container") else "not_running")
+
+
 async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
     name = tool["name"]
     if not tokmod.allows(scope, tool["scope"]):
@@ -1281,8 +1288,7 @@ async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
             if role:
                 last = a.get("last_deploy") or {}
                 out.append({"service": a["name"], "role": role,
-                            # the container: up | down | stopped, or not_running before its first deploy
-                            "state": a.get("health") or (a.get("current") or {}).get("state") or "not_running",
+                            "state": mcp_state(a.get("health"), a.get("current")),
                             "last_deploy": {k: last.get(k) for k in ("id", "state", "started", "finished")} if last else None,
                             "url": a.get("url"), "repo": a.get("repo"), "branch": a.get("branch"), "type": a.get("type"),
                             "project": places.get(a["name"])})
@@ -1303,7 +1309,7 @@ async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
         out["deploys"] = [{k: x.get(k) for k in ("id", "state", "by", "started", "finished", "commit", "message", "error")
                            if k in x} for x in (d.get("deploys") or [])[:10]]
         out["variables"] = [] if hidden else [e.get("key") for e in d.get("env") or []]
-        out["state"] = out.pop("health", None) or "not_running"  # the container: up | down | stopped
+        out["state"] = mcp_state(out.pop("health", None), out.get("current"))
         out["your_role"] = role
         return out
     if name == "service_logs":
