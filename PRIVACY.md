@@ -25,7 +25,7 @@ sees the arguments Claude sends in a tool call. It has no advertising, analytics
 
 Tool results go only to the MCP client that called the tool (for example Claude). Results can contain your
 service's settings, runtime and build logs and source code. **Environment variable values are never returned**:
-they are write-only, and logs show them as `••••••`. Secret files (`.env`, `.key`, `.pem`) cannot be read.
+they are write-only, and logs show them as `••••••`. Secret files (`.env`, private keys, certificates, `.npmrc`, `credentials.json` and the like) cannot be read.
 Once a result reaches Claude, Anthropic's own privacy policy applies to it.
 
 ## Third parties

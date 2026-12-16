@@ -42,7 +42,7 @@ services you created or were added to, with your role in each (view, deploy, own
 | `service_logs` | Read service logs | read-only | Newest 10-1000 runtime log lines, variable values masked |
 | `deploy_log` | Read a deploy log | read-only | Build/deploy log (last 60k characters) and status |
 | `list_files` | List code files | read-only | One folder of the deployed code |
-| `read_file` | Read a code file | read-only | One code file; `.env`, `.key`, `.pem` refused |
+| `read_file` | Read a code file | read-only | One code file; `.env`, keys, certificates and credential files refused |
 | `deploy` | Deploy a service | destructive | Pull the branch from GitHub (or use local edits) and deploy |
 | `cancel_deploy` | Cancel a running deploy | destructive | Stop a build; the running version keeps running |
 | `control` | Start, stop or restart a service | destructive | Start, stop or restart the container |

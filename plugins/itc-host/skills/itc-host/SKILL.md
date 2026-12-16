@@ -41,5 +41,5 @@ Settings and variables take effect on the next deploy.
 ## Secrets
 
 Variable values are write-only: no tool returns them, and logs show them as `••••••`. Files such as `.env`,
-`.key` and `.pem` cannot be read or written. Never ask the user to paste a secret into the chat to work around
+`.key`, `.pem`, SSH keys and credential files cannot be read or written. Never ask the user to paste a secret into the chat to work around
 this; they can set it in the panel or give it to `set_variables` themselves.

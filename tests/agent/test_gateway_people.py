@@ -554,6 +554,11 @@ def test_staff_never_see_a_services_secrets_unless_they_made_it(tmp_path):
     assert not gw.db_locked(owner, {"name": "pg2", "attached": []}, creators)
     assert gw.SECRET_FILE.search(".env") and gw.SECRET_FILE.search("api/.env.production")
     assert gw.SECRET_FILE.search("certs/server.key") and not gw.SECRET_FILE.search("src/env.ts")
+    for secret in ("deploy/id_ed25519", ".npmrc", "conf/credentials.json", "gcp/service-account.json",
+                   "store.P12", "config/secrets.yaml", ".git-credentials"):
+        assert gw.SECRET_FILE.search(secret), secret
+    for code in ("src/keys.ts", "secrets.py", "credentials.md", "id_rsa.pub", "package.json"):
+        assert not gw.SECRET_FILE.search(code), code
     assert gw.CONTAINER_APP.match("mk-my-shop-20261202abc").group(1) == "my-shop"
 
 def test_staff_never_pull_someone_elses_service_into_their_project(tmp_path):
