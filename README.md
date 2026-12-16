@@ -144,6 +144,7 @@ boradi. Panel → **Nazorat** → *Avtomatik tuzatish* bo'limida tarixni ko'rib 
 
 Claude → Settings → Connectors → **Add custom connector** → URL: `https://<panel domeningiz>/mcp` → **Add** →
 **Connect** → panelga kirish → **Ruxsat berish**. Token kerak emas (OAuth). Batafsil: [docs/QOLLANMA.md](docs/QOLLANMA.md#13-ai-agentlar-uchun-mcp).
+Inglizcha hujjat: [docs/MCP.md](docs/MCP.md). Maxfiylik siyosati: [PRIVACY.md](PRIVACY.md).
 
 ## Dasturchilar uchun
 

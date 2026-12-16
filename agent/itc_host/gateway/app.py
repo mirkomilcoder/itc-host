@@ -436,6 +436,9 @@ async def auth_callback(req: web.Request) -> web.Response:
     if role is None:
         log.warning("login DENIED for GitHub user %r (id %r) from %s", login, gh_id, ip)
         people.log(gh_id if isinstance(gh_id, int) else 0, login, "login.denied", ip=ip, ok=False)
+        if str(meta.get("next") or "").startswith("/oauth/authorize"):
+            return _oauth_error_page(f"@{login} bu serverda hisobga ega emas. Server egasidan sizni qo'shishini so'rang. "
+                                     f"/ @{login} has no account on this server: ask its owner to add you.", 403)
         return html_redirect("/?login_error=denied")
     if "repo" in [x.strip() for x in scopes.split(",")]:
         # the login token can read the user's repos: keep it as their GitHub connection (server-side, 0600)
@@ -1090,7 +1093,7 @@ MCP_TOOLS = [
               "read", "view", {**_SVC, "deploy_id": {"type": "string"}}, required=("service", "deploy_id")),
     _mcp_tool("list_files", "List code files", "Folder listing of the service's deployed code.", "read", "deploy",
               {**_SVC, "path": {"type": "string", "default": ""}}),
-    _mcp_tool("read_file", "Read a code file", "One file of the service's code (.env, .key and .pem files are refused).",
+    _mcp_tool("read_file", "Read a code file", "One file of the service's code. Secret files (.env, keys, certificates, credentials) are refused.",
               "read", "deploy", {**_SVC, "path": {"type": "string"}}, required=("service", "path")),
     _mcp_tool("deploy", "Deploy", "Pull the repository again and deploy. With local=true, deploy the code as edited "
               "with write_file (only while auto-deploy from GitHub is off).", "deploy", "deploy",
@@ -1175,7 +1178,11 @@ async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
         for a in apps:
             role = mcp_role(req, a.get("name", ""))
             if role:
-                out.append({"service": a["name"], "role": role, "state": (a.get("current") or {}).get("state") or a.get("state"),
+                last = a.get("last_deploy") or {}
+                out.append({"service": a["name"], "role": role,
+                            # the container: up | down | stopped, or not_running before its first deploy
+                            "state": a.get("health") or (a.get("current") or {}).get("state") or "not_running",
+                            "last_deploy": {k: last.get(k) for k in ("id", "state", "started", "finished")} if last else None,
                             "url": a.get("url"), "repo": a.get("repo"), "branch": a.get("branch"), "type": a.get("type"),
                             "project": places.get(a["name"])})
         return {"services": out}
@@ -1189,12 +1196,13 @@ async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
     if name == "service_status":
         d = await _mcp_agent(req, "GET", f"apps/{svc}")
         keep = ("name", "repo", "branch", "type", "port", "mem_mb", "cpus", "public", "root_dir", "autodeploy", "url",
-                "domains", "current", "local_edits", "site_mode", "node_version", "volume", "disk", "health_path",
+                "domains", "current", "health", "local_edits", "site_mode", "node_version", "volume", "disk", "health_path",
                 "watch_paths", "watch_skip")
         out = {k: d.get(k) for k in keep if k in d}
         out["deploys"] = [{k: x.get(k) for k in ("id", "state", "by", "started", "finished", "commit", "message", "error")
                            if k in x} for x in (d.get("deploys") or [])[:10]]
         out["variables"] = [] if hidden else [e.get("key") for e in d.get("env") or []]
+        out["state"] = out.pop("health", None) or "not_running"  # the container: up | down | stopped
         out["your_role"] = role
         return out
     if name == "service_logs":
@@ -1212,7 +1220,7 @@ async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
     if name == "list_files":
         return await _mcp_agent(req, "GET", f"apps/{svc}/files?{urlencode({'path': path})}")
     if name in ("read_file", "write_file") and SECRET_FILE.search(path):
-        raise McpError("secret files (.env, .key, .pem) are not available over MCP")
+        raise McpError("secret files (.env, keys, certificates, credentials) are not available over MCP")
     if name == "read_file":
         return await _mcp_agent(req, "GET", f"apps/{svc}/file?{urlencode({'path': path})}")
     if name == "write_file":
@@ -1542,7 +1550,8 @@ def _oauth_page(title: str, body: str, status: int = 200, form_to: str = "") -> 
 
 def _oauth_error_page(msg: str, status: int = 400) -> web.Response:
     return _oauth_page("Ulanib bo'lmadi", f"<h1>Ulanib bo'lmadi</h1><p>{html.escape(msg)}</p>"
-                       "<p class=\"m\">Claude'ga qayting va <b>Connect</b> tugmasini qayta bosing.</p>", status)
+                       "<p class=\"m\">Claude'ga qayting va <b>Connect</b> tugmasini qayta bosing. / "
+                       "Go back to Claude and press <b>Connect</b> again.</p>", status)
 
 
 def _consent_page(p: dict, rid: str, sess: Session) -> web.Response:
@@ -1556,6 +1565,7 @@ def _consent_page(p: dict, rid: str, sess: Session) -> web.Response:
     avatar = f'<img src="{html.escape(sess.avatar)}" alt="">' if sess.avatar.startswith("https://avatars.githubusercontent.com/") else ""
     body = (
         f'<h1>{html.escape(p["client_name"])} ITC-HOST hisobingizga ulanmoqchi</h1>'
+        f'<div class="m">{html.escape(p["client_name"])} wants to connect to your ITC-HOST account.</div>'
         f'<div class="m">Javob shu manzilga qaytadi: <b>{html.escape(host)}</b>'
         f'{" <span class=k>Claude</span>" if claude else ""}</div>'
         f'<div class="u">{avatar}<span>@{html.escape(sess.login)}</span></div>'
@@ -1564,9 +1574,11 @@ def _consent_page(p: dict, rid: str, sess: Session) -> web.Response:
         f'<div class="m" style="margin-top:6px">Ruxsat darajasi</div>{radios}'
         '<p class="m">Faqat siz yaratgan yoki sizni qo\'shishgan loyihalar. O\'zgaruvchilarning qiymatlari hech qachon '
         "ko'rsatilmaydi. Ulanishni Profil → API &amp; MCP sahifasida istalgan vaqt uzasiz.</p>"
+        '<p class="m">Only projects you created or were added to. Variable values are never shown. '
+        "Disconnect any time in Profile → API &amp; MCP.</p>"
         # Allow comes first in the form (Enter presses it) but is drawn on the right
-        '<div class="a"><button class="y" name="decision" value="allow">Ruxsat berish</button>'
-        '<button class="n" name="decision" value="deny">Bekor qilish</button></div></form>'
+        '<div class="a"><button class="y" name="decision" value="allow">Ruxsat berish · Allow</button>'
+        '<button class="n" name="decision" value="deny">Bekor qilish · Cancel</button></div></form>'
     )
     return _oauth_page("Ruxsat berish", body, form_to=oamod.redirect_origin(p["redirect_uri"]))
 
@@ -1901,7 +1913,13 @@ def env_blocked(req: web.Request, app_name: str) -> bool:
     return owner != req[K_SESS].gh_id
 
 
-SECRET_FILE = re.compile(r"(^|/)\.env(\.[^/]*)?$|(^|/)[^/]*\.(pem|key)$")
+# secrets that must never be read or written through the panel's file view or MCP
+SECRET_FILE = re.compile(
+    r"(^|/)\.env(\.[^/]*)?$"                                  # .env, .env.production …
+    r"|(^|/)[^/]*\.(pem|key|p12|pfx|jks|keystore|kdbx|ppk)$"   # keys, certificates, key stores
+    r"|(^|/)id_(rsa|dsa|ecdsa|ed25519)$"                         # SSH private keys
+    r"|(^|/)\.(npmrc|pypirc|netrc|pgpass|htpasswd|git-credentials)$"
+    r"|(^|/)(credentials|service[-_]?account[^/]*|secrets?)\.(json|ya?ml|toml)$", re.I)
 # what someone kept out of a service's variables may not do either: each could read or print them
 # (edit the code, query its SQLite, the webhook key, a deploy key, change the start command)
 HIDDEN_BLOCKED = {"webhook/reveal", "files", "sqlite/query", "deploykey"}

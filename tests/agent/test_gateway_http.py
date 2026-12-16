@@ -414,3 +414,26 @@ def test_mcp_tools_meet_connector_directory_rules():
         a = t["annotations"]
         assert t["title"] and len(t["name"]) <= 64, t["name"]
         assert a["readOnlyHint"] != a["destructiveHint"], t["name"]
+
+
+def test_mcp_list_services_reports_container_state(monkeypatch):
+    """list_services used to say state: null for every service; the agent reports it as health."""
+    apps = [{"name": "up-one", "health": "up", "current": {"container": "c1"}, "last_deploy": {"id": "d1", "state": "ok"}},
+            {"name": "fresh", "health": None, "current": {}, "last_deploy": None}]
+
+    async def agent(_req, method, path, doc=None, timeout=120):
+        assert (method, path) == ("GET", "apps")
+        return {"apps": apps}
+
+    class Groups:
+        def all(self):
+            return []
+
+    class Req:
+        app = {gw.K_GROUPS: Groups()}
+
+    monkeypatch.setattr(gw, "_mcp_agent", agent)
+    monkeypatch.setattr(gw, "mcp_role", lambda _req, _name: "owner")
+    out = asyncio.run(gw.mcp_call(Req(), "read", gw.MCP_BY_NAME["list_services"], {}))["services"]
+    assert out[0]["state"] == "up" and out[0]["last_deploy"]["state"] == "ok"
+    assert out[1]["state"] == "not_running" and out[1]["last_deploy"] is None

@@ -502,6 +502,12 @@ def register(api: Any, state: Any) -> None:
                 stats_cache["t"] = time.monotonic()
         return stats_cache["v"]
 
+    def health_of(name: str) -> str | None:
+        """up | down | stopped (by hand), None before the guardian has seen the container."""
+        sv = db.get(f"svc_state:{name}")
+        return None if sv is None else "stopped" if db.get(f"svc_manual_stop:{name}") is not None \
+            else "down" if sv.get("down") else "up"
+
     @api.route("GET", "/v1/apps")
     async def list_apps(p: Peer, _q: dict[str, str], _b: Any) -> Any:
         stats = await container_stats()
@@ -515,9 +521,7 @@ def register(api: Any, state: Any) -> None:
             a["hook"] = bool(a.pop("hook_secret", None))
             a.pop("secret_keys", None)
             a["site_mode"] = site_mode(cur.get("type") or a.get("type"))
-            sv = db.get(f"svc_state:{a['name']}")
-            health = None if sv is None else "stopped" if db.get(f"svc_manual_stop:{a['name']}") is not None \
-                else "down" if sv.get("down") else "up"
+            health = health_of(a["name"])
             a.update(current=cur, last_deploy=deps[0] if deps else None, **site_info(state, a["name"], bool(cur.get("web"))),
                      stats=stats.get(cur.get("container", ""), None), health=health, uptime=uptime_of(db, a["name"]))
             out.append(a)
@@ -565,6 +569,7 @@ def register(api: Any, state: Any) -> None:
         sec = secrets_of(a)
         a.pop("secret_keys", None)
         return {**a, "current": cur, "deploys": deploys_of(a["name"]), "env": mark_secret(keys, sec),
+                "health": health_of(a["name"]),
                 "local_edits": (APPS / a["name"] / "local-edits").exists(),  # a plain deploy would drop them
                 "site_mode": site_mode(cur.get("type") or a.get("type")),
                 **site_info(state, a["name"], bool(cur.get("web")))}
