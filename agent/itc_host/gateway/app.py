@@ -1068,68 +1068,164 @@ MCP_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 # Claude's web app may name itself; any other web page is refused (DNS rebinding)
 MCP_ORIGINS = ("https://claude.ai", "https://claude.com")
 MCP_BODY = 1_200_000
+MCP_SERVER_VERSION = "1.1.0"
 MCP_FILE_MAX = 1_000_000
 
 
 def _mcp_tool(name: str, title: str, about: str, scope: str, role: str, props: dict, required: tuple = ("service",),
-              read_only: bool = True) -> dict:
+              read_only: bool = True, destructive: bool = False, idempotent: bool = False,
+              open_world: bool = False) -> dict:
+    """One MCP tool. annotations tell the client how careful to be: read-only tools may run without asking,
+    destructive ones (they change or remove something on a live service) always ask the person first."""
+    hints: dict = {"title": title, "readOnlyHint": read_only, "openWorldHint": open_world}
+    if not read_only:  # the spec reads these two only for tools that change something
+        hints.update(destructiveHint=destructive, idempotentHint=idempotent)
     return {"name": name, "title": title, "description": about, "scope": scope, "role": role,
             "inputSchema": {"type": "object", "properties": props, "required": list(required), "additionalProperties": False},
-            "annotations": {"readOnlyHint": read_only, "destructiveHint": False, "openWorldHint": False}}
+            "annotations": hints}
 
 
-_SVC = {"service": {"type": "string", "description": "Service name, e.g. my-shop (see list_services)"}}
+_SVC = {"service": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,40}$",
+                    "description": "Service name exactly as list_services returns it, e.g. my-shop."}}
+_DEPLOY_ID = {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "description": "Deploy id, e.g. 20261216-081500-a1b2, as service_status lists it under deploys."}
+_PATH = {"type": "string", "maxLength": 400,
+         "description": "Path relative to the service's code folder, e.g. src/app.py. \"\" is the top folder."}
+DEPLOY_LOG_MAX = 60_000  # characters of a build log; the end is kept, it holds the error
+
 MCP_TOOLS = [
-    _mcp_tool("list_services", "List services", "Services you own or were added to: state, URL, your role, project.",
+    _mcp_tool("list_services", "List services",
+              "List the services (apps, sites, bots, databases) that you created or were added to on this ITC-HOST "
+              "server, with each one's state, public URL, repository, branch, your role and project. Use it first to "
+              "find the exact service name the other tools take.",
               "read", "view", {}, required=()),
-    _mcp_tool("service_status", "Service status", "One service: settings, current state, recent deploys, variable "
-              "names (never values).", "read", "view", _SVC),
-    _mcp_tool("service_logs", "Service logs", "Recent runtime logs. Variable values are shown as ••••••.", "read", "view",
-              {**_SVC, "lines": {"type": "integer", "minimum": 10, "maximum": 1000, "default": 200}}),
-    _mcp_tool("deploy_log", "Deploy log", "Build/deploy log and status of one deploy (ids come from service_status).",
-              "read", "view", {**_SVC, "deploy_id": {"type": "string"}}, required=("service", "deploy_id")),
-    _mcp_tool("list_files", "List code files", "Folder listing of the service's deployed code.", "read", "deploy",
-              {**_SVC, "path": {"type": "string", "default": ""}}),
-    _mcp_tool("read_file", "Read a code file", "One file of the service's code (.env, .key and .pem files are refused).",
-              "read", "deploy", {**_SVC, "path": {"type": "string"}}, required=("service", "path")),
-    _mcp_tool("deploy", "Deploy", "Pull the repository again and deploy. With local=true, deploy the code as edited "
-              "with write_file (only while auto-deploy from GitHub is off).", "deploy", "deploy",
-              {**_SVC, "local": {"type": "boolean", "default": False}}, read_only=False),
-    _mcp_tool("cancel_deploy", "Stop a running deploy", "Stop the deploy that is building now; the version that "
-              "was running before keeps running. Without deploy_id the running one is stopped.", "deploy", "deploy",
-              {**_SVC, "deploy_id": {"type": "string", "default": ""}}, read_only=False),
-    _mcp_tool("control", "Start / stop / restart", "Start, stop or restart the running container.", "deploy", "deploy",
-              {**_SVC, "op": {"type": "string", "enum": ["start", "stop", "restart"]}}, required=("service", "op"),
-              read_only=False),
-    _mcp_tool("rollback", "Roll back", "Run an earlier successful deploy's image again.", "deploy", "deploy",
-              {**_SVC, "deploy_id": {"type": "string"}}, required=("service", "deploy_id"), read_only=False),
-    _mcp_tool("write_file", "Write a code file", "Create or replace a file in the service's code; deploy with "
-              "deploy(local=true) afterwards. Only while auto-deploy from GitHub is off; secret files are refused.",
-              "write", "owner", {**_SVC, "path": {"type": "string"}, "content": {"type": "string"}},
-              required=("service", "path", "content"), read_only=False),
-    _mcp_tool("set_variables", "Set variables", "Add or change environment variables, or remove some. Values are "
-              "write-only: nothing ever reads them back. Takes effect on the next deploy.", "write", "owner",
-              {**_SVC, "set": {"type": "object", "additionalProperties": {"type": "string"}, "default": {}},
-               "remove": {"type": "array", "items": {"type": "string"}, "default": []}}, read_only=False),
-    _mcp_tool("update_settings", "Change service settings", "Change only the settings you pass; the rest stay. "
-              "autodeploy: follow the branch on every push. volume: a persistent disk folder such as /data that "
-              "survives every deploy (\"\" detaches it, the data is kept); with a disk the old container stops just "
-              "before the new one starts. watch_paths: deploy only when a push changes these paths "
-              "(e.g. [\"backend/\"], \"!docs/**\" excludes; [] = every push). health_path: the new version must "
-              "answer 2xx/3xx here before traffic moves (\"\" = any answer on /). Takes effect on the next deploy.",
+    _mcp_tool("service_status", "Get service status",
+              "Get one service's settings, current state, public URL and domains, its last 10 deploys (id, state, "
+              "commit, error) and the names of its environment variables. Variable values are never returned.",
+              "read", "view", _SVC),
+    _mcp_tool("service_logs", "Read service logs",
+              "Read the most recent runtime log lines of a running service, to find why it fails or what it is "
+              "doing. Values of the service's environment variables are masked as ••••••.",
+              "read", "view",
+              {**_SVC, "lines": {"type": "integer", "minimum": 10, "maximum": 1000, "default": 200,
+                                 "description": "How many of the newest lines to return (10-1000)."}}),
+    _mcp_tool("deploy_log", "Read a deploy log",
+              "Read the build and deploy log and the final status of one deploy, to see why a build or health check "
+              f"failed. Long logs return their last {DEPLOY_LOG_MAX // 1000}k characters, where the error is. "
+              "Variable values are masked.",
+              "read", "view", {**_SVC, "deploy_id": _DEPLOY_ID}, required=("service", "deploy_id")),
+    _mcp_tool("list_files", "List code files",
+              "List one folder of the service's deployed source code (names, folders, sizes).",
+              "read", "deploy", {**_SVC, "path": {**_PATH, "default": ""}}),
+    _mcp_tool("read_file", "Read a code file",
+              "Read one file of the service's deployed source code. Secret files (.env, .key, .pem) are refused.",
+              "read", "deploy", {**_SVC, "path": _PATH}, required=("service", "path")),
+    _mcp_tool("deploy", "Deploy a service",
+              "Build and release a new version of the service: pull its repository branch from GitHub again and "
+              "deploy it. With local=true, deploy the code as changed with write_file instead (only while "
+              "auto-deploy from GitHub is off). The running version is replaced once the new one passes its "
+              "health check.",
+              "deploy", "deploy",
+              {**_SVC, "local": {"type": "boolean", "default": False,
+                                 "description": "true = deploy the files as edited with write_file, not GitHub."}},
+              read_only=False, destructive=True, open_world=True),
+    _mcp_tool("cancel_deploy", "Cancel a running deploy",
+              "Stop a deploy that is still building. The version that was running before keeps running. Without "
+              "deploy_id, the deploy that is building now is stopped.",
+              "deploy", "deploy", {**_SVC, "deploy_id": {**_DEPLOY_ID, "pattern": "^[A-Za-z0-9_-]{0,64}$", "default": ""}},
+              read_only=False, destructive=True, idempotent=True),
+    _mcp_tool("control", "Start, stop or restart a service",
+              "Start, stop or restart the service's running container. stop takes the service offline until it is "
+              "started again.",
+              "deploy", "deploy",
+              {**_SVC, "op": {"type": "string", "enum": ["start", "stop", "restart"], "description": "What to do."}},
+              required=("service", "op"), read_only=False, destructive=True),
+    _mcp_tool("rollback", "Roll back to an earlier deploy",
+              "Run the image of an earlier successful deploy again, replacing the version that runs now. Take the "
+              "deploy_id from service_status.",
+              "deploy", "deploy", {**_SVC, "deploy_id": _DEPLOY_ID}, required=("service", "deploy_id"),
+              read_only=False, destructive=True),
+    _mcp_tool("write_file", "Write a code file",
+              "Create or replace one file in the service's source code; then call deploy with local=true to "
+              "release it. Works only while auto-deploy from GitHub is off. Secret files (.env, .key, .pem) are refused.",
               "write", "owner",
-              {**_SVC, "autodeploy": {"type": "boolean"}, "branch": {"type": "string"},
+              {**_SVC, "path": _PATH, "content": {"type": "string", "description": "The whole new file, up to 1 MB."}},
+              required=("service", "path", "content"), read_only=False, destructive=True, idempotent=True),
+    _mcp_tool("set_variables", "Set environment variables",
+              "Add or change environment variables of a service, or remove some by name. Values are write-only: "
+              "no tool ever reads them back. Takes effect on the next deploy.",
+              "write", "owner",
+              {**_SVC, "set": {"type": "object", "additionalProperties": {"type": "string"}, "default": {},
+                               "description": "Variables to add or change, name -> value."},
+               "remove": {"type": "array", "items": {"type": "string"}, "default": [],
+                          "description": "Names of variables to delete."}},
+              read_only=False, destructive=True, idempotent=True),
+    _mcp_tool("update_settings", "Change service settings",
+              "Change only the settings you pass; the rest stay. autodeploy: follow the branch on every push. "
+              "volume: a persistent disk folder such as /data that survives every deploy (\"\" detaches it, the "
+              "data is kept); with a disk the old container stops just before the new one starts. watch_paths: "
+              "deploy only when a push changes these paths (e.g. [\"backend/\"], \"!docs/**\" excludes; [] = every "
+              "push). health_path: the new version must answer 2xx/3xx here before traffic moves (\"\" = any answer "
+              "on /). Takes effect on the next deploy.",
+              "write", "owner",
+              {**_SVC, "autodeploy": {"type": "boolean", "description": "Deploy on every push to the branch."},
+               "branch": {"type": "string", "maxLength": 200, "description": "Git branch to deploy."},
                "root_dir": {"type": "string", "description": "project folder inside the repo, e.g. backend; \"\" = repo root"},
                "node_version": {"type": "string", "enum": ["", "18", "20", "22", "24"], "description": "\"\" = from the project"},
                "volume": {"type": "string", "description": "disk mount folder, e.g. /data; \"\" = no disk"},
-               "watch_paths": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+               "watch_paths": {"type": "array", "items": {"type": "string"}, "maxItems": 20,
+                               "description": "Paths a push must touch to deploy; [] = every push."},
                "health_path": {"type": "string", "description": "e.g. /health"},
                "public": {"type": ["boolean", "null"], "description": "serve as a site; null = by type"},
                "port": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "0 = automatic"}},
-              read_only=False),
+              read_only=False, destructive=True, idempotent=True),
 ]
 MCP_SETTINGS = ("autodeploy", "branch", "root_dir", "node_version", "volume", "watch_paths", "health_path", "public", "port")
 MCP_BY_NAME = {t["name"]: t for t in MCP_TOOLS}
+
+
+_JSON_TYPES = {"string": str, "integer": int, "boolean": bool, "object": dict, "array": list, "null": type(None)}
+
+
+def _type_ok(v: Any, want: str | list) -> bool:
+    for t in (want if isinstance(want, list) else [want]):
+        if t == "integer" and isinstance(v, bool):
+            continue  # True is an int in Python, not in JSON
+        if isinstance(v, _JSON_TYPES[t]):
+            return True
+    return False
+
+
+def mcp_check_args(tool: dict, args: dict) -> None:
+    """Check a call against the tool's inputSchema, so a mistake comes back as a message the model can fix
+    instead of reaching the server agent half-formed."""
+    schema = tool["inputSchema"]
+    props = schema["properties"]
+    unknown = sorted(k for k in args if k not in props)
+    if unknown:
+        raise McpError(f"{tool['name']} does not take {', '.join(unknown)}; it takes: {', '.join(props) or 'no arguments'}")
+    missing = [k for k in schema["required"] if args.get(k) is None or (args[k] == "" and k in ("service", "deploy_id", "op"))]
+    if missing:
+        raise McpError(f"{tool['name']} needs {', '.join(missing)}")
+    for k, v in args.items():
+        p = props[k]
+        if not _type_ok(v, p["type"]):
+            raise McpError(f"{k} must be {p['type'] if isinstance(p['type'], str) else ' or '.join(p['type'])}")
+        if "enum" in p and v not in p["enum"]:
+            raise McpError(f"{k} must be one of: {', '.join(repr(e) for e in p['enum'])}")
+        if isinstance(v, str) and "pattern" in p and not re.fullmatch(p["pattern"].strip("^$"), v):
+            raise McpError(f"{k} {v[:60]!r} is not valid" + (" (see list_services)" if k == "service" else ""))
+        if isinstance(v, str) and len(v) > p.get("maxLength", 1 << 30):
+            raise McpError(f"{k} is longer than {p['maxLength']} characters")
+        if isinstance(v, int) and not isinstance(v, bool) and not p.get("minimum", v) <= v <= p.get("maximum", v):
+            raise McpError(f"{k} must be between {p.get('minimum')} and {p.get('maximum')}")
+        if isinstance(v, list):
+            if len(v) > p.get("maxItems", 1 << 30):
+                raise McpError(f"{k}: at most {p['maxItems']} items")
+            if not all(isinstance(x, str) for x in v):
+                raise McpError(f"{k}: a list of strings")
+        if isinstance(v, dict) and not all(isinstance(x, str) for x in v.values()):
+            raise McpError(f"{k}: every value must be a string")
 
 
 class McpError(Exception):
@@ -1155,8 +1251,12 @@ async def _mcp_agent(req: web.Request, method: str, path: str, doc: dict | None 
     except ValueError:
         body = {}
     if status >= 400:
-        raise McpError(str(body.get("error") or body.get("detail") or f"agent error {status}") if isinstance(body, dict)
-                       else f"agent error {status}")
+        what = body.get("error") or body.get("detail") if isinstance(body, dict) else None
+        if not what:
+            what = {404: "not found on this server", 409: "busy: another operation on this service is running",
+                    429: "too many requests; wait a minute"}.get(status, "the server agent could not do it")
+            what = f"{method} {path.split('?')[0]}: {what} (HTTP {status})"
+        raise McpError(str(what))
     return body
 
 
@@ -1164,6 +1264,7 @@ async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
     name = tool["name"]
     if not tokmod.allows(scope, tool["scope"]):
         raise McpError(f"this token's scope is '{scope}'; {name} needs '{tool['scope']}' (make a new token in Profil → MCP)")
+    mcp_check_args(tool, args)
     if name == "list_services":
         apps = (await _mcp_agent(req, "GET", "apps")).get("apps", [])
         places = {}
@@ -1205,7 +1306,8 @@ async def mcp_call(req: web.Request, scope: str, tool: dict, args: dict) -> Any:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", did):
             raise McpError("deploy_id is not valid")
         d = await _mcp_agent(req, "GET", f"apps/{svc}/deploys/{did}?redact=1")
-        return {"status": d.get("status"), "log": (d.get("text") or "")[-200_000:]}
+        text = d.get("text") or ""
+        return {"status": d.get("status"), "truncated": len(text) > DEPLOY_LOG_MAX, "log": text[-DEPLOY_LOG_MAX:]}
     path = str(args.get("path", ""))
     if len(path) > 400 or "\x00" in path:
         raise McpError("path is not valid")
@@ -1327,12 +1429,17 @@ async def api_mcp(req: web.Request) -> web.StreamResponse:
         return _rpc(mid, {
             "protocolVersion": want if want in MCP_VERSIONS else MCP_VERSIONS[0],
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "itc-host", "title": "ITC-HOST", "version": "1.0"},
-            "instructions": "ITC-HOST hosting panel. Start with list_services. Variable values are never readable; "
-                            "logs show them as ••••••. Your token scope: " + tok["scope"] + ".",
+            "serverInfo": {"name": "itc-host", "title": "ITC-HOST", "version": MCP_SERVER_VERSION,
+                           "description": "Deploy and run your services on an ITC-HOST server",
+                           "websiteUrl": "https://github.com/mirkomilcoder/itc-host/blob/main/docs/MCP.md"},
+            "instructions": "ITC-HOST is a hosting panel for apps, sites and bots deployed from GitHub. "
+                            "list_services gives the exact service names the other tools take. Variable values are "
+                            "never readable; logs show them as ••••••. This connection's scope: " + tok["scope"] + ".",
         })
     if method == "ping":
         return _rpc(mid, {})
+    if method in ("resources/list", "prompts/list", "resources/templates/list"):
+        return _rpc(mid, {method.split("/")[0] if method != "resources/templates/list" else "resourceTemplates": []})
     if method == "tools/list":
         shown = [{k: v for k, v in t.items() if k not in ("scope", "role")} for t in MCP_TOOLS
                  if tokmod.allows(tok["scope"], t["scope"])]
@@ -1340,8 +1447,10 @@ async def api_mcp(req: web.Request) -> web.StreamResponse:
     if method == "tools/call":
         tool = MCP_BY_NAME.get(str(params.get("name", "")))
         args = params.get("arguments") or {}
-        if tool is None or not isinstance(args, dict):
-            return _rpc(mid, error=(-32602, "unknown tool"))
+        if tool is None:
+            return _rpc(mid, error=(-32602, f"unknown tool: {str(params.get('name', ''))[:60]} (see tools/list)"))
+        if not isinstance(args, dict):
+            return _rpc(mid, error=(-32602, "arguments must be an object"))
         target = str(args.get("service", ""))[:40]
         try:
             out = await mcp_call(req, tok["scope"], tool, args)

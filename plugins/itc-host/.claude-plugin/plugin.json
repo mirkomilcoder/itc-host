@@ -1,0 +1,25 @@
+{
+  "name": "itc-host",
+  "displayName": "ITC-HOST",
+  "version": "1.0.0",
+  "description": "Deploy, watch and fix the apps, sites and bots you host on an ITC-HOST server: status, logs, deploy logs, deploys, rollbacks, settings and variables.",
+  "icon": ".claude-plugin/icon.png",
+  "author": {
+    "name": "Mirkomil",
+    "url": "https://github.com/mirkomilcoder"
+  },
+  "homepage": "https://github.com/mirkomilcoder/itc-host/blob/main/docs/MCP.md",
+  "repository": "https://github.com/mirkomilcoder/itc-host",
+  "license": "MIT",
+  "keywords": [
+    "hosting",
+    "deploy",
+    "paas",
+    "devops",
+    "logs",
+    "itc-host"
+  ],
+  "documentationUrl": "https://github.com/mirkomilcoder/itc-host/blob/main/docs/MCP.md",
+  "supportUrl": "https://github.com/mirkomilcoder/itc-host/issues",
+  "privacyPolicyUrl": "https://github.com/mirkomilcoder/itc-host/blob/main/PRIVACY.md"
+}

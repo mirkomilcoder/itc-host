@@ -1,0 +1,18 @@
+{
+  "name": "itc-host",
+  "owner": {
+    "name": "Mirkomil",
+    "url": "https://github.com/mirkomilcoder"
+  },
+  "metadata": {
+    "description": "Claude plugin for the ITC-HOST hosting panel"
+  },
+  "plugins": [
+    {
+      "name": "itc-host",
+      "source": "./plugins/itc-host",
+      "description": "Deploy, watch and fix the services you host on an ITC-HOST server.",
+      "category": "deployment"
+    }
+  ]
+}
