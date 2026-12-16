@@ -220,6 +220,9 @@ Ulanishni **Profil → API & MCP → Ulangan ilovalar** dan istalgan vaqt uzasiz
 
 Token bilan ulash ham ishlaydi (Cursor, skriptlar, CI): `Authorization: Bearer itc_mcp_…` sarlavhasi bilan.
 
+Claude Code plugini: `/plugin marketplace add mirkomilcoder/itc-host`, keyin `/plugin install itc-host@itc-host`.
+To'liq inglizcha hujjat: [docs/MCP.md](MCP.md), maxfiylik siyosati: [PRIVACY.md](../PRIVACY.md).
+
 ## 14. Xatolar va ularning yechimi
 
 | Xabar | Sabab va yechim |

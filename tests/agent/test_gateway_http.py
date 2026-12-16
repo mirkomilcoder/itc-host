@@ -215,6 +215,12 @@ def test_mcp_tokens_and_endpoint(tmp_path):
         res = (await (await rpc("tools/call", {"name": "read_file", "arguments": {"service": "shop", "path": "api/.env"}})).json())["result"]
         assert res["isError"] and "secret" in res["content"][0]["text"]
         assert any(a["action"] == "mcp.read_file" and not a["ok"] for a in app[gw.K_PEOPLE].audit(20))
+        # a bad argument is a tool error that names it, not a half-formed call to the server agent
+        res = (await (await rpc("tools/call", {"name": "service_logs", "arguments": {"service": "shop", "lines": 5}})).json())["result"]
+        assert res["isError"] and "between 10 and 1000" in res["content"][0]["text"]
+        tools = (await (await rpc("tools/list")).json())["result"]["tools"]
+        assert all(t["title"] and t["annotations"]["readOnlyHint"] for t in tools)  # read scope: read-only tools only
+        assert all("scope" not in t and "role" not in t for t in tools)
         # revoked: gone at once
         r = await c.post(f"/api/me/mcp-tokens/{made['id']}/revoke", cookies=ck, headers=h)
         assert r.status == 200

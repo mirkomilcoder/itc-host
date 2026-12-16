@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "itc-host": {
+      "type": "http",
+      "url": "https://itc-host.uz/mcp"
+    }
+  }
+}
