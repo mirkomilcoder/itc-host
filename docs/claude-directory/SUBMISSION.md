@@ -16,16 +16,18 @@ Talablar va jarayon Anthropic sahifalaridan olingan:
 
 - [ ] Shu PR'ni ko'rib chiqib `main`ga merge qiling va serverni yangilang (`itc-host update`), shunda yangi
       tool tavsiflari va annotatsiyalar `https://itc-host.uz/mcp` da ishlaydi.
-- [ ] `https://itc-host.uz/mcp` haqiqiy manzilingiz ekanini tekshiring. Boshqa bo'lsa, `plugins/itc-host/.mcp.json`,
-      `PRIVACY.md` va `docs/MCP.md` dagi manzilni almashtiring.
-- [ ] Plugin litsenziyasi: `plugins/itc-host/LICENSE` hozir MIT. Boshqasini xohlasangiz almashtiring
-      (katalog litsenziyasiz pluginni qabul qilmaydi).
+- [x] Manzil `https://itc-host.uz/mcp` (siz tasdiqladingiz).
+- [x] Plugin litsenziyasi MIT: `plugins/itc-host/LICENSE` va `plugin.json` dagi `license` (siz tasdiqladingiz).
+- [x] Pullik Claude rejasi: Claude Pro bor, yuborish uchun yetadi.
 - [ ] Sharhlovchi uchun test hisob: alohida GitHub hisobi oching (masalan `itc-host-review`), uni panelda
       **dasturchi** qilib qo'shing va unga 1–2 ta ishlab turgan demo servis bering (masalan statik sayt va
       kichik bot, bir nechta deploy tarixi bilan). Bu hisobga haqiqiy mijoz servislarini bermang.
 - [ ] Claude'da custom connector sifatida ulang (Settings → Connectors → Add custom connector) va 13 ta
       toolning har birini bir marta chaqirib ko'ring. Portal buni so'raydi.
-- [ ] Ikon: kvadrat PNG yoki SVG logotip tayyorlang.
+- [x] Ikon: `plugins/itc-host/.claude-plugin/icon.png` (1024×1024 PNG, panel logotipidan). Plugin ikoni faqat
+      birinchi marta saqlanganda yoki yuborilganda olinadi, keyin almashtirib bo'lmaydi, shuning uchun boshqa
+      logotip xohlasangiz yuborishdan oldin almashtiring. Connector arizasida ham shu faylni yuklang.
+- [ ] Ixtiyoriy tekshiruv: Claude Code'da `claude plugin validate ./plugins/itc-host` (bu PR'da o'tdi).
 
 ## 1-ariza: MCP connector
 

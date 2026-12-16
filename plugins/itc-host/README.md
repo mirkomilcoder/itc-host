@@ -13,6 +13,16 @@ roll back, edit code files, set environment variables and change settings.
 The plugin runs no local code, installs nothing and sends nothing anywhere except to the ITC-HOST server
 above, over HTTPS, when Claude calls one of its tools.
 
+## Install
+
+In Claude Code:
+
+```
+/plugin install itc-host --marketplace mirkomilcoder/itc-host
+```
+
+In the Claude app, add it from the plugin directory once it is listed there.
+
 ## Connect
 
 Install the plugin, then sign in when Claude asks: an ITC-HOST page opens, you sign in with GitHub and choose
