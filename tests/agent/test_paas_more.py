@@ -168,3 +168,12 @@ def test_clone_errors_explain_what_to_do():
     assert "yopiq" in msg and "git@github.com:mirkomilcoder/Kino-bot.git" in msg
     assert "branch" in clone_error("warning: Remote branch dev not found in upstream origin", "https://github.com/a/b", "dev")
     assert "Deploy keys" in clone_error("git@github.com: Permission denied (publickey).", "git@github.com:a/b.git", "main")
+
+
+def test_log_masking_skips_plain_setting_values():
+    """LOG_LEVEL=INFO hid the level of every log line; real secrets are still masked."""
+    from itc_host.paas.api_apps import maskable
+    for plain in ("INFO", "true", "False", "production", "8000", "3.14", "abc"):
+        assert not maskable(plain), plain
+    for secret in ("s3cr3t-Token", "postgres://u:p@db/x", "123456:AAE-bot-token", "hunter22", "12345678", "-1001234567"):
+        assert maskable(secret), secret

@@ -397,6 +397,23 @@ def services_tick(state: Any) -> None:
                                   "down": down, "crash_ts": prev.get("crash_ts", 0)})
 
 
+# Values that are settings, not secrets: masking them would hide every "INFO", "true" or "8000" in a log
+# (LOG_LEVEL=INFO turned each log line's level into ••••••) and protect nothing.
+PLAIN_VALUES = frozenset((
+    "true false yes no on off none null enabled disabled "
+    "debug info warn warning error critical fatal trace notice "
+    "production prod development dev staging stage test testing local live sandbox mock demo "
+    "json text http https utf-8 utc"
+).split())
+
+
+def maskable(v: str) -> bool:
+    """Whether a variable's value is hidden in logs: 4+ characters, not a plain setting word and not a short
+    number such as a port (a long number can be a PIN, a password or a chat id: it stays hidden)."""
+    w = v.strip()
+    return len(w) >= 4 and w.lower() not in PLAIN_VALUES and not (len(w) <= 5 and w.replace(".", "", 1).isdigit())
+
+
 def _validate_env(env: Any) -> dict[str, str]:
     if env is None:
         return {}
@@ -474,7 +491,7 @@ def register(api: Any, state: Any) -> None:
         if not text:
             return text
         env = await h("app.env.get", {"app": app})
-        for v in sorted({str(v) for v in env.values() if len(str(v)) >= 4}, key=len, reverse=True):
+        for v in sorted({str(v) for v in env.values() if maskable(str(v))}, key=len, reverse=True):
             text = text.replace(v, "••••••")
         return text
 
