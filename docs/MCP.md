@@ -1,62 +1,74 @@
-# ITC-HOST connector for Claude (MCP)
+# ITC-HOST MCP server
 
-ITC-HOST is a self-hosted platform (PaaS) that builds and runs web apps, APIs and Telegram bots from
-GitHub repositories. The ITC-HOST connector lets Claude check, deploy and fix your services for you:
-read their status and logs, deploy a new version, roll back, restart, edit code and set variables.
+ITC-HOST exposes a remote [Model Context Protocol](https://modelcontextprotocol.io) server so that Claude and
+other MCP clients can look after the services you host on an ITC-HOST server: read their status, runtime logs
+and build logs, and, with your approval, deploy, restart, roll back and change settings.
 
-* Server URL: `https://itc-host.uz/mcp` (Streamable HTTP, JSON replies)
-* Sign-in: OAuth 2.1 with PKCE (your ITC-HOST account, which signs in with GitHub)
-* Requires an ITC-HOST account. Accounts are added by the server's administrators.
+- **URL**: `https://itc-host.uz/mcp` (on your own server: `https://<panel domain>/mcp`)
+- **Transport**: Streamable HTTP (JSON replies, POST only)
+- **Protocol versions**: 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05
+- **Auth**: OAuth 2.1 with PKCE (S256), discovery via RFC 9728 and RFC 8414, Client ID Metadata Documents
+  and dynamic client registration (RFC 7591), token revocation (RFC 7009). Personal access tokens
+  (`Authorization: Bearer itc_mcp_…`) also work for scripts and CI.
 
-## Connect
+## Connect from Claude
 
-1. In Claude open **Settings → Connectors**, find **ITC-HOST** (or *Add custom connector* with the URL above).
-2. Press **Connect**. Sign in to ITC-HOST with GitHub.
-3. Choose the access level and press **Allow**:
-   * **Read** — status, logs and code of your services.
-   * **Deploy** — Read + deploy, cancel a deploy, start / stop / restart, roll back.
-   * **Full** — Deploy + edit code files, set variables and change settings.
+1. Claude → **Settings → Connectors → Add custom connector** (or install the ITC-HOST plugin / directory listing).
+2. URL: `https://itc-host.uz/mcp`. Leave Client ID and Secret empty.
+3. **Connect**: an ITC-HOST page opens. Sign in with GitHub, choose the access level and press **Allow**.
 
-Claude Code: `claude mcp add --transport http itc-host https://itc-host.uz/mcp`, then run `/mcp` to sign in.
+Claude Code: `claude mcp add --transport http itc-host https://itc-host.uz/mcp`, then **Authenticate** in `/mcp`.
+
+You need an account on the ITC-HOST server: its admin adds you as a developer. Through MCP you reach only the
+services you created or were added to, with your role in each (view, deploy, owner).
+
+## Access levels (OAuth scopes)
+
+| Scope | Shown as | Allows |
+|---|---|---|
+| `read` | Read | list_services, service_status, service_logs, deploy_log, list_files, read_file |
+| `deploy` | Deploy | read + deploy, cancel_deploy, control, rollback |
+| `write` | Full | deploy + write_file, set_variables, update_settings |
+
+`list_files` and `read_file` also need at least the *deploy* role in that service; the write tools need the
+*owner* role.
 
 ## Tools
 
-| Tool | What it does | Access | Annotation |
+| Tool | Title | Kind | What it does |
 |---|---|---|---|
-| `list_services` | Services you own or were added to: state, URL, last deploy, project | Read | read-only |
-| `service_status` | One service: settings, state, recent deploys, variable **names** | Read | read-only |
-| `service_logs` | Recent runtime logs (variable values masked as ••••••) | Read | read-only |
-| `deploy_log` | Build / deploy log of one deploy | Read | read-only |
-| `list_files` | Folder listing of the deployed code | Read | read-only |
-| `read_file` | One code file (secret files are refused) | Read | read-only |
-| `deploy` | Pull the repository and deploy | Deploy | destructive |
-| `cancel_deploy` | Stop a deploy that is building | Deploy | destructive |
-| `control` | Start, stop or restart the container | Deploy | destructive |
-| `rollback` | Run an earlier successful deploy again | Deploy | destructive |
-| `write_file` | Create or replace a code file | Full | destructive |
-| `set_variables` | Add, change or remove environment variables (write-only) | Full | destructive |
-| `update_settings` | Change service settings (branch, port, disk, health check …) | Full | destructive |
+| `list_services` | List services | read-only | Your services: state, URL, repo, branch, role, project |
+| `service_status` | Get service status | read-only | Settings, state, last 10 deploys, variable names (never values) |
+| `service_logs` | Read service logs | read-only | Newest 10-1000 runtime log lines, variable values masked |
+| `deploy_log` | Read a deploy log | read-only | Build/deploy log (last 60k characters) and status |
+| `list_files` | List code files | read-only | One folder of the deployed code |
+| `read_file` | Read a code file | read-only | One code file; `.env`, keys, certificates and credential files refused |
+| `deploy` | Deploy a service | destructive | Pull the branch from GitHub (or use local edits) and deploy |
+| `cancel_deploy` | Cancel a running deploy | destructive | Stop a build; the running version keeps running |
+| `control` | Start, stop or restart a service | destructive | Start, stop or restart the container |
+| `rollback` | Roll back to an earlier deploy | destructive | Run an earlier successful image again |
+| `write_file` | Write a code file | destructive | Create or replace a code file (auto-deploy off only) |
+| `set_variables` | Set environment variables | destructive | Add, change or remove variables (write-only) |
+| `update_settings` | Change service settings | destructive | autodeploy, branch, folder, Node version, disk, watch paths, health path, public, port |
+
+Every tool has a `title` and annotations: read-only tools have `readOnlyHint: true`; every tool that changes a
+live service has `readOnlyHint: false` and `destructiveHint: true`, so Claude asks before each call.
+Arguments are checked against each tool's input schema and a mistake comes back as a clear tool error
+(`isError: true`) that names the argument.
 
 ## Example prompts
 
-* "Which of my ITC-HOST services are down? Show me the last error in the logs."
-* "Deploy `my-shop` and tell me when the build finishes; if it fails, show the failing step."
-* "The last deploy of `api` broke the site. Roll it back to the previous good version."
-* "Set `DEBUG=false` on `api` and redeploy."
+- "Why did the last deploy of my-shop fail?" → `service_status`, then `deploy_log`.
+- "Show the last 300 log lines of api-bot." → `service_logs`.
+- "Roll my-shop back to yesterday's version." → `service_status`, then `rollback` (Claude asks first).
+- "Turn on auto-deploy for landing and redeploy it." → `update_settings`, then `deploy`.
 
-## Security and privacy
+## Security
 
-* Claude reaches only the services you created or were added to, with your role in each, never more,
-  and never more than the access level you chose.
-* Variable values are never readable. `.env` files, private keys, certificates and credential files are
-  refused by `read_file` and `write_file`.
-* Every change is written to the audit log; each new connection is shown in your sign-in history and
-  sent to your Telegram if linked.
-* Disconnect at any time in ITC-HOST: **Profile → API & MCP**. Access tokens last 1 hour, refresh tokens
-  30 days and rotate on every use.
-* Privacy policy: [PRIVACY.md](../PRIVACY.md). Security model: [SECURITY.md](../SECURITY.md).
+- Tokens are stored as SHA-256 hashes only; access tokens live 1 hour, refresh tokens 30 days and rotate.
+- Variable values never leave the server; logs mask them as `••••••`; secret files are refused.
+- Browser `Origin` checks (only the panel itself, claude.ai and claude.com) block DNS-rebinding attacks.
+- Every call is rate limited; every change and refusal is written to the audit log.
+- Removing a person, revoking a connection or "end all sessions" ends their MCP access at once.
 
-## Support
-
-Open an issue: <https://github.com/mirkomilcoder/itc-host/issues>.
-Security reports: GitHub → Security → Advisories → *Report a vulnerability*.
+Privacy policy: [PRIVACY.md](../PRIVACY.md). Support: <https://github.com/mirkomilcoder/itc-host/issues>.

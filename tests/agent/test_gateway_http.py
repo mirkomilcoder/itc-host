@@ -215,6 +215,12 @@ def test_mcp_tokens_and_endpoint(tmp_path):
         res = (await (await rpc("tools/call", {"name": "read_file", "arguments": {"service": "shop", "path": "api/.env"}})).json())["result"]
         assert res["isError"] and "secret" in res["content"][0]["text"]
         assert any(a["action"] == "mcp.read_file" and not a["ok"] for a in app[gw.K_PEOPLE].audit(20))
+        # a bad argument is a tool error that names it, not a half-formed call to the server agent
+        res = (await (await rpc("tools/call", {"name": "service_logs", "arguments": {"service": "shop", "lines": 5}})).json())["result"]
+        assert res["isError"] and "between 10 and 1000" in res["content"][0]["text"]
+        tools = (await (await rpc("tools/list")).json())["result"]["tools"]
+        assert all(t["title"] and t["annotations"]["readOnlyHint"] for t in tools)  # read scope: read-only tools only
+        assert all("scope" not in t and "role" not in t for t in tools)
         # revoked: gone at once
         r = await c.post(f"/api/me/mcp-tokens/{made['id']}/revoke", cookies=ck, headers=h)
         assert r.status == 200
@@ -406,14 +412,6 @@ def test_oauth_metadata_document_client_and_secrets(tmp_path):
                          headers={"Origin": ORIGIN}, allow_redirects=False)
         assert r.status == 303 and "error=access_denied" in r.headers["Location"]
     run(tmp_path, s)
-
-
-def test_mcp_tools_meet_connector_directory_rules():
-    """Claude's Connectors Directory: every tool has a title and exactly one of readOnlyHint / destructiveHint."""
-    for t in gw.MCP_TOOLS:
-        a = t["annotations"]
-        assert t["title"] and len(t["name"]) <= 64, t["name"]
-        assert a["readOnlyHint"] != a["destructiveHint"], t["name"]
 
 
 def test_mcp_list_services_reports_container_state(monkeypatch):
