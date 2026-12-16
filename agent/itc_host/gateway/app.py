@@ -1075,7 +1075,7 @@ def _mcp_tool(name: str, title: str, about: str, scope: str, role: str, props: d
               read_only: bool = True) -> dict:
     return {"name": name, "title": title, "description": about, "scope": scope, "role": role,
             "inputSchema": {"type": "object", "properties": props, "required": list(required), "additionalProperties": False},
-            "annotations": {"readOnlyHint": read_only, "destructiveHint": False, "openWorldHint": False}}
+            "annotations": {"readOnlyHint": read_only, "destructiveHint": not read_only, "openWorldHint": False}}
 
 
 _SVC = {"service": {"type": "string", "description": "Service name, e.g. my-shop (see list_services)"}}

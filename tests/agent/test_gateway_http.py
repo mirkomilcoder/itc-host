@@ -406,3 +406,11 @@ def test_oauth_metadata_document_client_and_secrets(tmp_path):
                          headers={"Origin": ORIGIN}, allow_redirects=False)
         assert r.status == 303 and "error=access_denied" in r.headers["Location"]
     run(tmp_path, s)
+
+
+def test_mcp_tools_meet_connector_directory_rules():
+    """Claude's Connectors Directory: every tool has a title and exactly one of readOnlyHint / destructiveHint."""
+    for t in gw.MCP_TOOLS:
+        a = t["annotations"]
+        assert t["title"] and len(t["name"]) <= 64, t["name"]
+        assert a["readOnlyHint"] != a["destructiveHint"], t["name"]

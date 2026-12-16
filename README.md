@@ -177,3 +177,5 @@ Xavfsizlik modeli: [SECURITY.md](SECURITY.md). v3 hisoboti: [docs/console-report
 ---
 
 ITC-HOST — muallif va egasi **Mirkomil** ([@mirkomilcoder](https://github.com/mirkomilcoder)).
+
+Litsenziya: [MIT](LICENSE).
