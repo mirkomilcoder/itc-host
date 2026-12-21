@@ -66,7 +66,11 @@ export const shortId = (id: string) => id.replace(/^\d{8}-/, '');
 // ---------------------------------------------------------------- logs
 
 export type Level = 'error' | 'warn' | 'info' | 'debug' | 'cmd' | 'ok';
-export interface LogLine { n: number; text: string; level: Level; ts?: number; section?: number }
+export interface LogLine {
+  n: number; text: string; level: Level; ts?: number; section?: number;
+  /** structured (JSON) lines: the logger's name and the original line, which copy and download keep */
+  src?: string; raw?: string;
+}
 export interface Section { title: string; start: number; end: number }
 
 const ERR_RE = /\b(error|err|fatal|critical|crit|exception|traceback|panic|failed)\b|\w(Error|Exception):|✗/i;
@@ -100,6 +104,34 @@ export function parseBuildLog(text: string): { lines: LogLine[]; sections: Secti
 }
 
 /** `docker logs --timestamps`: "2026-12-01T10:00:00.123456789Z msg". stdout and stderr arrive one after the other — sort by time. */
+const JSON_LEVEL: Record<string, Level> = {
+  critical: 'error', fatal: 'error', error: 'error', err: 'error', panic: 'error', alert: 'error', emerg: 'error',
+  warning: 'warn', warn: 'warn', info: 'info', notice: 'info', debug: 'debug', trace: 'debug',
+};
+const MSG_KEYS = ['msg', 'message', 'event', 'text'];
+const SKIP_KEYS = new Set(['ts', 'time', 'timestamp', '@timestamp', 'asctime', 'level', 'levelname', 'severity', 'lvl', 'logger', 'name', 'logger_name', ...MSG_KEYS]);
+
+/** A JSON log line (structlog, python-json-logger, pino, zap…): the level from its own field, so a calm
+ *  info line that only mentions "error" is not counted as one; the message first, other fields after it. */
+export function parseJsonLine(msg: string): { text: string; level: Level; src?: string } | null {
+  const t = msg.trim();
+  if (!t.startsWith('{') || !t.endsWith('}')) return null;
+  let o: Record<string, unknown>;
+  try { o = JSON.parse(t); } catch { return null; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const lv = String(o.level ?? o.levelname ?? o.severity ?? o.lvl ?? '').toLowerCase();
+  const n = o.level;
+  const num: Level | null = typeof n === 'number' ? (n >= 50 ? 'error' : n >= 40 ? 'warn' : n >= 30 ? 'info' : 'debug') : null; // pino
+  const key = MSG_KEYS.find((k) => typeof o[k] === 'string');
+  if (!key && !lv) return null;
+  const rest = Object.entries(o).filter(([k]) => !SKIP_KEYS.has(k))
+    .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`).join('  ');
+  const body = key ? String(o[key]) : '';
+  const text = [body, rest].filter(Boolean).join('  ') || t;
+  const src = String(o.logger ?? o.name ?? o.logger_name ?? '') || undefined;
+  return { text, level: num ?? JSON_LEVEL[lv] ?? levelOf(text), src };
+}
+
 export function parseRuntimeLog(text: string): LogLine[] {
   const out: LogLine[] = [];
   for (const raw of text.split('\n')) {
@@ -107,7 +139,9 @@ export function parseRuntimeLog(text: string): LogLine[] {
     const m = raw.match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s?(.*)$/);
     const ts = m ? Date.parse(m[1].replace(/(\.\d{3})\d+Z$/, '$1Z')) : undefined;
     const msg = m ? m[2] : raw;
-    out.push({ n: 0, text: msg, level: levelOf(msg), ts: Number.isNaN(ts) ? undefined : ts });
+    const js = parseJsonLine(msg);
+    out.push(js ? { n: 0, text: js.text, level: js.level, src: js.src, raw: msg, ts: Number.isNaN(ts) ? undefined : ts }
+      : { n: 0, text: msg, level: levelOf(msg), ts: Number.isNaN(ts) ? undefined : ts });
   }
   out.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
   out.forEach((l, i) => { l.n = i + 1; });

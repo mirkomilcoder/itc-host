@@ -16,7 +16,11 @@ import { tiny } from '../tiny';
 const PHUE = ['#6d7bff', '#38bdf8', '#a78bfa', '#5b8cff'];
 const ICON: Record<string, string> = { web: 'globe', worker: 'cpu', static: 'layers', private: 'lock', postgres: 'db', redis: 'db', mysql: 'db' };
 export const svcIcon = (s: Svc) => ICON[s.type] || 'box';
-const dotOf = (s: Proj['status']) => ({ healthy: 'ok', attention: 'err', deploying: 'ac', empty: '' })[s];
+const dotOf = (s: Proj['status']) => ({ healthy: 'ok', attention: 'err', deploying: 'ac', empty: 'off' })[s];
+/** The address a project card opens: its first public web service. */
+export const siteOf = (p: Proj) => p.apps.find((a) => a.url && a.public !== 0)?.url || null;
+/** The newest deploy of the project, when it failed. */
+const failedDeploy = (p: Proj) => { const d = p.apps.map((a) => a.last_deploy).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => b.started - a.started)[0]; return d && d.state === 'failed' ? d : null; };
 
 export function openProj(p: Proj) { if (p.gid) goProject(p.gid); else navigate(p.route); }
 
@@ -33,12 +37,12 @@ export function MiniPreview({ p }: { p: Proj }) {
   return (
     <>
       <svg aria-hidden="true">{envEdges(ss).map(([a, b]) => { const A = by(a), B = by(b); if (!A || !B) return null; const pa = pos(A), pb = pos(B); return <line key={a + b} x1={pa.x + 18} y1={pa.y + 18} x2={pb.x + 18} y2={pb.y + 18} className="mln" />; })}</svg>
-      {ss.map((s) => { const q = pos(s); return <span key={s.id} className={`mn2 ${s.status === 'failed' ? 'bad' : ''}`} style={{ left: q.x, top: q.y }}><Ic n={svcIcon(s)} s={16} /></span>; })}
+      {ss.map((s) => { const q = pos(s); return <span key={s.id} className={`mn2 ${s.status === 'failed' ? 'bad' : ''}`} style={{ left: q.x, top: q.y }} title={s.name}><Ic n={svcIcon(s)} s={16} /><em className="mnl">{s.name}</em></span>; })}
     </>
   );
 }
 
-const online = (p: Proj) => tf('{0}/{1} online', p.online, p.total);
+const online = (p: Proj) => (p.total ? tf('{0}/{1} online', p.online, p.total) : tx('No services yet'));
 
 export const projFilter = tiny({ q: '', sort: 'recent' as 'recent' | 'name' | 'created', view: 'grid' as 'grid' | 'list', fsel: '' });
 
@@ -162,7 +166,8 @@ export default function Projects() {
       <div className="pgrid">
         {list.map((p, i) => (
           <div key={p.id} className="pc2 pc3" role="link" tabIndex={0} onClick={() => openProj(p)} onKeyDown={(e) => e.key === 'Enter' && openProj(p)} style={{ ['--h' as string]: PHUE[i % PHUE.length] }}>
-            <div className="ph"><span className="pav3">{p.name[0].toUpperCase()}</span><span style={{ flex: 1, minWidth: 0 }}><h3>{p.name}</h3><small>{p.last ? tf('Deployed {0}', ago(p.last)) : t('No deploys yet')}</small></span>
+            <div className="ph"><span className="pav3">{p.name[0].toUpperCase()}</span><span style={{ flex: 1, minWidth: 0 }}><h3>{p.name}</h3>{(() => { const fd = failedDeploy(p); return fd ? <small className="pfail"><Ic n="alert" s={12} /> {tf('Last deploy failed {0}', ago(fd.started))}</small> : <small>{p.last ? tf('Deployed {0}', ago(p.last)) : t('No deploys yet')}</small>; })()}</span>
+              {siteOf(p) && <a className="ib sm star" href={siteOf(p)!} target="_blank" rel="noopener noreferrer" aria-label={tx('Open site')} title={`${tx('Open site')}: ${siteOf(p)!.replace(/^https?:\/\//, '')}`} onClick={(e) => e.stopPropagation()}><Ic n="ext" s={15} /></a>}
               <button className="ib sm star" aria-label={tx("Project actions")} onClick={(e) => { e.stopPropagation(); projMenu(e.currentTarget, p, ws.reload); }}><Ic n="more" s={16} /></button></div>
             <div className="pv2"><MiniPreview p={p} /><span className="pst"><i className={dotOf(p.status)} /><em>{p.envs[0]?.name || 'Production'}</em>{online(p)}</span></div>
           </div>

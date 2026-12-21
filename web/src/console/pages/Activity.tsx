@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import type { AuditRow } from '../../api';
 import { useData } from '../../data';
 import { Empty, Ic, useDebounced } from '../kit';
-import { actionText, kindOfAction, type ActKind } from '../activity';
+import { actionText, detailText, kindOfAction, type ActKind } from '../activity';
 import { ago } from '../fmt';
 import { useT, tx } from '../i18n';
 import { getPrefs } from '../store';
@@ -27,7 +27,7 @@ export function ActivityFeed({ rows, filters = true, scope }: { rows: AuditRow[]
     day = d;
     items.push(
       <div key={a.id} className={`tev ${tone}`}><span className="tdot"><Ic n={a.ok ? k[0] : 'alert'} s={15} /></span>
-        <div className="tcard"><div className="tmain"><div className="ttxt">{actionText(a)}{a.target && !scope && <> <span className="tproj">{a.target.replace(/^apps\//, '')}</span></>}</div>{a.detail && <div className="tsub">{a.detail}</div>}</div>
+        <div className="tcard"><div className="tmain"><div className="ttxt">{actionText(a)}{a.target && !scope && <> <span className="tproj">{a.target.replace(/^apps\//, '')}</span></>}</div>{a.detail && <div className="tsub" title={a.detail.length > 60 ? a.detail : undefined}>{detailText(a.detail)}</div>}</div>
           <div className="tmeta"><span>{a.login}</span><span className="dim" title={new Date(a.ts * 1000).toLocaleString()}>{ago(a.ts)}</span></div></div></div>,
     );
   }

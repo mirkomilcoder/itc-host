@@ -55,7 +55,8 @@ export default function Overview() {
           <h1>{greet()}, {(me.name || me.login).split(' ')[0]}</h1>
           <p>{s ? <><b className="mono">{s.hostname}</b> · {s.os} · {uptimeUz(s.uptime)} dan beri ishlayapti</> : 'Platforma holati bir qarashda'}</p>
           <div className="pills">
-            {s && (warns.length ? <Pill tone={warns.some((c) => c.severity === 'crit') ? 'err' : 'warn'}>{warns.length} ta ogohlantirish</Pill> : <Pill tone="ok"><i className="live" style={{ width: 7, height: 7 }} />Hamma tizimlar ishlayapti</Pill>)}
+            {s && (warns.length ? <Pill tone={warns.some((c) => c.severity === 'crit') ? 'err' : 'warn'}>{warns.length} ta ogohlantirish</Pill> : <Pill tone="ok"><i className="live" style={{ width: 7, height: 7 }} />Server tizimlari ishlayapti</Pill>)}
+            {failed.length > 0 && <Pill tone="err">{failed.length} ta servis ishlamayapti</Pill>}
             {s && <Pill tone={s.tailscale_ip ? 'ok' : 'warn'}>Tailscale {s.tailscale_ip ? 'ulangan' : "yo'q"}</Pill>}
             {sec.data && <Pill tone="ac">{sec.data.sessions} ta faol sessiya</Pill>}
           </div>
@@ -99,8 +100,8 @@ export default function Overview() {
       <div className="agrid">
         {sec.data && can('projects') && <RamTop top={top} max={topMax} loading={!apps.data} />}
         {can('developers') && (
-          <Card title={`Hozir onlayn · ${online.length}`} i="users" action={<button className="btn ghost sm" onClick={() => navigate('/admin/developers')}>Dasturchilar</button>}>
-            {!devs.data ? <Skel n={2} /> : online.length === 0 ? <Blank i="users" t="Hozir hech kim onlayn emas" /> : online.slice(0, 6).map((d) => (
+          <Card title={`Onlayn dasturchilar · ${online.length}`} i="users" action={<button className="btn ghost sm" onClick={() => navigate('/admin/developers')}>Dasturchilar</button>}>
+            {!devs.data ? <Skel n={2} /> : online.length === 0 ? <Blank i="users" t="Hozir hech bir dasturchi onlayn emas" /> : online.slice(0, 6).map((d) => (
               <div key={d.gh_id} className="arow"><Av u={{ login: d.login, avatar: d.avatar }} sz={28} /><span className="m"><b>@{d.login}</b><small>{Object.keys(d.projects).length} loyiha</small></span><i className="live" style={{ width: 8, height: 8 }} /></div>))}
           </Card>
         )}

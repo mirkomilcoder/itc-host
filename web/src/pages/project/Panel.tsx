@@ -108,12 +108,12 @@ export function PanelMetrics({ c }: { c: ProjectCtx }) {
       <div className="svp-metric">
         <span>CPU</span><b className="mono">{cpu?.toFixed(1) ?? '—'}%</b>
         <small>reja: {c.app.cpus} yadro</small>
-        <Sparkline values={hist.cpu.length > 1 ? hist.cpu : [0, cpu ?? 0]} w={320} h={56} color="#7C5CFF" />
+        <Sparkline values={hist.cpu.length > 1 ? hist.cpu : [cpu ?? 0, cpu ?? 0]} w={320} h={56} color="#7C5CFF" />
       </div>
       <div className="svp-metric">
         <span>RAM</span><b className="mono">{mem != null ? `${mem < 10 ? mem.toFixed(1) : Math.round(mem)} MB` : '—'}</b>
         <small>chegara: {memText(c.app.mem_mb)}{mem != null ? ` · ${Math.round((mem / c.app.mem_mb) * 100)}%` : ''}</small>
-        <Sparkline values={hist.mem.length > 1 ? hist.mem : [0, mem ?? 0]} w={320} h={56} color="#3B82F6" />
+        <Sparkline values={hist.mem.length > 1 ? hist.mem : [mem ?? 0, mem ?? 0]} w={320} h={56} color="#3B82F6" />
       </div>
       <p className="hint" style={{ margin: 0 }}>Reja: <b>{plan ? plan.name : 'maxsus'}</b> ({memText(c.app.mem_mb)} · {c.app.cpus} CPU). Grafik panel ochiq turganda har 5 soniyada yangilanadi.</p>
     </div>

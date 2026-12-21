@@ -4,6 +4,7 @@ import type { Level, LogLine, Section } from './deploy';
 import { useCopy } from '../../ui';
 
 type Filter = 'all' | 'error' | 'warn';
+const LVL: Partial<Record<Level, string>> = { error: 'ERROR', warn: 'WARN', info: 'INFO', debug: 'DEBUG' };
 const FILTERS: [Filter, string][] = [['all', 'Hammasi'], ['error', 'Xatolar'], ['warn', 'Ogohlantirish']];
 const keep = (f: Filter, l: Level) => f === 'all' || (f === 'error' ? l === 'error' : l === 'error' || l === 'warn');
 
@@ -44,7 +45,7 @@ export default function LogViewer({ lines, sections, live, loading, empty = "Log
   const box = useRef<HTMLDivElement>(null);
   const ql = q.trim().toLowerCase();
 
-  const shown = useMemo(() => lines.filter((l) => keep(filter, l.level) && (!ql || l.text.toLowerCase().includes(ql))), [lines, filter, ql]);
+  const shown = useMemo(() => lines.filter((l) => keep(filter, l.level) && (!ql || l.text.toLowerCase().includes(ql) || (l.src || '').toLowerCase().includes(ql))), [lines, filter, ql]);
   const counts = useMemo(() => ({ error: lines.filter((l) => l.level === 'error').length, warn: lines.filter((l) => l.level === 'warn').length }), [lines]);
 
   useEffect(() => {
@@ -58,7 +59,7 @@ export default function LogViewer({ lines, sections, live, loading, empty = "Log
     if (atEnd !== follow) setFollow(atEnd);
   };
   const toEnd = () => { setFollow(true); if (box.current) box.current.scrollTop = box.current.scrollHeight; };
-  const asText = () => shown.map((l) => (l.ts && showTs ? `${new Date(l.ts).toISOString()} ` : '') + l.text).join('\n');
+  const asText = () => shown.map((l) => (l.ts && showTs ? `${new Date(l.ts).toISOString()} ` : '') + (l.raw ?? l.text)).join('\n');
 
   function download() {
     const url = URL.createObjectURL(new Blob([asText() + '\n'], { type: 'text/plain' }));
@@ -107,7 +108,11 @@ export default function LogViewer({ lines, sections, live, loading, empty = "Log
               <div className={`logv-line lv-${l.level}`}>
                 <span className="logv-n">{l.n}</span>
                 {hasTs && showTs && <span className="logv-ts">{l.ts ? fmtTs(l.ts) : ''}</span>}
-                <span className="logv-msg">{highlight(l.text, ql)}</span>
+                <span className="logv-msg">
+                  {l.raw !== undefined && <span className={`logv-lvl ${l.level}`}>{LVL[l.level] || l.level}</span>}
+                  {l.src && <span className="logv-src">{l.src}</span>}
+                  {highlight(l.text, ql)}
+                </span>
               </div>
             </Fragment>
           );

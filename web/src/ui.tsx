@@ -269,8 +269,17 @@ export function AreaChart({ series, height = 240, max, unit = '%', color = '#8B5
 export function Sparkline({ values, w = 96, h = 36, color = '#7C4DFF' }: { values: number[]; w?: number; h?: number; color?: string }) {
   if (values.length < 2) return <svg width={w} height={h} aria-hidden="true" />;
   const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
-  const pts: Pt[] = values.map((v, i) => [(w * i) / (values.length - 1), 3 + (h - 6) * (1 - (v - lo) / span)]);
-  return <svg width={w} height={h} aria-hidden="true"><path d={smoothPath(pts)} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" /></svg>;
+  // a flat series sits in the middle, not on the floor, so "nothing changed" doesn't read as "zero"
+  const y = (v: number) => (hi === lo ? h / 2 : 3 + (h - 6) * (1 - (v - lo) / span));
+  const pts: Pt[] = values.map((v, i) => [(w * i) / (values.length - 1), y(v)]);
+  const line = smoothPath(pts);
+  // the viewBox lets CSS stretch the line to the card's full width without thickening it
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      <path d={`${line} L${w},${h} L0,${h} Z`} fill={color} opacity="0.1" />
+      <path d={line} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
 }
 
 export function Ring({ value, size = 104, stroke = 10, color = '#8B5CF6', label }: { value: number | null; size?: number; stroke?: number; color?: string; label?: string }) {

@@ -7,6 +7,7 @@ import { RU_SOCIAL, UZ_SOCIAL } from './i18n.social';
 import { RU_UI, UZ_UI } from './i18n.ui';
 import { RU_PROJECT, UZ_PROJECT } from './i18n.project';
 import { RU_METRICS, UZ_METRICS } from './i18n.metrics';
+import { RU_REFINE, UZ_REFINE } from './i18n.refine';
 
 const UZ: Record<string, string> = {
   Projects: 'Loyihalar', Templates: 'Shablonlar', Activity: 'Faoliyat', Usage: 'Resurslar', People: 'Odamlar', Databases: 'Ma’lumotlar bazalari',
@@ -43,7 +44,7 @@ const RU: Record<string, string> = {
   Members: 'Участники', Logs: 'Логи', Settings: 'Настройки', Observability: 'Наблюдаемость', Architecture: 'Архитектура', Variables: 'Переменные',
   Deployments: 'Деплои', Metrics: 'Метрики', Console: 'Консоль', 'Ask your administrator': 'Обратитесь к администратору',
 };
-const DICT: Record<Lang, Record<string, string>> = { en: {}, uz: { ...UZ_PROJECT, ...UZ_UI, ...UZ_SOCIAL, ...UZ_METRICS, ...UZ }, ru: { ...RU_PROJECT, ...RU_UI, ...RU_SOCIAL, ...RU_METRICS, ...RU } };
+const DICT: Record<Lang, Record<string, string>> = { en: {}, uz: { ...UZ_REFINE, ...UZ_PROJECT, ...UZ_UI, ...UZ_SOCIAL, ...UZ_METRICS, ...UZ }, ru: { ...RU_REFINE, ...RU_PROJECT, ...RU_UI, ...RU_SOCIAL, ...RU_METRICS, ...RU } };
 
 export const translate = (lang: Lang, s: string) => DICT[lang][s] ?? s;
 /** For code outside components (modals, menus, toasts): translates with the language chosen right now. */
