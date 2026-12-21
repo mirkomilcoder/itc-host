@@ -3411,19 +3411,22 @@ async def social_ws(req: web.Request) -> web.WebSocketResponse:
 # ---------------------------------------------------------------- live deploy feed, challenges, invites
 
 def _feed_view(app: web.Application, item: dict, viewer: int) -> dict:
-    """A feed line as one person may see it: the name of a secret project or service only for its own people."""
-    g = app[K_GROUPS]
-    public = False
+    """Show project/service names in the feed only to the author and people with project access."""
+    groups = app[K_GROUPS]
     if item["kind"] == "project":
-        p = next((x for x in g.all() if x["name"] == item["target"] and x.get("created_by") == item["gh_id"]), None)
-        public = bool(p) and p.get("visibility") == "public"
+        project = next((x for x in groups.all()
+                        if x["name"] == item["target"] and x.get("created_by") == item["gh_id"]), None)
     else:
-        eid = g.db_env(item["target"]) if item["kind"] == "database" else g.app_env(item["target"])
-        env = g.env(eid) if eid else None
-        p = g.get(env[0]) if env else None
-        public = bool(p) and p.get("visibility") == "public"
+        eid = groups.db_env(item["target"]) if item["kind"] == "database" else groups.app_env(item["target"])
+        env = groups.env(eid) if eid else None
+        project = groups.get(env[0]) if env else None
     mine = item["gh_id"] == viewer or item["target"] in app[K_PEOPLE].projects_of(viewer)
-    return {**item, "public": public, "target": item["target"] if public or mine else "", "project": p["name"] if p and (public or mine) else None}
+    return {
+        **item,
+        "public": False,
+        "target": item["target"] if mine else "",
+        "project": project["name"] if project and mine else None,
+    }
 
 
 def _feed_push(app: web.Application, item: dict | None) -> None:
