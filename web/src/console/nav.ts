@@ -1,14 +1,14 @@
 /** Console routes. Everything else (admin tools, terminal, service pages …) is rendered by the classic shell. */
 import { navigate, usePath } from '../ui';
 
-export type View = 'projects' | 'templates' | 'activity' | 'usage' | 'metrics' | 'databases' | 'volumes' | 'domains' | 'crons' | 'account' | 'project' | 'chat' | 'user';
+export type View = 'projects' | 'templates' | 'guide' | 'activity' | 'usage' | 'metrics' | 'databases' | 'volumes' | 'domains' | 'crons' | 'account' | 'project' | 'chat' | 'user';
 export interface Route { view: View; gid?: number; ptab?: string; sid?: string; tab?: string; login?: string; app?: string }
 
 const DASH: Record<string, View> = {
-  '/': 'projects', '/projects': 'projects', '/templates': 'templates', '/activity': 'activity', '/usage': 'usage', '/metrics': 'metrics', '/team': 'metrics',
+  '/': 'projects', '/projects': 'projects', '/templates': 'templates', '/guide': 'guide', '/activity': 'activity', '/usage': 'usage', '/metrics': 'metrics', '/team': 'metrics',
   '/databases': 'databases', '/volumes': 'volumes', '/domains': 'domains', '/cron': 'crons', '/chat': 'chat',
 };
-export const PATH_OF: Record<string, string> = { projects: '/', templates: '/templates', activity: '/activity', usage: '/usage', metrics: '/metrics', databases: '/databases', volumes: '/volumes', domains: '/domains', crons: '/cron', account: '/profile', chat: '/chat' };
+export const PATH_OF: Record<string, string> = { projects: '/', templates: '/templates', guide: '/guide', activity: '/activity', usage: '/usage', metrics: '/metrics', databases: '/databases', volumes: '/volumes', domains: '/domains', crons: '/cron', account: '/profile', chat: '/chat' };
 
 /** null = not a console page (classic shell renders it). */
 export function parseRoute(path: string): Route | null {
