@@ -2714,7 +2714,6 @@ async def project_rename(req: web.Request) -> web.Response:
 async def project_delete(req: web.Request) -> web.Response:
     p = _project(req, manage=True)
     req.app[K_GROUPS].delete(p["id"])
-    req.app[K_SOCIAL].forget_project(p["id"])
     audit(req, "project.delete", p["name"])
     return web.json_response({"ok": True})
 
