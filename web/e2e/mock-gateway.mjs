@@ -35,9 +35,9 @@ const dbs = [
   { name: 'movzen-redis', kind: 'redis', image: 'redis:7', mem_mb: 128, created_by: 'mirkomilcoder', created_at: NOW() - 60 * D, attached: ['movzenbot'], state: 'running', host: 'movzen-redis', port: 6379, my_role: 'owner', locked: false },
 ];
 let projects = [
-  { id: 1, name: 'milano-kafe', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 95 * D, can_manage: true, visibility: 'public', description: 'Kafe sayti va bot', envs: [{ id: 11, name: 'production', created_at: NOW(), apps: ['milano-web', 'celery-worker'], dbs: ['milano-pg', 'milano-redis'] }, { id: 12, name: 'staging', created_at: NOW(), apps: [], dbs: [] }] },
+  { id: 1, name: 'milano-kafe', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 95 * D, can_manage: true, envs: [{ id: 11, name: 'production', created_at: NOW(), apps: ['milano-web', 'celery-worker'], dbs: ['milano-pg', 'milano-redis'] }, { id: 12, name: 'staging', created_at: NOW(), apps: [], dbs: [] }] },
   { id: 2, name: 'movzenbot', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 60 * D, can_manage: true, envs: [{ id: 21, name: 'production', created_at: NOW(), apps: ['movzenbot'], dbs: ['movzen-redis'] }] },
-  { id: 3, name: 'itc-docs', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 30 * D, can_manage: true, visibility: 'public', envs: [{ id: 31, name: 'production', created_at: NOW(), apps: ['itc-docs'], dbs: [] }] },
+  { id: 3, name: 'itc-docs', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 30 * D, can_manage: true, envs: [{ id: 31, name: 'production', created_at: NOW(), apps: ['itc-docs'], dbs: [] }] },
   { id: 4, name: 'jelair', created_by: 1, created_login: 'mirkomilcoder', created_at: NOW() - 20 * D, can_manage: true, envs: [{ id: 41, name: 'production', created_at: NOW(), apps: ['jelair-site'], dbs: [] }] },
 ];
 const audit = [
