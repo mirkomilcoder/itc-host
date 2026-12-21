@@ -161,7 +161,7 @@ export default function ProjectGroup({ id }: { id: string }) {
         <Rail items={RAIL} on={view} onPick={setView} me={me} />
         <main className={`pmain${view === 'canvas' ? '' : ' scrolly'}`}>
           {g.error && !p ? (
-            <div className="pv-pad"><ErrorBox error={g.error === 'project' ? 'Loyiha topilmadi' : g.error} onRetry={g.reload} /><button className="btn" onClick={() => navigate('/')}>Loyihalarga qaytish</button></div>
+            <div className="pv-pad pv-missing"><ErrorBox error={g.error === 'project' ? "Loyiha topilmadi: u o'chirilgan yoki sizga ochilmagan bo'lishi mumkin" : g.error} onRetry={g.error === 'project' ? undefined : g.reload} /><button className="btn pri" onClick={() => navigate('/')}>Loyihalarga qaytish</button></div>
           ) : !p || !env ? <div className="pv-pad"><Card><SkelRows n={3} /></Card></div>
             : view !== 'canvas' ? (
               <div className={`cx cx-in${theme === 'light' ? ' light' : ''}`}>

@@ -1,0 +1,40 @@
+/* Panel polish (Dec 2026): smaller fixes found by walking every page on a laptop screen. */
+
+/* project cards: each node in the mini preview carries its name; an empty project is grey, not green */
+.cx .pv2 .mn2 .mnl{position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal;font-size:10.5px;line-height:1.2;color:var(--tx3);pointer-events:none}
+.cx .pc2:hover .pv2 .mn2 .mnl{color:var(--tx2)}
+.cx .pv2 .pst i.off{background:var(--tx3)}
+.cx .pc3 .ph small.pfail{display:flex;align-items:center;gap:4px;color:var(--err)}
+.cx .pc3 .ph a.ib{display:grid;place-items:center;color:var(--tx3)}
+.cx .pc3 .ph a.ib:hover{color:var(--ac2)}
+
+/* service settings: the repository field takes the full row instead of a narrow box that cuts the address */
+.prow-ctl > .src-repo{display:flex;align-items:center;gap:8px;width:100%;max-width:380px;color:var(--dim)}
+.prow-ctl > .src-repo .input{flex:1;min-width:0}
+/* in the side panel the label and its help read better above the field than squeezed beside it */
+@container (max-width: 640px){.prow{grid-template-columns:minmax(0,1fr);gap:8px}.prow-ctl{justify-content:flex-start}.prow-ctl > .input,.prow-ctl > .src-repo{max-width:none}}
+
+/* logs: structured (JSON) lines show their level and logger as small tags in front of the message */
+.logv-lvl{display:inline-block;min-width:44px;margin-right:8px;padding:0 5px;border-radius:4px;font-size:10.5px;font-weight:700;letter-spacing:.02em;text-align:center;vertical-align:1px;background:var(--hover);color:var(--code-dim)}
+.logv-lvl.error{background:rgba(239,68,68,.16);color:#FCA5A5}
+.logv-lvl.warn{background:rgba(245,158,11,.16);color:#FCD38D}
+.logv-lvl.info{background:rgba(59,130,246,.14);color:#9DB8FF}
+.logv-src{margin-right:8px;color:var(--code-dim)}
+.lv-info .logv-msg .logv-src,.lv-error .logv-msg .logv-src,.lv-warn .logv-msg .logv-src{color:var(--code-dim)}
+
+/* service metrics: the sparkline fills the card */
+.svp-metric > svg{height:56px;display:block}
+
+/* project not found: one clear way back */
+.pv-missing{display:grid;gap:12px;max-width:640px}
+.pv-missing .btn{justify-self:start}
+
+/* short laptop screens (≤ 780px tall): the side menu fits without scrolling to reach the admin panel */
+@media (min-width:901px) and (max-height:780px){
+  .cx .dside .dws{padding:8px 14px 10px}
+  .cx .dside .dsec{padding:6px 10px}
+  .cx .dside .dn{height:34px}
+  .cx .dside .dind{height:34px}
+  .cx .dside .dadm{height:38px}
+  .cx .dside .dfoot{padding:8px 14px}
+}

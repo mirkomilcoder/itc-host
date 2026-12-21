@@ -81,7 +81,10 @@ export default function Metrics() {
   const r = useRoute();
   const u = useSession().user;
   const ws = useWorkspace();
-  const apps = useMemo(() => [...ws.apps].sort((a, b) => a.name.localeCompare(b.name)), [ws.apps]);
+  // my own sites first (staff also see everyone else's, further down); a bot has no visitors to count
+  const isMine = (a: (typeof ws.apps)[number]) => a.mine !== false && (a.my_role ?? 'owner') !== 'view';
+  const apps = useMemo(() => [...ws.apps].sort((a, b) => Number(!isMine(a)) - Number(!isMine(b)) || Number(!a.url) - Number(!b.url) || a.name.localeCompare(b.name)), [ws.apps]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mineApps = apps.filter(isMine), otherApps = apps.filter((a) => !isMine(a));
   const [range, setRange] = useState<Range>(() => { try { return (localStorage.getItem('itc.metrics.range') as Range) || '24h'; } catch { return '24h'; } });
   const [group, setGroup] = useState<'total' | 'status' | 'cache'>('total');
   const app = r?.app || '';
@@ -92,7 +95,8 @@ export default function Metrics() {
     if (app || !apps.length) return;
     let last = '';
     try { last = localStorage.getItem(LAST_KEY) || ''; } catch { /* */ }
-    navigate(`/metrics/${apps.some((a) => a.name === last) ? last : apps[0].name}`, true);
+    const pick = mineApps.find((a) => a.name === last) || mineApps.find((a) => a.url) || apps.find((a) => a.name === last) || apps[0];
+    navigate(`/metrics/${pick.name}`, true);
   }, [app, apps]);
   useEffect(() => { if (app) try { localStorage.setItem(LAST_KEY, app); } catch { /* */ } }, [app]);
   useEffect(() => { try { localStorage.setItem('itc.metrics.range', range); } catch { /* */ } }, [range]);
@@ -135,7 +139,10 @@ export default function Metrics() {
           <label className="mx-pick"><Ic n="box" s={15} />
             <select className="sel" value={app} onChange={(e) => go(e.target.value)} aria-label={t('Project')}>
               {!app && <option value="">…</option>}
-              {apps.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
+              {otherApps.length && mineApps.length ? <>
+                <optgroup label={t('My projects')}>{mineApps.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}</optgroup>
+                <optgroup label={t('Other developers')}>{otherApps.map((a) => <option key={a.name} value={a.name}>{a.name}{a.owner?.login ? ` · @${a.owner.login}` : ''}</option>)}</optgroup>
+              </> : apps.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
             </select></label>
           <Seg<Range> label={t('Time range')} val={range} onChange={setRange} opts={RANGES.map(([k, l]) => [k, SHORT[k], t(l)])} />
           <button className="btn" onClick={() => d.reload()} disabled={d.loading} aria-label={t('Refresh')}><Ic n="restart" s={14} className={d.loading ? 'mx-rot' : ''} /></button>
@@ -157,7 +164,7 @@ export default function Metrics() {
           <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}><span className="mx-err-i"><Ic n="alert" s={18} /></span>
             <div><b>{t('Analytics could not be loaded')}</b><p className="mut sm" style={{ marginTop: 4 }}>{d.error}</p>
               {u.role === 'admin' && <p className="dim sm" style={{ marginTop: 8 }}>{t('The Cloudflare token needs the permission Zone · Analytics · Read (all zones). Add it in Cloudflare → API Tokens, then refresh.')}</p>}</div></div>
-          <HelpButton app={app} topic="metrics" hint={t('An admin will turn on analytics for your project.')} />
+          {u.role !== 'admin' && <HelpButton app={app} topic="metrics" hint={t('An admin will turn on analytics for your project.')} />}
         </div>
       ) : !m || !tot ? (
         <div className="mx-skel"><div className="skl" style={{ height: 112 }} /><div className="skl" style={{ height: 290 }} /></div>

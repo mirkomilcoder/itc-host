@@ -15,12 +15,12 @@ const mbOf = (s?: string) => { const m = /^([\d.]+)\s*(KiB|MiB|GiB|B)/i.exec(s |
 interface Server { metrics: { cpu?: number; cores?: number; mem_total?: number; mem_used?: number; disk?: number; disk_total?: number; disk_used?: number } }
 interface History { series: Record<string, [number, number][]> }
 
-function Ring({ v, m, i }: { v: number; m: number; i: number }) {
+function Ring({ v, m, i, wait }: { v: number; m: number; i: number; wait?: boolean }) {
   const r = 34, c = 2 * Math.PI * r, q = m > 0 ? Math.min(1, v / m) : 0;
   return (
     <svg className="ug" viewBox="0 0 84 84" aria-hidden="true"><defs><linearGradient id={`ug${i}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#22d3ee" /><stop offset=".55" stopColor="#5f6cf5" /><stop offset="1" stopColor="#a78bfa" /></linearGradient></defs>
       <circle cx="42" cy="42" r={r} className="ug-t" /><circle cx="42" cy="42" r={r} className="ug-v" stroke={`url(#ug${i})`} strokeDasharray={c} strokeDashoffset={c} style={{ ['--to' as string]: c * (1 - q) }} />
-      <text x="42" y="47" textAnchor="middle">{m > 0 ? Math.round(q * 100) + '%' : '∞'}</text></svg>
+      <text x="42" y="47" textAnchor="middle">{wait ? '' : m > 0 ? Math.round(q * 100) + '%' : '∞'}</text></svg>
   );
 }
 
@@ -47,6 +47,9 @@ export default function Usage() {
     ['Disk', 'disk', diskGb, staff ? (m.disk_total || 0) / GB : lim?.disk_gb || (us.data?.limit || 0) / GB, (v) => v.toFixed(1), 'GB'],
     ['Projects', 'box', staff ? ws.projects.length : us.data?.projects_owned ?? ws.projects.length, staff ? 0 : us.data?.projects_max || 0, (v) => String(Math.round(v)), ''],
   ];
+  // until the numbers arrive the cards say "—", never a made-up 0
+  const ready = staff ? !!(srv.data && m.mem_total) : !!us.data || !!srv.data;
+  const why = srv.error || us.error ? 'Could not load' : srv.data ? 'No data from the server yet' : 'Loading…';
   const series = (k: string) => (hist.data?.series[k] || []).map(([, v]) => v);
   const share = ws.projects.map((p, k) => ({ p, c: COL[k % 6], m: p.apps.reduce((a, x) => a + mbOf(x.stats?.mem), 0) })).sort((a, b) => b.m - a.m);
   const tot = share.reduce((a, s) => a + s.m, 0) || 1;
@@ -60,7 +63,7 @@ export default function Usage() {
       <div className="ucards">{cards.map(([l, i, v, mx, f, unit], k) => (
         <div key={l} className="uc"><div className="row" style={{ gap: 8, color: 'var(--tx2)' }}><Ic n={i} s={17} /><span>{t(l)}</span></div>
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-            <div><div className="uv">{f(v)}<small> {unit}</small></div><div className="dim sm">{mx > 0 ? `${t('of')} ${f(mx)} ${unit}` : t('No limit')}</div></div><Ring v={v} m={mx} i={k} /></div></div>))}
+            <div><div className="uv">{ready || l === 'Projects' ? <>{f(v)}<small> {unit}</small></> : '—'}</div><div className="dim sm">{!ready && l !== 'Projects' ? t(why) : mx > 0 ? `${t('of')} ${f(mx)} ${unit}` : t('No limit')}</div></div><Ring v={v} m={mx} i={k} wait={!ready && l !== 'Projects'} /></div></div>))}
       </div>
       {mon && (
         <div className="mgrid" style={{ marginTop: 14 }}>

@@ -48,11 +48,23 @@ function ListState({ a }: { a: App }) {
 }
 
 /** Where the cards go when nobody placed them yet: services row by row, a database under the first service
- *  that uses it, never on top of a card that is already there. */
-function layout(nodes: Node[], pos: Pos): Pos {
+ *  that uses it, never on top of a card that is already there.
+ *  A saved spot is kept unless another card already stands there (an old drop, or a card added later):
+ *  then the card moves to the nearest free spot, so no service ever hides behind a database.
+ *  `first` (the card just dragged) keeps its spot; services come before databases; `loose` keeps overlaps
+ *  while a card is being dragged, so the others don't jump around under the pointer. */
+function layout(nodes: Node[], pos: Pos, first: string | null = null, loose = false): Pos {
   const out: Pos = {};
   const taken: [number, number][] = [];
-  for (const n of nodes) if (pos[n.id]) { out[n.id] = pos[n.id]; taken.push(pos[n.id]); }
+  const rank = (n: Node) => (n.id === first ? 0 : n.kind === 'app' ? 1 : n.kind === 'db' ? 2 : 3);
+  const order = [...nodes].sort((a, b) => rank(a) - rank(b));
+  const bumped: Node[] = [];
+  for (const n of order) {
+    const p = pos[n.id];
+    if (!p) continue;
+    if (!loose && taken.some((t) => hits(t, p))) { bumped.push(n); continue; }
+    out[n.id] = p; taken.push(p);
+  }
   const free = (want: [number, number]): [number, number] => {
     const [x0, y0] = want;
     for (let r = 0; r < 60; r++) {
@@ -66,6 +78,7 @@ function layout(nodes: Node[], pos: Pos): Pos {
     return [x0, y0 + taken.length * (H + GAP_Y)];
   };
   const put = (id: string, want: [number, number]) => { const p = free(want); out[id] = p; taken.push(p); };
+  for (const n of bumped) put(n.id, pos[n.id]);
   for (const n of nodes) if (n.kind === 'app' && !out[n.id]) put(n.id, [0, 0]);
   // wired databases first, so each gets the spot under its service
   const dbs = nodes.filter((n) => n.kind === 'db').sort((a, b) => Number(!(a.kind === 'db' && a.db.attached.length)) - Number(!(b.kind === 'db' && b.db.attached.length)));
@@ -144,11 +157,12 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
   const [ctx, setCtx] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [hist, setHist] = useState<{ u: Pos[]; r: Pos[] }>({ u: [], r: [] });
   const drag = useRef<{ id: string | null; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
+  const lastDrag = useRef<string | null>(null); // the card dropped last keeps its spot when others overlap it
   const board = useRef<HTMLDivElement>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
 
-  useEffect(() => { setPos(store(key)); setOpen(null); setHist({ u: [], r: [] }); }, [key]);
+  useEffect(() => { setPos(store(key)); setOpen(null); setHist({ u: [], r: [] }); lastDrag.current = null; }, [key]);
   /** Remember the board before a change, so Ctrl Z can put it back. */
   const snap = (before: Pos) => setHist((h) => ({ u: [...h.u.slice(-49), before], r: [] }));
   const apply = (p: Pos) => { setAnim(true); setPos(p); save(key, p); window.setTimeout(() => setAnim(false), 460); };
@@ -171,7 +185,8 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
     ...apps.flatMap((a) => (sqlite[a.name] || []).map((f) => ({ id: `sq:${a.name}:${f.path}`, kind: 'sqlite' as const, app: a.name, file: f }))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [apps, dbs.data, dbNames.join(), sqlite]);
-  const byId = useMemo(() => layout(nodes, pos), [nodes, pos]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const byId = useMemo(() => layout(nodes, pos, lastDrag.current, !!drag.current?.moved), [nodes, pos]);
   const edges = nodes.flatMap((n) => (n.kind === 'db' ? n.db.attached.filter((a) => names.includes(a)).map((a) => [a, n.id] as const)
     : n.kind === 'sqlite' ? [[n.app, n.id] as const] : []));
 
@@ -275,7 +290,12 @@ export default function ProjectCanvas({ pid, envId, apps, dbNames, onAdd, select
     const d = drag.current;
     drag.current = null;
     if (!d) return;
-    if (d.id && d.moved) { snap({ ...byId, [d.id]: [d.ox, d.oy] }); setPos((p) => { save(key, { ...byId, ...p }); return { ...byId, ...p }; }); }
+    if (d.id && d.moved) {
+      lastDrag.current = d.id;
+      snap({ ...byId, [d.id]: [d.ox, d.oy] });
+      // dropped on another card: the other one steps aside, and the board is saved without overlaps
+      setPos((p) => { const next = layout(nodes, { ...byId, ...p }, d.id); save(key, next); return next; });
+    }
     else if (d.id) pick(d.id);
   }
   const closeDb = () => { setClosing(true); window.setTimeout(() => { setClosing(false); setOpen(null); }, 180); };
