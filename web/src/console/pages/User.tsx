@@ -1,4 +1,4 @@
-/** /u/<login>: a person's full profile — banner with its rain, avatar, README, contribution graph, public projects. */
+/** /u/<login>: a person's full profile — banner with its rain, avatar, README and contribution graph. */
 import { useEffect, useState } from 'react';
 import { post } from '../../api';
 import { useData } from '../../data';
@@ -13,7 +13,6 @@ import { Heatmap } from '../social/Heatmap';
 import { Markdown } from '../social/Markdown';
 import { putCards, useLive } from '../social/live';
 import { ROLE_LABEL } from '../social/ProfileCard';
-import { ProjectCard } from '../social/ProjectCard';
 import type { UserPage } from '../social/types';
 
 function Stat({ i, n, l, tone }: { i: string; n: number | string; l: string; tone?: string }) {
@@ -64,10 +63,6 @@ export default function User() {
             {d.data.me && <button className="btn ghost sm" disabled={syncing} onClick={sync}><Ic n="github" s={13} /> {syncing ? t('Syncing…') : t('Sync GitHub commits')}</button>}</div>
             <Heatmap days={d.data.days} t={t} lang={lang} />
             <div className="ukinds">{([['commit', 'commit', 'Commits'], ['rocket', 'deploy', 'Deploys'], ['layers', 'project', 'Projects'], ['box', 'service', 'Services'], ['db', 'database', 'Databases']] as const).map(([i, k, l]) => <span key={k}><Ic n={i} s={14} /> <b>{tot[k] || 0}</b> {t(l)}</span>)}</div>
-          </section>
-          <section className="ucard plain"><div className="uch"><Ic n="globe" s={16} /><b>{t('Public projects')}</b><span className="dim">{d.data.projects.length}</span></div>
-            {d.data.projects.length ? <div className="pubgrid">{d.data.projects.map((p) => <ProjectCard key={p.id} p={p} onChange={d.reload} hideOwner />)}</div>
-              : <div className="card"><Empty i="lock" t={t('No public projects')} p={d.data.me ? t('Projects are secret until you make them public from the project menu.') : t('Their projects are private.')} /></div>}
           </section>
         </div>
         <aside className="ucol side">
