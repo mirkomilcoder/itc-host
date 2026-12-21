@@ -85,12 +85,6 @@ export const UZ_UI: Record<string, string> = {
   // projects
   "Renamed to **{0}**": "Yangi nomi: **{0}**",
   "Could not rename": "Nomini o‘zgartirib bo‘lmadi",
-  "Could not change visibility": "Ko‘rinishini o‘zgartirib bo‘lmadi",
-  "**{0}** is public: everyone can see it on your profile": "**{0}** ochiq: profilingizda hamma ko‘radi",
-  "**{0}** is secret again": "**{0}** yana yopiq",
-  "Everyone on this server will see the project name, its description, its services and their public addresses on your profile. Variables, logs, code and database passwords stay private.": "Serverdagi hamma profilingizda loyiha nomi, tavsifi, servislari va ularning ochiq manzillarini ko‘radi. O‘zgaruvchilar, loglar, kod va baza parollari yopiq qoladi.",
-  "Make public": "Ochiq qilish",
-  "**{0}** is only a group: its services keep running and become ungrouped.": "**{0}** faqat guruh: uning servislari ishlashda davom etadi va guruhsiz qoladi.",
   "{0} need a look. Everything else is running.": "{0} ta servisga qarash kerak. Qolganlari ishlayapti.",
   "Everything is running smoothly.": "Hammasi joyida ishlayapti.",
   "Deploy your first service to see it here.": "Bu yerda ko‘rinishi uchun birinchi servisingizni deploy qiling.",
