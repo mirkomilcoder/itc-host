@@ -80,24 +80,18 @@ async def main():
         if gid in PROFILES:
             soc.db.execute("INSERT OR REPLACE INTO social_profile VALUES (?,?,?)", (gid, json.dumps(PROFILES[gid]), int(NOW)))
     soc.set_premium(77, True, 42)
-    projects = [(42, "itc-docs", "ITC-HOST hujjatlari: qanday deploy qilish, domen ulash va bazalar.", ["itc-docs"], []),
-                (77, "milano-kafe", "Toshkentdagi kafe uchun buyurtma sayti va Telegram bot.", ["milano-web", "milano-bot"], ["milano-pg"]),
-                (78, "dilnoza-landing", "Shaxsiy portfolio: animatsiyalar va qorong‘i rejim.", ["dilnoza-landing"], []),
-                (80, "movzenbot", "Kino tavsiya qiluvchi bot.", ["movzenbot"], ["movzen-redis"])]
-    for owner, name, desc, apps, dbs in projects:
+    projects = [(42, "itc-docs", ["itc-docs"], []),
+                (77, "milano-kafe", ["milano-web", "milano-bot"], ["milano-pg"]),
+                (78, "dilnoza-landing", ["dilnoza-landing"], []),
+                (80, "movzenbot", ["movzenbot"], ["movzen-redis"])]
+    for owner, name, apps, dbs in projects:
         login = next(p[1] for p in PEOPLE if p[0] == owner)
-        g = groups.create(name, "production", owner, login, visibility="public")
-        groups.set_description(g["id"] if isinstance(g, dict) else g, desc)
-        pid = g["id"] if isinstance(g, dict) else g
+        pid = groups.create(name, "production", owner, login)
         eid = groups.get(pid)["envs"][0]["id"]
         for a in apps:
             groups.place(a, eid)
         for b in dbs:
             groups.place_db(b, eid)
-    pub = {p["name"]: p["id"] for p in groups.public()}
-    for who_, proj, ago in [(42, "milano-kafe", 2), (78, "milano-kafe", 1), (79, "milano-kafe", 3), (42, "dilnoza-landing", 4),
-                            (77, "dilnoza-landing", 20), (77, "itc-docs", 30), (78, "itc-docs", 40)]:
-        soc.db.execute("INSERT INTO project_stars VALUES (?,?,?)", (pub[proj], who_, int(NOW - ago * D)))
     feed = [(77, "deploy", "milano-web", 6 * 60), (80, "deploy", "movzenbot", 40 * 60), (78, "project", "dilnoza-landing", 3 * 3600),
             (42, "deploy", "itc-docs", 5 * 3600), (79, "database", "xusan-pg", 9 * 3600), (77, "service", "milano-bot", 26 * 3600)]
     for gid, kind, target, ago in reversed(feed):

@@ -11,7 +11,7 @@ const EN: Record<string, string> = {
   'terminal.open': 'Opened the terminal', 'terminal.app': 'Opened a service console',
   login: 'Signed in', 'login.mcp': 'Claude (MCP) signed in', 'login.denied': 'Sign-in refused', 'telegram.link': 'Linked Telegram',
   'github.connect': 'Connected GitHub', 'github.disconnect': 'Disconnected GitHub', 'mcp.oauth_allow': 'Allowed a Claude connection', 'mcp.oauth_revoke': 'Removed a Claude connection',
-  'db.restart': 'Restarted a database', 'project.visibility': 'Changed project visibility', 'help.request': 'Asked an admin for help',
+  'db.restart': 'Restarted a database', 'help.request': 'Asked an admin for help',
   'api.apps': 'Created a service', 'api.databases': 'Created a database', 'api.env': 'Changed variables', 'api.settings': 'Changed service settings',
   'api.hosting': 'Changed hosting settings', 'api.files': 'Edited a file', 'api.domains': 'Changed domains', 'api.delete': 'Deleted a service',
   'api.cancel': 'Stopped a deploy', 'api.restart': 'Restarted a service', 'api.stop': 'Stopped a service', 'api.start': 'Started a service',

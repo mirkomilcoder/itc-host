@@ -26,14 +26,8 @@ export interface Catalog {
   custom_banner: number; banner_max: number; stack: string[]; stack_max: number;
 }
 export interface Me { card: Card; profile: Profile; stats: Stats; days: Days; catalog: Catalog; github: { linked: boolean; synced_at: number | null; ok: boolean | null } }
-export interface PubService { name: string; env: string; type: string | null; url: string | null; state: string | null; deployed: number | null;
-  health: 'up' | 'down' | 'stopped' | null; uptime: number | null }
-export interface PubProject {
-  id: number; name: string; description: string; created_at: number; owner: { gh_id: number; login: string; name: string; avatar: string };
-  services: PubService[]; stars: number; starred: boolean; stars_week: number;
-}
 export interface UserPage {
-  card: Card; bio: string; stats: Stats; days: Days; presence: Presence; joined: number; last_seen: number | null; projects: PubProject[]; me: boolean;
+  card: Card; bio: string; stats: Stats; days: Days; presence: Presence; joined: number; last_seen: number | null; me: boolean;
 }
 export interface Reaction { e: string; ids: number[] }
 export interface Msg { id: number; ch: string; author: number; body: string; reply_to: number | null; ts: number; edited: number | null; deleted: boolean; stars: number[] }

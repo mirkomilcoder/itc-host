@@ -75,7 +75,6 @@ CHALLENGES: tuple[tuple[str, str, str, int], ...] = (
     ("service1", "Launch a new service", "service", 1),
     ("commits20", "Push 20 commits", "commit", 20),
     ("chat10", "Write 10 messages in the chat", "chat", 10),
-    ("stars3", "Star 3 projects of other people", "stars", 3),
     ("night1", "Ship something after midnight", "night", 1),
     ("project1", "Start a new project", "project", 1),
     ("db1", "Create a database", "database", 1),
@@ -178,7 +177,6 @@ class Social:
             " body TEXT NOT NULL, reply_to INTEGER, ts INTEGER NOT NULL, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0);"
             "CREATE INDEX IF NOT EXISTS chat_ch ON chat(ch, id);"
             "CREATE TABLE IF NOT EXISTS chat_reactions (msg INTEGER, gh_id INTEGER, e TEXT, PRIMARY KEY (msg, gh_id, e));"
-            "CREATE TABLE IF NOT EXISTS project_stars (project INTEGER, gh_id INTEGER, ts INTEGER, PRIMARY KEY (project, gh_id));"
             "DROP TABLE IF EXISTS social_premium;"  # Premium used to be given by hand; now it is only earned
             # the audit log is pruned after 180 days; the contribution graph keeps its own daily counts
             "CREATE TABLE IF NOT EXISTS social_days (gh_id INTEGER, day TEXT, kind TEXT, n INTEGER,"
@@ -366,9 +364,6 @@ class Social:
         if measure == "chat":
             return self.db.execute("SELECT COUNT(*) FROM chat WHERE gh_id=? AND deleted=0 AND ts>=?",
                                    (gh_id, int(start))).fetchone()[0]
-        if measure == "stars":
-            return self.db.execute("SELECT COUNT(*) FROM project_stars WHERE gh_id=? AND ts>=?",
-                                   (gh_id, int(start))).fetchone()[0]
         if measure == "night":
             return self.db.execute("SELECT COUNT(*) FROM social_feed WHERE gh_id=? AND ts>=? AND kind IN ('deploy','service')"
                                    " AND CAST(strftime('%H', ts, 'unixepoch', 'localtime') AS INTEGER) < 5",
@@ -402,12 +397,6 @@ class Social:
                 xp += sum(XP.get(k, 0) * n for k, n in kinds.items()) + (XP_ACTIVE_DAY if sum(kinds.values()) else 0)
         n = self.db.execute("SELECT COUNT(*) FROM social_challenges WHERE gh_id=? AND week=?", (gh_id, week)).fetchone()[0]
         return xp + n * XP_CHALLENGE
-
-    def project_of_week(self) -> int | None:
-        """The public project with the most stars given in the last 7 days (ties: older stars, then lower id)."""
-        r = self.db.execute("SELECT project, COUNT(*) c FROM project_stars WHERE ts>=? GROUP BY project"
-                            " ORDER BY c DESC, project LIMIT 1", (int(self.now()) - 7 * 86400,)).fetchone()
-        return r[0] if r else None
 
     def set_commits(self, gh_id: int, per_day: dict[str, int], since: str) -> None:
         """GitHub's answer replaces what we had from `since` on (a deleted repo drops its commits too)."""
@@ -554,27 +543,6 @@ class Social:
                                    (ch, before if before is not None else 2**62, limit))
             out = [dict(zip(cols.split(", "), r)) for r in rows][::-1]
         return out
-
-    # ---- stars on public projects
-
-    def star(self, pid: int, gh_id: int) -> bool:
-        if self.db.execute("DELETE FROM project_stars WHERE project=? AND gh_id=?", (pid, gh_id)).rowcount:
-            return False
-        self.db.execute("INSERT INTO project_stars VALUES (?,?,?)", (pid, gh_id, int(self.now())))
-        return True
-
-    def stars(self) -> dict[int, list[int]]:
-        out: dict[int, list[int]] = {}
-        for pid, gh_id in self.db.execute("SELECT project, gh_id FROM project_stars ORDER BY ts"):
-            out.setdefault(pid, []).append(gh_id)
-        return out
-
-    def stars_since(self, since: int) -> dict[int, int]:
-        return dict(self.db.execute("SELECT project, COUNT(*) FROM project_stars WHERE ts>=? GROUP BY project", (since,)))
-
-    def forget_project(self, pid: int) -> None:
-        self.db.execute("DELETE FROM project_stars WHERE project=?", (pid,))
-
 
 def dm_channel(a: int, b: int) -> str:
     """The private conversation of two people (the same name whoever writes first)."""

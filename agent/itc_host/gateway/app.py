@@ -2678,12 +2678,8 @@ async def projects_create(req: web.Request) -> web.Response:
     s: Session = req[K_SESS]
     if req[K_ROLE] != "admin" and req.app[K_GROUPS].created_by(s.gh_id) >= DEV_MAX_GROUPS:
         raise jerr(web.HTTPForbidden, "too_many_groups")
-    vis = doc.get("visibility", "secret")
-    if vis not in ("public", "secret"):
-        raise jerr(web.HTTPBadRequest, "visibility")
-    desc = socmod.clean_text(doc.get("description"), 280, multiline=False)
-    pid = req.app[K_GROUPS].create(name, env, s.gh_id, s.login, vis, desc)
-    audit(req, "project.create", name, f"{env} · {vis}")
+    pid = req.app[K_GROUPS].create(name, env, s.gh_id, s.login)
+    audit(req, "project.create", name, env)
     return web.json_response({"ok": True, "project": _project_view(req, req.app[K_GROUPS].get(pid))})
 
 
@@ -2718,7 +2714,6 @@ async def project_rename(req: web.Request) -> web.Response:
 async def project_delete(req: web.Request) -> web.Response:
     p = _project(req, manage=True)
     req.app[K_GROUPS].delete(p["id"])
-    req.app[K_SOCIAL].forget_project(p["id"])
     audit(req, "project.delete", p["name"])
     return web.json_response({"ok": True})
 
@@ -3174,39 +3169,6 @@ async def social_me_sync(req: web.Request) -> web.Response:
     return web.json_response({"ok": True, "total": sum(days.values())})
 
 
-async def _public_projects(app: web.Application, viewer: int, owner: int | None = None) -> list[dict]:
-    """Public projects only: name, description, owner, stars and each service's name, kind, state and address.
-    Never variables, logs, repositories or anything else of a secret project."""
-    apps = await _agent_apps(app)
-    stars = app[K_SOCIAL].stars()
-    week = app[K_SOCIAL].stars_since(int(time.time()) - 7 * 86400)
-    members = _members(app)
-    out = []
-    for p in app[K_GROUPS].public():
-        if owner is not None and p["created_by"] != owner:
-            continue
-        who = members.get(p["created_by"])
-        if who is None:  # the owner left the server: their projects stop being shown
-            continue
-        services = []
-        for e in p["envs"]:
-            for n in e["apps"]:
-                a = apps.get(n) or {}
-                dep = a.get("last_deploy") or {}
-                up = a.get("uptime") or {}
-                services.append({"name": n, "env": e["name"], "type": (a.get("current") or {}).get("framework") or a.get("type"),
-                                 "url": a.get("url"), "state": dep.get("state"), "deployed": dep.get("finished") or dep.get("started"),
-                                 "health": a.get("health"), "uptime": up.get("pct")})
-            for n in e.get("dbs", []):
-                services.append({"name": n, "env": e["name"], "type": "database", "url": None, "state": None, "deployed": None,
-                                 "health": None, "uptime": None})
-        st = stars.get(p["id"], [])
-        out.append({"id": p["id"], "name": p["name"], "description": p["description"], "created_at": p["created_at"],
-                    "owner": {k: who[k] for k in ("gh_id", "login", "name", "avatar")}, "services": services,
-                    "stars": len(st), "starred": viewer in st, "stars_week": week.get(p["id"], 0)})
-    return out
-
-
 async def _agent_apps(app: web.Application) -> dict[str, dict]:
     """Every service the agent knows, by name ({} while the agent restarts: lists still show, without states)."""
     try:
@@ -3234,7 +3196,6 @@ async def social_user(req: web.Request) -> web.Response:
         "card": _card(app, u, u["role"]), "bio": prof["bio"], "stats": st, "days": soc.days(u["gh_id"]),
         "presence": "online" if online else "offline",
         "joined": u["first_seen"], "last_seen": None if online else app[K_PRESENCE].seen.get(u["gh_id"]) or u["last_seen"],
-        "projects": await _public_projects(app, req[K_SESS].gh_id, u["gh_id"]),
         "me": u["gh_id"] == req[K_SESS].gh_id})
 
 
@@ -3252,34 +3213,6 @@ async def social_users(req: web.Request) -> web.Response:
         out.append(c)
     out.sort(key=lambda c: (c["presence"] != "online", (c["name"] or c["login"]).lower()))
     return web.json_response({"users": out})
-
-
-async def social_star(req: web.Request) -> web.Response:
-    s: Session = req[K_SESS]
-    if not req.app[K_SOCIAL_LIMIT].allow(f"star:{s.gh_id}"):
-        raise jerr(web.HTTPTooManyRequests, "rate")
-    p = req.app[K_GROUPS].get(int(req.match_info["pid"]))
-    if not p or p["visibility"] != "public":
-        raise jerr(web.HTTPNotFound, "project")
-    if p.get("created_by") == s.gh_id:
-        raise jerr(web.HTTPBadRequest, "own_project")  # stars are for other people's work (project of the week)
-    on = req.app[K_SOCIAL].star(p["id"], s.gh_id)
-    return web.json_response({"ok": True, "starred": on})
-
-
-async def project_visibility(req: web.Request) -> web.Response:
-    """The project's owner (or staff) makes it public — shown to everyone in Explore — or secret again."""
-    p = _project(req, manage=True)
-    doc = await _json(req)
-    if "visibility" in doc:
-        v = doc["visibility"]
-        if v not in ("public", "secret"):
-            raise jerr(web.HTTPBadRequest, "visibility")
-        req.app[K_GROUPS].set_visibility(p["id"], v)
-        audit(req, "project.visibility", p["name"], v)
-    if "description" in doc:
-        req.app[K_GROUPS].set_description(p["id"], socmod.clean_text(doc["description"], 280, multiline=False))
-    return web.json_response({"ok": True, "project": _project_view(req, req.app[K_GROUPS].get(p["id"]))})
 
 
 # ---- the chat: one global room for everyone and private conversations between two people
@@ -3489,19 +3422,22 @@ async def social_ws(req: web.Request) -> web.WebSocketResponse:
 # ---------------------------------------------------------------- live deploy feed, challenges, invites
 
 def _feed_view(app: web.Application, item: dict, viewer: int) -> dict:
-    """A feed line as one person may see it: the name of a secret project or service only for its own people."""
-    g = app[K_GROUPS]
-    public = False
+    """Show project/service names in the feed only to the author and people with project access."""
+    groups = app[K_GROUPS]
     if item["kind"] == "project":
-        p = next((x for x in g.all() if x["name"] == item["target"] and x.get("created_by") == item["gh_id"]), None)
-        public = bool(p) and p.get("visibility") == "public"
+        project = next((x for x in groups.all()
+                        if x["name"] == item["target"] and x.get("created_by") == item["gh_id"]), None)
     else:
-        eid = g.db_env(item["target"]) if item["kind"] == "database" else g.app_env(item["target"])
-        env = g.env(eid) if eid else None
-        p = g.get(env[0]) if env else None
-        public = bool(p) and p.get("visibility") == "public"
+        eid = groups.db_env(item["target"]) if item["kind"] == "database" else groups.app_env(item["target"])
+        env = groups.env(eid) if eid else None
+        project = groups.get(env[0]) if env else None
     mine = item["gh_id"] == viewer or item["target"] in app[K_PEOPLE].projects_of(viewer)
-    return {**item, "public": public, "target": item["target"] if public or mine else "", "project": p["name"] if p and (public or mine) else None}
+    return {
+        **item,
+        "public": False,
+        "target": item["target"] if mine else "",
+        "project": project["name"] if project and mine else None,
+    }
 
 
 def _feed_push(app: web.Application, item: dict | None) -> None:
@@ -3755,13 +3691,11 @@ def build_app(cfg: cfgmod.Config) -> web.Application:
     r.add_post("/api/me/prefs", api_me_prefs)
     r.add_get("/api/me/notify", api_me_notify)
     r.add_post("/api/me/notify", api_me_notify)
-    r.add_post("/api/projects/{pid:[0-9]+}/visibility", project_visibility)
     r.add_get("/api/social/me", social_me)
     r.add_post("/api/social/me/profile", social_me_profile)
     r.add_post("/api/social/me/sync-github", social_me_sync)
     r.add_get("/api/social/u/{login:[A-Za-z0-9-]{1,39}}", social_user)
     r.add_get("/api/social/users", social_users)
-    r.add_post("/api/social/projects/{pid:[0-9]+}/star", social_star)
     r.add_get("/api/social/chat", social_chat)
     r.add_post("/api/social/chat", social_chat_post)
     r.add_post("/api/social/chat/{mid:[0-9]+}/edit", social_chat_edit)

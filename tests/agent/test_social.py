@@ -166,39 +166,41 @@ def test_no_premium_and_nobody_grants_levels(tmp_path):
         assert set(me["catalog"]["effects"]) == {"none", "rain", "storm", "neonrain"}
         assert set(me["catalog"]["banners"].values()) == {1}
     run(tmp_path, s)
-def test_public_and_secret_projects(tmp_path):
+def test_projects_have_no_group_visibility_or_public_profile_listing(tmp_path):
     async def s(app, c):
         d, d2 = who(app, DEV, "dev1"), who(app, OTHER, "dev2")
-        r = await c.post("/api/projects", json={"name": "Ochiq", "visibility": "public", "description": "Bot"}, **d)
-        pub = (await r.json())["project"]
-        assert pub["visibility"] == "public"
-        r = await c.post("/api/projects", json={"name": "Maxfiy"}, **d)
-        sec = (await r.json())["project"]
-        assert sec["visibility"] == "secret"  # secret unless they say otherwise
-        r = await c.get("/api/social/u/dev1", **d2)  # someone's profile lists their public projects only
-        names = [p["name"] for p in (await r.json())["projects"]]
-        assert names == ["Ochiq"]
-        for gone in ("/api/social/explore", "/api/social/leaderboard"):  # no Explore page or top list any more
-            r = await c.get(gone, **d2)
-            assert r.status == 404 or not r.headers["Content-Type"].startswith("application/json")
-        assert (await c.get(f"/api/projects/{sec['id']}", **d2)).status == 404
-        # only the owner (or staff) changes it
-        assert (await c.post(f"/api/projects/{sec['id']}/visibility", json={"visibility": "public"}, **d2)).status == 404
-        assert (await c.post(f"/api/projects/{pub['id']}/visibility", json={"visibility": "secret"}, **d2)).status == 404
-        assert (await c.post(f"/api/projects/{sec['id']}/visibility", json={"visibility": "x"}, **d)).status == 400
-        assert (await c.post(f"/api/projects/{sec['id']}/visibility", json={"visibility": "public"}, **d)).status == 200
-        r = await c.post(f"/api/social/projects/{pub['id']}/star", json={}, **d2)
-        assert (await r.json())["starred"] is True
-        r = await c.get("/api/social/u/dev1", **d2)
-        got = {p["name"]: p for p in (await r.json())["projects"]}
-        assert set(got) == {"Ochiq", "Maxfiy"} and got["Ochiq"]["stars"] == 1 and got["Ochiq"]["starred"]
-        assert (await c.post(f"/api/projects/{pub['id']}/visibility", json={"visibility": "secret"}, **d)).status == 200
-        assert (await c.post(f"/api/social/projects/{pub['id']}/star", json={}, **d2)).status == 404
-        # the activity graph counted the projects
-        st = (await (await c.get("/api/social/me", **d)).json())["stats"]
-        assert st["totals"]["project"] == 2 and st["streak"] == 1
-    run(tmp_path, s)
+        r = await c.post("/api/projects", json={"name": "ITC docs", "visibility": "public", "description": "ignored legacy fields"}, **d)
+        assert r.status == 200
+        project = (await r.json())["project"]
+        assert project["name"] == "ITC docs"
+        assert "visibility" not in project and "description" not in project
+        pid = project["id"]
 
+        # Creating another project still works; groups, environments and service placement are intact.
+        r = await c.post("/api/projects", json={"name": "Milano"}, **d)
+        other = (await r.json())["project"]
+        assert r.status == 200 and len(other["envs"]) == 1
+
+        profile = await (await c.get("/api/social/u/dev1", **d2)).json()
+        assert "projects" not in profile
+        assert (await c.get(f"/api/projects/{pid}", **d2)).status == 404
+
+        # The removed group-sharing and project-star API routes are no longer active JSON endpoints.
+        for method, path, body in (
+            ("post", f"/api/projects/{pid}/visibility", {"visibility": "public"}),
+            ("post", f"/api/social/projects/{pid}/star", {}),
+        ):
+            response = await getattr(c, method)(path, json=body, **d2)
+            assert response.status in (404, 405) or not response.headers.get("Content-Type", "").startswith("application/json")
+
+        # The project activity counter remains independent from public/private sharing.
+        st = (await (await c.get("/api/social/me", **d)).json())["stats"]
+        assert st["totals"]["project"] == 2
+
+        for gone in ("/api/social/explore", "/api/social/leaderboard"):
+            response = await c.get(gone, **d2)
+            assert response.status == 404 or not response.headers.get("Content-Type", "").startswith("application/json")
+    run(tmp_path, s)
 
 def test_chat_flow_and_guards(tmp_path):
     async def s(app, c):
@@ -342,7 +344,7 @@ def test_users_list_is_online_or_offline(tmp_path):
 
 # ---------------------------------------------------------------- feed, challenges, invites, banners, uptime
 
-def test_feed_hides_secret_names_and_takes_reactions(tmp_path):
+def test_feed_hides_project_names_from_non_members_and_takes_reactions(tmp_path):
     async def s(app, c):
         d, d2 = who(app, DEV, "dev1"), who(app, OTHER, "dev2")
         await c.post("/api/projects", json={"name": "Ochiq", "visibility": "public"}, **d)
@@ -351,7 +353,7 @@ def test_feed_hides_secret_names_and_takes_reactions(tmp_path):
         app[gw.K_PEOPLE].log(DEV, "dev1", "api.deploy", "apps/yashirin-bot/deploy")
         items = (await (await c.get("/api/social/feed", **d2)).json())["items"]
         kinds = [(i["kind"], i["target"]) for i in items]
-        assert ("project", "Ochiq") in kinds and ("project", "") in kinds and ("deploy", "") in kinds
+        assert ("project", "") in kinds and ("project", "Ochiq") not in kinds and ("deploy", "") in kinds
         mine = (await (await c.get("/api/social/feed", **d)).json())["items"]
         assert ("project", "Maxfiy") in [(i["kind"], i["target"]) for i in mine]  # your own lines keep their names
         fid = items[0]["id"]
@@ -405,14 +407,6 @@ def test_custom_banner_is_open_and_must_be_an_image(tmp_path):
         assert (await (await c.get("/api/social/me", **d)).json())["card"]["banner_img"] == url
         assert (await c.get(url, cookies={})).status in (401, 403)
     run(tmp_path, s)
-def test_stars_are_for_other_peoples_projects(tmp_path):
-    async def s(app, c):
-        d = who(app, DEV, "dev1")
-        pub = (await (await c.post("/api/projects", json={"name": "Mine", "visibility": "public"}, **d)).json())["project"]
-        assert (await c.post(f"/api/social/projects/{pub['id']}/star", json={}, **d)).status == 400
-    run(tmp_path, s)
-
-
 def test_agent_uptime_counts_whole_days():
     from itc_host.paas import api_apps
 
