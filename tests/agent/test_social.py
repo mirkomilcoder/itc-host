@@ -344,7 +344,7 @@ def test_users_list_is_online_or_offline(tmp_path):
 
 # ---------------------------------------------------------------- feed, challenges, invites, banners, uptime
 
-def test_feed_hides_secret_names_and_takes_reactions(tmp_path):
+def test_feed_hides_project_names_from_non_members_and_takes_reactions(tmp_path):
     async def s(app, c):
         d, d2 = who(app, DEV, "dev1"), who(app, OTHER, "dev2")
         await c.post("/api/projects", json={"name": "Ochiq", "visibility": "public"}, **d)
@@ -353,7 +353,7 @@ def test_feed_hides_secret_names_and_takes_reactions(tmp_path):
         app[gw.K_PEOPLE].log(DEV, "dev1", "api.deploy", "apps/yashirin-bot/deploy")
         items = (await (await c.get("/api/social/feed", **d2)).json())["items"]
         kinds = [(i["kind"], i["target"]) for i in items]
-        assert ("project", "Ochiq") in kinds and ("project", "") in kinds and ("deploy", "") in kinds
+        assert ("project", "") in kinds and ("project", "Ochiq") not in kinds and ("deploy", "") in kinds
         mine = (await (await c.get("/api/social/feed", **d)).json())["items"]
         assert ("project", "Maxfiy") in [(i["kind"], i["target"]) for i in mine]  # your own lines keep their names
         fid = items[0]["id"]
