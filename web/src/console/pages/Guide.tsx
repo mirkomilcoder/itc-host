@@ -58,7 +58,7 @@ export default function Guide() {
               <span className="stat-icon" style={{ width: 42, height: 42, flex: '0 0 42px' }}><Ic n={item.icon} s={21} /></span>
               <b style={{ fontSize: 16 }}>{item.title}</b>
             </div>
-            <div className="muted" style={{ lineHeight: 1.65 }}>{item.body}</div>
+            <div className="mut" style={{ lineHeight: 1.65 }}>{item.body}</div>
           </section>
         ))}
       </div>
