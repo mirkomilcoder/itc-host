@@ -3169,6 +3169,18 @@ async def social_me_sync(req: web.Request) -> web.Response:
     return web.json_response({"ok": True, "total": sum(days.values())})
 
 
+async def _agent_apps(app: web.Application) -> dict[str, dict]:
+    """Every service the agent knows, by name ({} while the agent restarts: lists still show, without states)."""
+    try:
+        async with app[K_AGENT].get("http://agent/v1/apps") as r:
+            if r.status == 200:
+                doc = await r.json()
+                return {a["name"]: a for a in (doc.get("apps", []) if isinstance(doc, dict) else doc)}
+    except Exception:  # noqa: BLE001
+        pass
+    return {}
+
+
 async def social_user(req: web.Request) -> web.Response:
     _me_touch(req)
     app, soc = req.app, req.app[K_SOCIAL]
