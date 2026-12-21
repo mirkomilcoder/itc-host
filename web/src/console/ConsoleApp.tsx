@@ -18,6 +18,7 @@ import { CardLayer } from './social/ProfileCard';
 
 const Pages = {
   templates: lazy(() => import('./pages/Templates')),
+  guide: lazy(() => import('./pages/Guide')),
   activity: lazy(() => import('./pages/Activity')),
   usage: lazy(() => import('./pages/Usage')),
   metrics: lazy(() => import('./pages/Metrics')),
