@@ -7,7 +7,7 @@ const SECTIONS = [
     body: <> <b>Yangi loyiha</b> orqali GitHub repository manzili va branchni kiriting. ITC-HOST Django, FastAPI, Flask, Node.js, bot, statik sayt yoki o‘zingizning <span className="mono">Dockerfile</span> faylingizni aniqlaydi. Monorepo bo‘lsa, kerakli papkani ko‘rsating. Private repository uchun SSH manzil va Deploy key ishlatiladi.</>,
   },
   {
-    icon: 'git-branch',
+    icon: 'branch',
     title: '2. Deploy va avto-deploy',
     body: <>GitHub’ga yangi commit yuborilganda avto-deploy yoqilgan servis yangilanadi. Jarayon: kodni olish → build → ishga tushirish → health-check. Yangi versiya tekshiruvdan o‘tmasa, oldingi ishlayotgan versiya saqlanadi.</>,
   },
@@ -22,7 +22,7 @@ const SECTIONS = [
     body: <>Servis ichidagi <b>O‘zgaruvchilar</b> bo‘limida environment qiymatlarini kiriting. Ilova <span className="mono">PORT</span> o‘zgaruvchisidagi portni va <span className="mono">0.0.0.0</span> manzilini tinglashi kerak. Muhim o‘zgaruvchilarni Git repository’ga joylamang.</>,
   },
   {
-    icon: 'terminal',
+    icon: 'term',
     title: '5. Terminal va itc',
     body: <>Chap menyudagi Terminal — shaxsiy Linux muhitingiz. Unda <span className="mono">itc deploy</span>, <span className="mono">itc cancel</span> va <span className="mono">itc logs</span> buyruqlaridan foydalaning. Servis ichidagi Shell esa konteynerda ishlaydi; masalan, Django migratsiyasi uchun <span className="mono">python manage.py migrate</span>.</>,
   },
@@ -65,7 +65,7 @@ export default function Guide() {
 
       <section className="card card-pad" style={{ marginTop: 20 }}>
         <div className="row" style={{ gap: 10, alignItems: 'center', marginBottom: 12 }}>
-          <Ic n="alert-circle" s={19} />
+          <Ic n="alert" s={19} />
           <h2 style={{ fontSize: 18, margin: 0 }}>Tez-tez uchraydigan xatolar</h2>
         </div>
         <ul className="checks">
