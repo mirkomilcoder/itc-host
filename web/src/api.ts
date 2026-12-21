@@ -140,4 +140,4 @@ export interface FsItem { name: string; dir: boolean; link: boolean; size: numbe
 
 // ---- projects: Render-style groups of services, split into environments (gateway /api/projects) ----
 export interface GroupEnv { id: number; name: string; created_at: number; apps: string[]; dbs?: string[] }
-export interface Group { id: number; name: string; created_by: number; created_login: string; created_at: number; can_manage: boolean; envs: GroupEnv[]; visibility?: 'public' | 'secret'; description?: string }
+export interface Group { id: number; name: string; created_by: number; created_login: string; created_at: number; can_manage: boolean; envs: GroupEnv[] }
