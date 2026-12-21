@@ -51,9 +51,6 @@ function projMenu(el: Element, p: Proj, reload: () => void) {
     { l: 'Open canvas', i: 'grid', fn: () => openProj(p) },
     ...(p.gid ? [
       { l: 'Rename', i: 'edit', fn: () => renameModal(p, reload) } as const,
-      ...(p.group?.can_manage ? [p.group.visibility === 'public'
-        ? { l: 'Make secret', i: 'lock', fn: () => void setVisibility(p, 'secret', reload) } as const
-        : { l: 'Make public…', i: 'globe', fn: () => publicModal(p, reload) } as const] : []),
       { l: 'Settings', i: 'gear', fn: () => goProject(p.gid!, 'settings') } as const, '-' as const,
       { l: 'Delete project', i: 'trash', danger: true, fn: () => deleteProject(p, reload) } as const,
     ] : []),
@@ -67,24 +64,6 @@ function renameModal(p: Proj, reload: () => void) {
     foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>{tx('Cancel')}</button><button className="btn pri" onClick={async () => {
       try { await post(`/api/projects/${p.gid}`, { name }); close(); reload(); toast(tf('Renamed to **{0}**', name.trim()), 'ok'); } catch (e) { toast(e instanceof Error ? e.message : tx('Could not rename'), 'err'); }
     }}>{tx('Rename')}</button></>,
-  });
-}
-async function setVisibility(p: Proj, v: 'public' | 'secret', reload: () => void, description?: string) {
-  try {
-    await post(`/api/projects/${p.gid}/visibility`, description === undefined ? { visibility: v } : { visibility: v, description });
-    reload();
-    toast(tf(v === 'public' ? '**{0}** is public: everyone can see it on your profile' : '**{0}** is secret again', p.name), 'ok');
-  } catch (e) { toast(e instanceof Error ? e.message : tx('Could not change visibility'), 'err'); }
-}
-function publicModal(p: Proj, reload: () => void) {
-  let desc = p.group?.description || '';
-  openModal({
-    title: tx("Make project public"),
-    render: () => <div style={{ display: 'grid', gap: 12 }}>
-      <p className="mut sm">{tx('Everyone on this server will see the project name, its description, its services and their public addresses on your profile. Variables, logs, code and database passwords stay private.')}</p>
-      <div className="fld"><label htmlFor="pd">{tx('Short description')}</label><input id="pd" className="inp" autoFocus maxLength={280} defaultValue={desc} placeholder={tx("What is it? Who is it for?")} onChange={(e) => { desc = e.target.value; }} /></div>
-    </div>,
-    foot: (close) => <><span className="sp" /><button className="btn ghost" onClick={close}>{tx('Cancel')}</button><button className="btn pri" onClick={async () => { close(); await setVisibility(p, 'public', reload, desc); }}><Ic n="globe" s={14} /> {tx('Make public')}</button></>,
   });
 }
 async function deleteProject(p: Proj, reload: () => void) {
