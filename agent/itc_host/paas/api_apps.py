@@ -814,6 +814,33 @@ def register(api: Any, state: Any) -> None:
         db.add_event("action", "info", f"Domen uzildi: {res['removed']} ({a['name']})", check_id=f"app:{a['name']}", actor=p.user)
         return res
 
+    # ---- the main address: browsers that open any other address of the project are sent there (301)
+
+    @api.route("GET", "/v1/apps/{name}/primary")
+    async def primary_get(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        a = get_app(q["name"], p)
+        return await h("app.primary", {"app": a["name"], "op": "get"}, timeout=30)
+
+    @api.route("POST", "/v1/apps/{name}/primary", role="developer")
+    async def primary_set(p: Peer, q: dict[str, str], b: Any) -> Any:
+        """{host}: one of the project's working addresses; empty — no redirect. An own domain counts
+        only once Cloudflare says it is active (a pending one would send visitors to an error page)."""
+        from .. import cloudflare
+        a = get_app(q["name"], p)
+        host = str((b or {}).get("host") or "").strip().lower()[:253] if isinstance(b, dict) else ""
+        if host:
+            st = cloudflare.load_state()
+            mine = (st.get("custom") or {}).get(host) or {}
+            if mine and (mine.get("app") != a["name"] or mine.get("status") != "active"):
+                raise HttpError(400, "bu domen hali faol emas: avval DNS'ni sozlang va tekshiring")
+        res = await h("app.primary", {"app": a["name"], "op": "set", "host": host}, timeout=60)
+        main = res.get("primary")
+        db.add_event("action", "info",
+                     f"Asosiy manzil: {main} ({a['name']})" if main else f"Asosiy manzil olib tashlandi ({a['name']})",
+                     "Brauzerda boshqa manzillar ochilsa shu manzilga o'tadi" if main else "",
+                     check_id=f"app:{a['name']}", actor=p.user)
+        return res
+
     # ---- Metrika: the project's traffic from Cloudflare analytics (counted by its own hostnames only)
 
     metrics_cache: dict[tuple[str, str], tuple[float, Any]] = {}

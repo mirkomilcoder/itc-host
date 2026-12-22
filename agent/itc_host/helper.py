@@ -427,6 +427,23 @@ def v_app_seo(a: dict[str, Any]) -> Any:
     raise VerbError("op: get / set")
 
 
+def v_app_primary(a: dict[str, Any]) -> Any:
+    """The project's main address (browsers on its other addresses are sent there): op get / set."""
+    from .paas import engine
+    app = _app(a)
+    op = str(a.get("op") or "get")
+    if op == "get":
+        hosts = (engine.load_routes().get(app) or {}).get("hosts") or []
+        return {"primary": engine.primary_of(app, hosts)}
+    if op == "set":
+        host = str(a.get("host") or "").strip().lower()[:253] or None
+        try:
+            return {"primary": engine.set_primary(app, host)}
+        except engine.DeployError as e:
+            raise VerbError(str(e))
+    raise VerbError("op: get / set")
+
+
 def v_app_delete(a: dict[str, Any]) -> Any:
     from .paas import engine
     app = _app(a)
@@ -441,6 +458,7 @@ def v_app_delete(a: dict[str, Any]) -> Any:
     from . import cloudflare
     cloudflare.forget_app(app)
     engine.drop_seo(app)
+    engine.drop_primary(app)
     if app in engine.load_routes():
         engine.set_route(app, None, None)
         sync_tunnel_quietly()
@@ -898,6 +916,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "app.files": v_app_files,
     "app.files.write": v_app_files_write,
     "app.seo": v_app_seo,
+    "app.primary": v_app_primary,
     "app.stats": v_app_stats,
     "docker.container": v_docker_container,
     "docker.logs": v_docker_logs,
