@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Copy, ExternalLink, Globe, LockKeyhole } from 'lucide-react';
-import { get } from '../../api';
+import { get, post } from '../../api';
 import { useData } from '../../data';
 import { Empty, Link, SkelRows, useCopy } from '../../ui';
 import CustomDomains, { type CustomDomain } from './CustomDomains';
@@ -39,13 +39,31 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
   const https = url.startsWith('https://');
   const t = tunnel.data;
   const [own, setOwn] = useState<Record<string, CustomDomain>>({});
+  // the main address: browsers that open any other address of the project are sent there (301)
+  const [main, setMain] = useState<string | null | undefined>(undefined);
+  const [mainBusy, setMainBusy] = useState('');
+  const [mainErr, setMainErr] = useState('');
+  useEffect(() => {
+    let alive = true;
+    get<{ primary: string | null }>(`/api/v1/apps/${c.name}/primary`).then((r) => alive && setMain(r.primary)).catch(() => alive && setMain(null));
+    return () => { alive = false; };
+  }, [c.name]);
+  const choose = async (h: string | null) => {
+    setMainBusy(h || '-'); setMainErr('');
+    try { setMain((await post<{ primary: string | null }>(`/api/v1/apps/${c.name}/primary`, { host: h || '' })).primary); }
+    catch (e) { setMainErr(e instanceof Error ? e.message : String(e)); }
+    finally { setMainBusy(''); }
+  };
 
   const rows: { host: string; kind: string; primary: boolean }[] = [];
-  if (web && host) rows.push({ host, kind: 'ITC-HOST subdomeni', primary: true });
+  if (web && host) rows.push({ host, kind: 'ITC-HOST subdomeni', primary: !main });
   const apex = t?.apps_domain || t?.domain;
   if (web && t?.configured && t.root_app === c.name && apex) rows.push({ host: apex, kind: 'Asosiy domen (root)', primary: false });
   // extra domains the owner attached on the Domains page (the API lists them for everyone who sees the project)
-  for (const h of a.domains || []) if (web && h !== host && !rows.some((r) => r.host === h)) rows.push({ host: h, kind: own[h] ? "O'z domeni" : "Qo'shimcha domen", primary: false });
+  for (const h of a.domains || []) if (web && h !== host && !rows.some((r) => r.host === h)) rows.push({ host: h, kind: own[h] ? "O'z domeni" : "Qo'shimcha domen", primary: main === h });
+  const canMain = (c.isOwner || c.canDeploy) && rows.length > 1;
+  // an own domain becomes the main one only once it works (otherwise visitors would land on an error page)
+  const mainable = (h: string) => h !== host && (!own[h] || own[h].status === 'active');
 
   const dns = (h: string): { tone: 'ok' | 'warn' | 'bad' | 'mute'; label: string } => {
     if (own[h]) return own[h].status === 'active' ? { tone: 'ok', label: "CNAME sizning DNS'ingizda" } : { tone: 'warn', label: 'DNS kutilmoqda' };
@@ -78,10 +96,18 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
                   </span>
                   <span><Status tone={d.tone} label={d.label} /></span>
                   <span>{https ? <Status tone="ok" label="Cloudflare (avtomatik)" /> : <Status tone="mute" label="Yo'q — faqat HTTP" />}</span>
-                  <span className="dom-act"><button className="icon-btn sm" aria-label="Manzilni nusxalash" title="Nusxalash" onClick={() => copy(`${https ? 'https' : 'http'}://${r.host}`)}><Copy size={14} /></button>{copied.endsWith(r.host) && <span className="hint">nusxalandi</span>}</span>
+                  <span className="dom-act">
+                    {canMain && main !== undefined && !r.primary && (r.host === host || mainable(r.host)) && (
+                      <button className="btn btn-sm" disabled={!!mainBusy} title="Brauzerda boshqa manzillar ochilsa shu manzilga o'tadi"
+                        onClick={() => choose(r.host === host ? null : r.host)}>{mainBusy === (r.host === host ? '-' : r.host) ? '…' : 'Asosiy qilish'}</button>
+                    )}
+                    <button className="icon-btn sm" aria-label="Manzilni nusxalash" title="Nusxalash" onClick={() => copy(`${https ? 'https' : 'http'}://${r.host}`)}><Copy size={14} /></button>{copied.endsWith(r.host) && <span className="hint">nusxalandi</span>}
+                  </span>
                 </div>
               );
             })}
+            {main && <p className="hint" style={{ margin: '8px 12px' }}>Brauzerda boshqa manzillar ochilsa <b className="mono">{main}</b> ga o'tadi (301). Webhook, to'lov va API so'rovlari hamma manzilda avvalgidek ishlaydi.</p>}
+            {mainErr && <div className="notice notice-bad">{mainErr}</div>}
           </div>
         )}
       </Block>
