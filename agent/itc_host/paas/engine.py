@@ -6,7 +6,9 @@ Steps: clone → detect → Dockerfile → build → run new container → healt
 check → switch the Caddy route → stop the previous container. A failure at
 any step leaves the previously running version untouched. A service with a
 disk (volume) or a worker never runs twice at once: its old container stops
-just before the new one starts and comes back if the new one fails.
+just before the new one starts and comes back if the new one fails. A site
+whose Dockerfile says it is safe to overlap (LABEL itc-host.rolling="true")
+keeps serving through the deploy even with a disk.
 
 Layout (root:itc-host, so Guardian can read status/logs but not secrets):
     /var/lib/itc-host/apps/<app>/            0750
@@ -753,6 +755,26 @@ def image_port(image: str) -> int | None:
     return pick_port([int(m.group(1)) for k in ports if (m := re.match(r"^(\d+)/tcp$", k))])
 
 
+ROLLING_LABEL = "itc-host.rolling"   # LABEL in the project's Dockerfile: two copies may run side by side
+ROLLING_MIN_MB = 700                 # free RAM needed to run the old and the new version together
+ROLLING_HANDOVER_S = 15              # after the switch the old version finishes what it started
+
+
+def is_rolling(kind: str, name: str) -> bool:
+    """Does this image or container (kind) say that it may overlap with another version of itself?"""
+    r = quiet(["docker", kind, "inspect", "-f", '{{index .Config.Labels "' + ROLLING_LABEL + '"}}', name])
+    return r.returncode == 0 and r.stdout.strip().lower() == "true"
+
+
+def free_mb() -> int | None:
+    try:
+        text = Path("/proc/meminfo").read_text()
+    except OSError:
+        return None
+    m = re.search(r"^MemAvailable:\s+(\d+) kB", text, re.M)
+    return int(m.group(1)) // 1024 if m else None
+
+
 def git_vars(sha: str, branch: str, deploy_id: str) -> dict[str, str]:
     """What the running app may know about its own version (/health can show it). Railway's and Render's
     names too, so a project moved from there works unchanged."""
@@ -1057,6 +1079,9 @@ def deploy(spec_path: Path) -> int:
             hosts = app_hosts(app, spec["domain"])
         django = "django" in (det_type, fw)
         platform = {**git_vars(sha, spec["branch"], did), **host_vars(hosts, django, _scheme())}
+        can_roll = web and is_rolling("image", image)
+        if can_roll:
+            platform["ITC_ROLLING"] = "1"  # the app may take its time to stop: its successor already serves
         if hosts:
             mine = set(read_env(app))
             given = [k for k in host_vars(hosts, django) if k not in mine]
@@ -1075,7 +1100,16 @@ def deploy(spec_path: Path) -> int:
         # A disk (Telegram sessions, uploads …) or a worker must never run twice at once: two copies would
         # write the same files or answer the same messages. The old one stops first and comes back on failure.
         # A site without a disk keeps serving until the new version passes its health check.
+        # So does a site with a disk when both versions declare that they may overlap (ROLLING_LABEL).
         stop_first = bool(old and old != name and (spec["volume"] or not web))
+        rolling = False
+        if old and stop_first and can_roll and is_rolling("container", old):
+            free = free_mb()
+            if free is not None and free < ROLLING_MIN_MB:
+                job.log(f"uzilishsiz yangilash uchun xotira yetmaydi ({free} MB bo'sh, {ROLLING_MIN_MB} MB kerak)")
+            else:
+                rolling, stop_first = True, False
+                job.log("uzilishsiz yangilash: eski versiya yangisi tayyor bo'lguncha ishlab turadi")
         if stop_first:
             job.log(f"eski versiya to'xtatilmoqda ({'disk bitta konteynerda ishlaydi' if spec['volume'] else 'worker ikki nusxada ishlamaydi'})")
             stopped_old = (old, name)  # set first: a cancel during the stop still brings the old one back
@@ -1106,8 +1140,10 @@ def deploy(spec_path: Path) -> int:
         new_container = None
         rest = [c for c in app_containers(app) if c != name]
         if old in rest and not stop_first:
-            time.sleep(2)  # requests already on their way to the old version finish there
-            quiet(["docker", "stop", "-t", "15", old], timeout=60)
+            # requests already on their way to the old version finish there; a rolling app also hands its
+            # bots and background work over to the new version and finishes the answers it has started
+            time.sleep(ROLLING_HANDOVER_S if rolling else 2)
+            quiet(["docker", "stop", "-t", "35" if rolling else "15", old], timeout=60)
         for c in rest:
             quiet(["docker", "rm", "-f", c])
         write_shared(adir / "current.json", json.dumps({"deploy_id": did, "container": name, "image": image,

@@ -2,6 +2,7 @@
 
 ## Keyingi versiya
 
+- **Diskli saytni uzilishsiz yangilash**: doimiy disk ulangan servis har deployda 20–30 soniya to'xtab qolardi, chunki eski versiya avval o'chirilardi. Endi loyiha `Dockerfile`ida `LABEL itc-host.rolling="true"` bo'lsa, eski versiya yangisi javob bera boshlaguncha ishlab turadi, keyin boshlagan so'rovlarini tugatib to'xtaydi. Yozuvsiz loyihalarda hech narsa o'zgarmaydi. Batafsil: Qo'llanma, 6-bo'lim.
 - **Doim HTTPS**: `http://` bilan ochilgan sahifa avtomatik `https://` ga o'tadi (301), hamma saytda, qo'lda sozlash shart emas. Tashrif buyuruvchining sxemasi Cloudflare'ning `Cf-Visitor` sarlavhasidan olinadi, shuning uchun sayt o'ziga aylanib qolmaydi; faqat GET/HEAD o'tadi, webhook va to'lov so'rovlariga (POST) tegmaydi. Servis egasi **Domenlar → SSL** da o'chirib qo'yishi mumkin. Router keyingi deploydan yangilanadi.
 - **Domenni o'chirish**: servisning Domenlar bo'limida har bir qo'shimcha domen yonida «O'chirish» bor (avval server admini ulagan domenni loyihadan uzib bo'lmasdi). Nomini yozib tasdiqlaysiz; marshrut, tunnel qoidasi va panel yaratgan DNS yozuvi o'chadi, domenning o'zi Cloudflare akkauntida qoladi.
 - **Servis sahifalari ko'rinmay qolardi**: profil bezagi va sahifa animatsiyasi bir xil nomda (`rise`) edi, shu sabab `/projects/<servis>/…` sahifalari shaffof bo'lib qolardi. Tuzatildi. Telefonda tasdiqlash oynasi servis paneli ostida ochilmaydi, Domenlar jadvalidagi tugmalar yozuv ustiga chiqmaydi.

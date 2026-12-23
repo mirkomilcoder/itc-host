@@ -1168,7 +1168,8 @@ MCP_TOOLS = [
     _mcp_tool("update_settings", "Change service settings",
               "Change only the settings you pass; the rest stay. autodeploy: follow the branch on every push. "
               "volume: a persistent disk folder such as /data that survives every deploy (\"\" detaches it, the "
-              "data is kept); with a disk the old container stops just before the new one starts. watch_paths: "
+              "data is kept); with a disk the old container stops just before the new one starts, unless the "
+              "Dockerfile has LABEL itc-host.rolling=\"true\". watch_paths: "
               "deploy only when a push changes these paths (e.g. [\"backend/\"], \"!docs/**\" excludes; [] = every "
               "push). health_path: the new version must answer 2xx/3xx here before traffic moves (\"\" = any answer "
               "on /). Takes effect on the next deploy.",

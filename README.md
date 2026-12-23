@@ -91,6 +91,7 @@ Panel → **Deploy / Loyihalar** → GitHub manzilini kiriting. Qolganini server
 * **Tezlik:** kutubxonalar alohida qatlamda keshlanadi — faqat kod o'zgarsa, qayta yig'ish bir necha soniya.
 * **Doimiy disk:** Sozlamalar → Disk → masalan `/data`. Fayllar (Telegram sessiyalari, yuklamalar) har deploydan
   keyin ham qoladi. Diskli servis yangilanganda eski versiya avval to'xtaydi, yangisi xato bersa eskisi qaytadi.
+  Ilova ikki nusxada birga ishlay olsa, `Dockerfile`dagi `LABEL itc-host.rolling="true"` uni uzilishsiz yangilaydi.
 * **Kuzatiladigan papkalar (watch paths):** bitta repodagi bir nechta servis uchun — masalan `worker/`; push faqat
   shu yo'llarga tegsa deploy bo'ladi.
 * **Health yo'li:** masalan `/health` — yangi versiya 2xx/3xx javob bermaguncha trafik unga o'tmaydi.

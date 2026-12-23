@@ -139,6 +139,19 @@ Servis → **O'zgaruvchilar**: kalitlarni bittalab qo'shing yoki butun `.env` fa
 
 Diskli servis bir vaqtda ikki nusxada ishlamaydi: yangilanishda eski versiya qisqa muddat to'xtaydi.
 
+**Uzilishsiz yangilash (diskli sayt uchun).** Ilovangiz ikki nusxasi qisqa vaqt birga ishlashiga chidasa,
+`Dockerfile`ga shu qatorni qo'shing:
+
+```dockerfile
+LABEL itc-host.rolling="true"
+```
+
+Shundan keyin eski versiya yangisi sog'liq tekshiruvidan o'tguncha ishlab turadi, trafik o'tgach 15 soniya
+boshlagan ishini tugatadi va to'xtaydi. Bu yozuv sizning va'dangiz: SQLite fayl yoki Telegram sessiyani ikki nusxa
+birga ochmasin, polling botni faqat bittasi tinglasin, baza migratsiyasi eski versiyani buzmasin. Yozuv
+qo'shilgan birinchi deploy hali eskicha o'tadi (ishlab turgan versiyada yozuv yo'q). Serverda 700 MB bo'sh
+xotira bo'lmasa ham eskicha yangilanadi, sababi deploy logida yoziladi. Ilovaga `ITC_ROLLING=1` beriladi.
+
 ## 7. Domenlar
 
 Har veb servis avtomatik `https://<nom>.<domen>` manzil oladi. DNS yozuvini qo'lda qo'shish shart emas — har
