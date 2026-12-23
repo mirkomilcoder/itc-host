@@ -26,7 +26,7 @@ def caddy(tmp_path) -> str:
 
 
 def test_main_address_redirects_only_browser_pages(proxy, tmp_path):
-    assert "redir" not in caddy(tmp_path)
+    assert "redir @other_page" not in caddy(tmp_path)
     assert engine.set_primary("mizan", "MizanAI.uz") == "mizanai.uz"
     text = caddy(tmp_path)
     block = text[text.index("http://mizan.itc-host.uz"):text.index("reverse_proxy itc-mizan:8080")]
@@ -34,7 +34,7 @@ def test_main_address_redirects_only_browser_pages(proxy, tmp_path):
     assert "not host mizanai.uz" in block and "redir @other_page https://mizanai.uz{uri} 301" in block
     assert proxy  # Caddy reloaded
     assert engine.set_primary("mizan", None) is None
-    assert "redir" not in caddy(tmp_path)
+    assert "redir @other_page" not in caddy(tmp_path)
 
 
 def test_only_the_projects_own_addresses(proxy):
@@ -47,7 +47,7 @@ def test_only_the_projects_own_addresses(proxy):
 def test_removed_domain_stops_redirecting(proxy, tmp_path):
     engine.set_primary("mizan", "mizanai.uz")
     engine._apply_routes({"mizan": {"hosts": ["mizan.itc-host.uz"], "upstream": "itc-mizan:8080"}})
-    assert "redir" not in caddy(tmp_path)
+    assert "redir @other_page" not in caddy(tmp_path)
     engine.drop_primary("mizan")
     assert engine.load_primary() == {}
 

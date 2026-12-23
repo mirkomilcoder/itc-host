@@ -180,14 +180,15 @@ button.svc-status:hover { border-color: var(--line-2); }
 .savebar { position: sticky; bottom: 14px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--sel); box-shadow: 0 14px 40px var(--shade); font-size: 14px; }
 
 /* ---------- domains ---------- */
-.dom { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 90px; gap: 14px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--line); font-size: 14px; }
+.dom { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 280px; gap: 14px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--line); font-size: 14px; }
 .dom-head { border-top: 0; padding-top: 4px; padding-bottom: 8px; font-size: 12px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .dom-host { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .dom-host a { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .dom .status { white-space: normal; align-items: flex-start; }
 .dom .status i { margin-top: 6px; }
 .dom-act { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
-@container (max-width: 640px) { .dom { grid-template-columns: minmax(0, 1fr) auto; } .dom-head { display: none; } .dom-host { grid-column: 1 / -1; } }
+@container (max-width: 900px) { .dom { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; } .dom-head { display: none; } .dom-host { grid-column: 1 / -1; } }
+@container (max-width: 640px) { .dom { grid-template-columns: minmax(0, 1fr) auto; } .dom-act { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; } }
 .dns-guide { display: flex; flex-direction: column; gap: 12px; }
 .dns-guide .tbl td, .dns-guide .tbl th { padding: 9px 12px; }
 

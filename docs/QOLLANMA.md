@@ -149,6 +149,12 @@ Routerda port ochilmaydi, server IP manzili yashirin qoladi.
 yoki super admin **Domenlar** sahifasida servisga ulaydi — DNS va SSL avtomatik sozlanadi. Servis → **Domenlar**
 bo'limida har domen holati (DNS, SSL) ko'rinadi.
 
+**Domenni o'chirish**: Servis → **Domenlar** → domen yonidagi «O'chirish». Tasdiqlash uchun domen nomini yozasiz.
+Loyiha bepul ITC-HOST manzilida ishlashda davom etadi, domenning o'zi Cloudflare akkauntida qoladi.
+
+**Doim HTTPS**: `http://` bilan ochilgan sahifa avtomatik `https://` ga o'tadi. Hamma saytda yoqilgan, servis egasi
+**Domenlar → SSL** da o'chirib qo'yishi mumkin. Webhook va to'lov so'rovlariga (POST) tegmaydi.
+
 ## 8. Ma'lumotlar bazalari
 
 * Loyiha doskasida **+ → Postgres** yoki **Key Value (Redis)**.

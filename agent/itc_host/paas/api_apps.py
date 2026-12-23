@@ -841,6 +841,25 @@ def register(api: Any, state: Any) -> None:
                      check_id=f"app:{a['name']}", actor=p.user)
         return res
 
+    # ---- always HTTPS: pages opened over http:// move to https:// (on by default)
+
+    @api.route("GET", "/v1/apps/{name}/https")
+    async def https_get(p: Peer, q: dict[str, str], _b: Any) -> Any:
+        a = get_app(q["name"], p)
+        return await h("app.https", {"app": a["name"], "op": "get"}, timeout=30)
+
+    @api.route("POST", "/v1/apps/{name}/https", role="developer")
+    async def https_set(p: Peer, q: dict[str, str], b: Any) -> Any:
+        a = get_app(q["name"], p)
+        on = b.get("enabled") if isinstance(b, dict) else None
+        if not isinstance(on, bool):
+            raise HttpError(400, "enabled: true yoki false")
+        res = await h("app.https", {"app": a["name"], "op": "set", "enabled": on}, timeout=60)
+        did = "yoqildi" if on else "o'chirildi"
+        db.add_event("action", "info", f"Doim HTTPS {did} ({a['name']})",
+                     "http:// bilan ochilgan sahifalar https:// ga o'tadi" if on else "", check_id=f"app:{a['name']}", actor=p.user)
+        return res
+
     # ---- Metrika: the project's traffic from Cloudflare analytics (counted by its own hostnames only)
 
     metrics_cache: dict[tuple[str, str], tuple[float, Any]] = {}

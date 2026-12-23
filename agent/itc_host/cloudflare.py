@@ -651,6 +651,35 @@ def set_hosting(raw: Any, rehost: Callable[[Callable[[str], list[str]]], None] |
     return {**sync(requester=requester), **h}
 
 
+def is_alias(app: str, raw_host: Any) -> bool:
+    return _host(raw_host) in ((load_state().get("aliases") or {}).get(app) or [])
+
+
+def alias_remove(app: str, raw_host: Any, requester: Requester | None = None,
+                 rehost: Callable[[Callable[[str], list[str]]], None] | None = None) -> dict[str, Any]:
+    """Take one extra domain (attached on the Domains page) off a project: its route goes first, then the
+    tunnel rule and the DNS record this panel made for it. The domain itself stays in the Cloudflare account."""
+    st = load_state()
+    if not st.get("tunnel_id"):
+        raise CFError("avval Cloudflare tunnelni ulang (API token)")
+    host = _host(raw_host)
+    aliases = {a: list(hs) for a, hs in (st.get("aliases") or {}).items()}
+    if host not in aliases.get(app, []):
+        raise CFError("bu domen loyihaga ulanmagan")
+    prev = dict(st)
+    aliases[app].remove(host)
+    st["aliases"] = {a: hs for a, hs in aliases.items() if hs}
+    save_state(st)
+    try:
+        if rehost:
+            rehost(lambda a: app_hosts(a, apps_domain(st), st))
+    except Exception:
+        save_state(prev)
+        raise
+    sync(requester=requester)
+    return {"removed": host}
+
+
 def forget_app(app: str, requester: Requester | None = None) -> None:
     """A deleted project frees its extra domains (and the root domain); the next sync removes their DNS."""
     st = load_state()

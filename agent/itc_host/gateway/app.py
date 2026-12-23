@@ -122,6 +122,8 @@ DEV_APP_ACTIONS = {
     # their own domain on the project: everyone on it sees the state, the owner connects and removes
     ("GET", "domains"): "view", ("POST", "domains/check"): "deploy",
     ("POST", "domains"): "owner", ("POST", "domains/remove"): "owner",
+    # always HTTPS: everyone on it sees the state, the owner changes it
+    ("GET", "https"): "view", ("POST", "https"): "owner",
     # Metrika: everyone on the project sees its traffic; the Google ownership file is the owner's
     ("GET", "traffic"): "view", ("GET", "seo"): "view", ("POST", "seo/check"): "view", ("POST", "seo"): "owner",
 }

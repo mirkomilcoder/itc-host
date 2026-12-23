@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Copy, ExternalLink, Globe, LockKeyhole } from 'lucide-react';
+import { Copy, ExternalLink, Globe, LockKeyhole, Trash2 } from 'lucide-react';
 import { get, post } from '../../api';
 import { useData } from '../../data';
 import { Empty, Link, SkelRows, useCopy } from '../../ui';
 import CustomDomains, { type CustomDomain } from './CustomDomains';
 import type { ProjectCtx } from '../Project';
-import { Block, Status, Unsupported } from './parts';
+import { Block, Confirm, Row, Status, Unsupported } from './parts';
 
 interface Tunnel {
   configured: boolean; domain?: string; hosts?: string[]; root_app?: string | null; service?: string; status?: string;
@@ -55,6 +55,31 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
     finally { setMainBusy(''); }
   };
 
+  // pages opened over http:// move to https:// (on by default; undefined = an older server without the setting)
+  const [force, setForce] = useState<boolean | undefined>(undefined);
+  const [forceBusy, setForceBusy] = useState(false);
+  const [forceErr, setForceErr] = useState('');
+  useEffect(() => {
+    let alive = true;
+    get<{ https: boolean }>(`/api/v1/apps/${c.name}/https`).then((r) => alive && setForce(r.https)).catch(() => alive && setForce(undefined));
+    return () => { alive = false; };
+  }, [c.name]);
+  const toggleForce = async () => {
+    setForceBusy(true); setForceErr('');
+    try { setForce((await post<{ https: boolean }>(`/api/v1/apps/${c.name}/https`, { enabled: !force })).https); }
+    catch (e) { setForceErr(e instanceof Error ? e.message : String(e)); }
+    finally { setForceBusy(false); }
+  };
+  const [drop, setDrop] = useState<string | null>(null);
+  const [dropped, setDropped] = useState(0); // the "own domain" cards below load again after a removal
+  const remove = async (h: string) => {
+    await post(`/api/v1/apps/${encodeURIComponent(c.name)}/domains/remove`, { host: h });
+    if (main === h) setMain(null);
+    setOwn((o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== h)));
+    setDropped((n) => n + 1);
+    c.reload();
+  };
+
   const rows: { host: string; kind: string; primary: boolean }[] = [];
   if (web && host) rows.push({ host, kind: 'ITC-HOST subdomeni', primary: !main });
   const apex = t?.apps_domain || t?.domain;
@@ -62,6 +87,8 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
   // extra domains the owner attached on the Domains page (the API lists them for everyone who sees the project)
   for (const h of a.domains || []) if (web && h !== host && !rows.some((r) => r.host === h)) rows.push({ host: h, kind: own[h] ? "O'z domeni" : "Qo'shimcha domen", primary: main === h });
   const canMain = (c.isOwner || c.canDeploy) && rows.length > 1;
+  // the free ITC-HOST address stays with the project; the server's own root domain is changed on the Domains page
+  const removable = (h: string) => c.isOwner && h !== host && h !== apex && (a.domains || []).includes(h);
   // an own domain becomes the main one only once it works (otherwise visitors would land on an error page)
   const mainable = (h: string) => h !== host && (!own[h] || own[h].status === 'active');
 
@@ -102,6 +129,7 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
                         onClick={() => choose(r.host === host ? null : r.host)}>{mainBusy === (r.host === host ? '-' : r.host) ? '…' : 'Asosiy qilish'}</button>
                     )}
                     <button className="icon-btn sm" aria-label="Manzilni nusxalash" title="Nusxalash" onClick={() => copy(`${https ? 'https' : 'http'}://${r.host}`)}><Copy size={14} /></button>{copied.endsWith(r.host) && <span className="hint">nusxalandi</span>}
+                    {removable(r.host) && <button className="btn btn-sm btn-danger" aria-label={`${r.host} domenini o'chirish`} onClick={() => setDrop(r.host)}><Trash2 size={14} />O'chirish</button>}
                   </span>
                 </div>
               );
@@ -114,7 +142,7 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
 
       <div className="pgrid">
         <div className="pmain">
-          {web && <CustomDomains c={c} onList={setOwn} />}
+          {web && <CustomDomains key={dropped} c={c} onList={setOwn} />}
           <Block title="ITC-HOST subdomeni uchun DNS" sub="Bu yozuvlarni panel o'zi boshqaradi — siz hech narsa qo'shmaysiz. Bu jadval faqat ma'lumot uchun.">
             {(t?.configured || sync === 'ok') ? (
               <div className="dns-guide">
@@ -143,9 +171,20 @@ export default function ProjectDomains({ c }: { c: ProjectCtx }) {
               <LockKeyhole size={18} style={{ flex: 'none', marginTop: 3, color: https ? 'var(--ok-text)' : 'var(--dim)' }} />
               <span>{https ? 'Sertifikatni Cloudflare chiqaradi va yangilaydi; server bilan aloqa shifrlangan tunnel orqali.' : 'Tunnel ulanmaguncha sayt HTTP orqali ochiladi.'}</span>
             </p>
+            {web && https && force !== undefined && (
+              <Row label="Doim HTTPS" help="http:// bilan ochilgan sahifa avtomatik https:// ga o'tadi (301). Webhook va to'lov so'rovlariga (POST) tegmaydi.">
+                <button type="button" role="switch" className="switch" aria-checked={force} aria-label="Doim HTTPS" disabled={!c.isOwner || forceBusy} onClick={() => { void toggleForce(); }} />
+              </Row>
+            )}
+            {forceErr && <div className="notice notice-bad" role="alert">{forceErr}</div>}
           </Block>
         </aside>
       </div>
+      {drop && <Confirm title={`${drop} o'chirilsinmi?`} action="Domenni o'chirish" danger typed={drop} onClose={() => setDrop(null)} onConfirm={() => remove(drop)}>
+        <span>Loyiha bu manzilda darhol ochilmay qoladi. Bot, webhook yoki to'lov tizimiga shu manzil yozilgan bo'lsa, ular ham ishlamay qoladi.</span>
+        <span>{own[drop] ? "Keyin domeningiz DNS'idan CNAME yozuvini ham o'chirib qo'ying." : <>Domenning o'zi Cloudflare akkauntida qoladi, faqat shu loyihadan uziladi. Uni qayta ulashni server admini bajaradi.</>}
+          {' '}Loyiha <b className="mono">{host}</b> manzilida ishlashda davom etadi.</span>
+      </Confirm>}
     </>
   );
 }

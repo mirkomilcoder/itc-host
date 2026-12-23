@@ -545,8 +545,28 @@ def primary_of(app: str, hosts: list[str], primary: dict[str, str] | None = None
     return host if host and host in hosts and HOST_RE.match(host) else None
 
 
+# Always HTTPS: a page opened over http:// moves to https:// (301). On for every project unless its owner
+# turns it off. The visitor's scheme comes from Cloudflare's own Cf-Visitor header, so a request that is
+# already https can never loop, and without Cloudflare (local network, no certificate) nothing changes.
+# Only GET/HEAD move: a POST (webhook, payment callback) would lose its body on a redirect.
+
+
+def load_https_off() -> set[str]:
+    try:
+        v = json.loads((PROXY / "https_off.json").read_text())
+        return {str(a) for a in v} if isinstance(v, list) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def _write_https_off(off: set[str]) -> None:
+    ensure_dir(PROXY, 0o755)
+    (PROXY / "https_off.json").write_text(json.dumps(sorted(off)), encoding="utf-8")
+
+
 def render_caddyfile(
-    routes: dict[str, Any], seo: dict[str, Any] | None = None, primary: dict[str, str] | None = None
+    routes: dict[str, Any], seo: dict[str, Any] | None = None, primary: dict[str, str] | None = None,
+    https_off: set[str] | None = None,
 ) -> str:
     # cloudflared (the only way in from outside) reaches this router over the Docker bridge: trust the
     # X-Forwarded-Proto/-For it sends, so apps see "https" and the visitor's address, not Caddy's own "http"
@@ -555,6 +575,9 @@ def render_caddyfile(
     for app, r in sorted(routes.items()):
         hosts = " ".join(f"http://{h}" for h in r["hosts"])
         out.append(f"{hosts} {{")
+        if app not in (https_off or set()):
+            out += ["\t@plain_http {", "\t\tmethod GET HEAD", '\t\theader Cf-Visitor `*"scheme":"http"*`',
+                    "\t\tnot path /.well-known/*", "\t}", "\tredir @plain_http https://{host}{uri} 301"]
         for f in seo_files(app, seo or {}):
             out.append(f'\trespond /{f} "google-site-verification: {f}" 200')
         main = primary_of(app, r["hosts"], primary or {})
@@ -568,7 +591,7 @@ def render_caddyfile(
 
 def write_caddyfile(routes: dict[str, Any]) -> None:
     ensure_dir(PROXY, 0o755)
-    (PROXY / "Caddyfile").write_text(render_caddyfile(routes, load_seo(), load_primary()), encoding="utf-8")
+    (PROXY / "Caddyfile").write_text(render_caddyfile(routes, load_seo(), load_primary(), load_https_off()), encoding="utf-8")
     (PROXY / "routes.json").write_text(json.dumps(routes, indent=2), encoding="utf-8")
 
 
@@ -619,6 +642,27 @@ def set_primary(app: str, host: str | None) -> str | None:
             _write_primary(old)
             raise
     return new.get(app)
+
+
+def set_https(app: str, enabled: bool) -> bool:
+    """Always HTTPS on/off for a project and reload Caddy; the old choice comes back if Caddy says no."""
+    old = load_https_off()
+    _write_https_off(old - {app} if enabled else old | {app})
+    routes = load_routes()
+    if app in routes:
+        try:
+            _apply_routes(routes)
+        except DeployError:
+            _write_https_off(old)
+            raise
+    return enabled
+
+
+def drop_https(app: str) -> None:
+    """The project is gone: a new one with the same name starts with the default (on)."""
+    off = load_https_off()
+    if app in off:
+        _write_https_off(off - {app})
 
 
 def drop_primary(app: str) -> None:

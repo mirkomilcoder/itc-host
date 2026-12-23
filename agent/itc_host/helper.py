@@ -444,6 +444,23 @@ def v_app_primary(a: dict[str, Any]) -> Any:
     raise VerbError("op: get / set")
 
 
+def v_app_https(a: dict[str, Any]) -> Any:
+    """Pages opened over http:// move to https:// (301): op get / set."""
+    from .paas import engine
+    app = _app(a)
+    op = str(a.get("op") or "get")
+    if op == "get":
+        return {"https": app not in engine.load_https_off()}
+    if op == "set":
+        if not isinstance(a.get("enabled"), bool):
+            raise VerbError("enabled: true yoki false")
+        try:
+            return {"https": engine.set_https(app, a["enabled"])}
+        except engine.DeployError as e:
+            raise VerbError(str(e))
+    raise VerbError("op: get / set")
+
+
 def v_app_delete(a: dict[str, Any]) -> Any:
     from .paas import engine
     app = _app(a)
@@ -459,6 +476,7 @@ def v_app_delete(a: dict[str, Any]) -> Any:
     cloudflare.forget_app(app)
     engine.drop_seo(app)
     engine.drop_primary(app)
+    engine.drop_https(app)
     if app in engine.load_routes():
         engine.set_route(app, None, None)
         sync_tunnel_quietly()
@@ -755,7 +773,8 @@ def v_tunnel_custom(a: dict[str, Any]) -> Any:
     if op == "check":
         return _cf_call(lambda: cloudflare.custom_check(str(app), a.get("host")))
     if op == "remove":
-        return _cf_call(lambda: cloudflare.custom_remove(str(app), a.get("host"), rehost=rehost))
+        remove = cloudflare.alias_remove if cloudflare.is_alias(str(app), a.get("host")) else cloudflare.custom_remove
+        return _cf_call(lambda: remove(str(app), a.get("host"), rehost=rehost))
     raise VerbError("op: list / add / check / remove")
 
 
@@ -917,6 +936,7 @@ VERBS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "app.files.write": v_app_files_write,
     "app.seo": v_app_seo,
     "app.primary": v_app_primary,
+    "app.https": v_app_https,
     "app.stats": v_app_stats,
     "docker.container": v_docker_container,
     "docker.logs": v_docker_logs,

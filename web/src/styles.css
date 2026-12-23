@@ -203,7 +203,7 @@ table.tbl { width: 100%; border-collapse: collapse; }
 pre.code { margin: 0; padding: 16px 18px; font-family: var(--mono); font-size: 13.5px; line-height: 1.65; color: var(--code-text); overflow: auto; background: var(--code-bg); max-height: 560px; }
 
 /* ---------- modal ---------- */
-.overlay { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 40; animation: fade .15s ease; }
+.overlay { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 75; animation: fade .15s ease; }
 .dialog { width: 100%; max-width: 640px; background: var(--pop); border: 1px solid var(--line-2); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 18px; box-shadow: 0 30px 80px var(--shade);
   max-height: calc(100dvh - 40px); overflow-y: auto; animation: pop .22s cubic-bezier(.2, .8, .2, 1); }
 @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }

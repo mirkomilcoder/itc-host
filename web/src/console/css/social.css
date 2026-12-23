@@ -155,10 +155,10 @@
 .cx .e-fireflies>i{top:var(--y);width:5px;height:5px;border-radius:50%;background:#e8ff7a;box-shadow:0 0 8px 2px #d4ff4a99;animation:fly var(--t) ease-in-out infinite alternate;animation-delay:var(--d)}
 @keyframes fly{0%{transform:translate(0,0);opacity:.2}50%{opacity:1}100%{transform:translate(40px,-50px);opacity:.3}}
 .cx .e-sakura>i{width:11px;height:9px;border-radius:70% 0 70% 0;background:linear-gradient(135deg,#ffe3ee,#ff8cbf)}
-.cx .e-hearts>i{color:hsl(calc(330 + var(--h) / 12) 90% 68%);font-size:14px;line-height:1;top:auto;bottom:-16px;animation:rise var(--t) ease-in infinite;animation-delay:var(--d);text-shadow:0 0 8px currentColor}
-@keyframes rise{0%{transform:translate(0,0) scale(.6);opacity:0}15%{opacity:1}100%{transform:translate(-20px,-520px) scale(1.1);opacity:0}}
+.cx .e-hearts>i{color:hsl(calc(330 + var(--h) / 12) 90% 68%);font-size:14px;line-height:1;top:auto;bottom:-16px;animation:e-rise var(--t) ease-in infinite;animation-delay:var(--d);text-shadow:0 0 8px currentColor}
+@keyframes e-rise{0%{transform:translate(0,0) scale(.6);opacity:0}15%{opacity:1}100%{transform:translate(-20px,-520px) scale(1.1);opacity:0}}
 .cx .e-confetti>i{width:7px;height:12px;border-radius:2px;background:hsl(var(--h) 85% 62%)}
-.cx .e-embers>i{top:auto;bottom:-10px;width:4px;height:4px;border-radius:50%;background:#ffb347;box-shadow:0 0 8px 2px #ff6a00aa;animation:rise var(--t) ease-out infinite;animation-delay:var(--d)}
+.cx .e-embers>i{top:auto;bottom:-10px;width:4px;height:4px;border-radius:50%;background:#ffb347;box-shadow:0 0 8px 2px #ff6a00aa;animation:e-rise var(--t) ease-out infinite;animation-delay:var(--d)}
 .cx .e-starfall>i{left:auto;right:var(--x);top:var(--y);width:120px;height:2px;border-radius:2px;background:linear-gradient(90deg,#fff,transparent);filter:drop-shadow(0 0 6px #b9d7ff);transform:rotate(-35deg);animation:star var(--t) ease-in infinite;animation-delay:var(--d);opacity:0}
 @keyframes star{0%{translate:0 0;opacity:0}6%{opacity:1}20%{translate:-260px 180px;opacity:0}100%{opacity:0}}
 /* hero effects: one big figure drifting over the card, with a few sparks */
@@ -761,7 +761,7 @@
 .cx .sprite.phoenix .ptl{transform-origin:80px 70px;animation:wag 1.6s ease-in-out infinite alternate}
 @keyframes wingl{from{transform:rotate(12deg)}to{transform:rotate(-14deg)}}
 @keyframes wingr{from{transform:rotate(-12deg)}to{transform:rotate(14deg)}}
-.cx .e-phoenix>i{top:auto;bottom:-10px;width:4px;height:4px;border-radius:50%;background:#ffd36b;box-shadow:0 0 8px 2px #ff6a00aa;animation:rise var(--t) ease-out infinite;animation-delay:var(--d)}
+.cx .e-phoenix>i{top:auto;bottom:-10px;width:4px;height:4px;border-radius:50%;background:#ffd36b;box-shadow:0 0 8px 2px #ff6a00aa;animation:e-rise var(--t) ease-out infinite;animation-delay:var(--d)}
 
 /* private conversations in the left list, a message button on each member, the star */
 .cx .chdms{display:flex;flex-direction:column;overflow-y:auto;min-height:0}
